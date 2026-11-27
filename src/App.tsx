@@ -1,0 +1,427 @@
+import { useMemo, useState } from 'react'
+import {
+  BarChart3,
+  Building2,
+  FileCheck2,
+  FileSpreadsheet,
+  FlaskConical,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Microscope,
+  Moon,
+  Stethoscope,
+  Sun,
+  UserCog,
+  X,
+} from 'lucide-react'
+import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
+import { ROLE_META } from '@/domain/catalogs'
+import type { UserRole } from '@/domain/types'
+import { UsersRolesView } from '@/features/admin/UsersRolesView'
+import { AuditComplianceView } from '@/features/audit/AuditComplianceView'
+import { AuthPage } from '@/features/auth/AuthPage'
+import { CertificatesListView } from '@/features/certificates/CertificatesListView'
+import { ClinicalHistoryView } from '@/features/clinical/ClinicalHistoryView'
+import { CollaboratorPortal } from '@/features/collaborator/CollaboratorPortal'
+import { CompaniesView } from '@/features/companies/CompaniesView'
+import { DashboardView } from '@/features/dashboard/DashboardView'
+import { CompanyExamsView } from '@/features/exams/CompanyExamsView'
+import { LabResultsView } from '@/features/lab/LabResultsView'
+import { PayrollView } from '@/features/payroll/PayrollView'
+import { useApp } from '@/store/AppContext'
+
+type NavView =
+  | 'dashboard'
+  | 'companies'
+  | 'payroll'
+  | 'exams'
+  | 'lab'
+  | 'clinical'
+  | 'certificates'
+  | 'audit'
+  | 'users'
+
+interface NavItem {
+  id: NavView
+  label: string
+  icon: typeof LayoutDashboard
+  roles: UserRole[]
+  badge?: number
+}
+
+export default function App() {
+  const { db, session, theme, toggleTheme, loginStaff, logout } = useApp()
+  const [activeView, setActiveView] = useState<NavView>('dashboard')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  // Deep-link context between views
+  const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
+  const [focusedColId, setFocusedColId] = useState<string | undefined>(undefined)
+  const [orderPreselectColId, setOrderPreselectColId] = useState<string | undefined>(undefined)
+
+  const currentUser =
+    session?.mode === 'staff' && session.user
+      ? db.users.find(u => u.id === session.user!.id) ?? session.user
+      : null
+
+  const pendingLabCount = db.examOrders.filter(
+    o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
+  ).length
+  const readyDoctorCount = db.examOrders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+
+  const navItems = useMemo<NavItem[]>(() => {
+    const all: NavItem[] = [
+      {
+        id: 'dashboard',
+        label: 'Resumen General',
+        icon: LayoutDashboard,
+        roles: ['superadmin', 'medico', 'laboratorio', 'admin_empresa', 'auditor'],
+      },
+      {
+        id: 'companies',
+        label: 'Empresas Convenio',
+        icon: Building2,
+        roles: ['superadmin', 'medico', 'auditor'],
+      },
+      {
+        id: 'payroll',
+        label: 'Nómina por Empresa',
+        icon: FileSpreadsheet,
+        roles: ['superadmin', 'admin_empresa', 'medico'],
+      },
+      {
+        id: 'exams',
+        label: 'Exámenes por Empresa',
+        icon: FlaskConical,
+        roles: ['superadmin', 'admin_empresa'],
+      },
+      {
+        id: 'lab',
+        label: 'Laboratorio / Resultados',
+        icon: Microscope,
+        roles: ['superadmin', 'laboratorio', 'medico'],
+        badge: pendingLabCount || undefined,
+      },
+      {
+        id: 'clinical',
+        label: 'Historia Clínica · FEMO',
+        icon: Stethoscope,
+        roles: ['superadmin', 'medico'],
+        badge: readyDoctorCount || undefined,
+      },
+      {
+        id: 'certificates',
+        label: 'Certificados de Aptitud',
+        icon: FileCheck2,
+        roles: ['superadmin', 'medico', 'admin_empresa', 'auditor'],
+      },
+      {
+        id: 'audit',
+        label: 'Cumplimiento y Auditoría',
+        icon: BarChart3,
+        roles: ['superadmin', 'auditor'],
+      },
+      {
+        id: 'users',
+        label: 'Usuarios y Roles',
+        icon: UserCog,
+        roles: ['superadmin'],
+      },
+    ]
+
+    if (!currentUser) return []
+    return all.filter(item => item.roles.includes(currentUser.role))
+  }, [currentUser, pendingLabCount, readyDoctorCount])
+
+  // Render Auth or Collaborator Portal when not staff
+  if (!session) {
+    return (
+      <>
+        <AuthPage />
+        <ToastStack />
+      </>
+    )
+  }
+
+  if (session.mode === 'collaborator' && session.collaboratorId) {
+    return (
+      <>
+        <CollaboratorPortal collaboratorId={session.collaboratorId} />
+        <ToastStack />
+      </>
+    )
+  }
+
+  if (!currentUser) {
+    return (
+      <>
+        <AuthPage />
+        <ToastStack />
+      </>
+    )
+  }
+
+  const effectiveView: NavView = navItems.some(n => n.id === activeView)
+    ? activeView
+    : navItems[0]?.id ?? 'dashboard'
+
+  const roleMeta = ROLE_META[currentUser.role]
+
+  function handleQuickSwitchUser(userId: string) {
+    const nextUser = db.users.find(u => u.id === userId)
+    if (!nextUser) return
+    loginStaff(nextUser)
+    setFocusedCompanyId(undefined)
+    setFocusedColId(undefined)
+    setOrderPreselectColId(undefined)
+    setActiveView('dashboard')
+  }
+
+  return (
+    <div
+      className="min-h-screen flex flex-col lg:flex-row"
+      style={{ background: 'var(--background)', color: 'var(--foreground)' }}
+    >
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        data-print-hide
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 border-r flex flex-col transition-transform lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+      >
+        <div
+          className="px-4 py-4 border-b flex items-center justify-between"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <BrandLogo compact />
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="p-1.5 rounded-lg lg:hidden cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Active Role Badge Card */}
+        <div className="p-3">
+          <div
+            className="rounded-xl border p-3 space-y-1"
+            style={{ background: roleMeta.bg, borderColor: roleMeta.border }}
+          >
+            <p className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: roleMeta.color }}>
+              {roleMeta.label}
+            </p>
+            <p className="text-xs font-bold truncate" style={{ color: 'var(--foreground)' }}>
+              {currentUser.name}
+            </p>
+            {currentUser.companyName && (
+              <p className="text-[11px] font-semibold truncate" style={{ color: roleMeta.color }}>
+                {currentUser.companyName}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-1 space-y-1 overflow-y-auto">
+          {navItems.map(item => {
+            const active = effectiveView === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveView(item.id)
+                  setOrderPreselectColId(undefined)
+                  setMobileMenuOpen(false)
+                }}
+                className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
+                style={{
+                  background: active ? 'var(--primary)' : 'transparent',
+                  color: active ? '#ffffff' : 'var(--foreground)',
+                }}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <item.icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span
+                    className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
+                    style={{
+                      background: active ? 'rgba(255,255,255,0.22)' : 'var(--accent-soft)',
+                      color: active ? '#ffffff' : 'var(--accent)',
+                    }}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Quick Demo Role Switcher & Logout */}
+        <div className="p-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
+          <div>
+            <label
+              className="block text-[10px] font-bold uppercase tracking-wider mb-1"
+              style={{ color: 'var(--muted-foreground)' }}
+            >
+              Cambiar Rol Rápido (Demo)
+            </label>
+            <select
+              value={currentUser.id}
+              onChange={e => handleQuickSwitchUser(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold"
+              style={{
+                background: 'var(--background)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            >
+              {db.users
+                .filter(u => u.active)
+                .map(u => (
+                  <option key={u.id} value={u.id}>
+                    {ROLE_META[u.role].shortLabel}: {u.companyName ?? u.name.split(' ')[0]}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-red-500/10 hover:text-red-600 transition-colors"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Cerrar sesión
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header
+          data-print-hide
+          className="px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-3 sticky top-0 z-30"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="p-2 rounded-lg border lg:hidden cursor-pointer"
+              style={{ borderColor: 'var(--border)' }}
+              aria-label="Abrir menú"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs font-bold truncate">
+                {navItems.find(n => n.id === effectiveView)?.label ?? 'Panel'}
+              </p>
+              <p className="text-[10px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                Sistema Ocupacional MSP · Acuerdo 00025-2025 (FEMO)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <DataResetControl />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-2 rounded-lg border cursor-pointer"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              title="Cambiar tema"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Active View */}
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {effectiveView === 'dashboard' && (
+            <DashboardView
+              currentUser={currentUser}
+              onNavigate={view => setActiveView(view as NavView)}
+            />
+          )}
+
+          {effectiveView === 'companies' && (
+            <CompaniesView
+              currentUser={currentUser}
+              onOpenCompanyPayroll={companyId => {
+                setFocusedCompanyId(companyId)
+                setActiveView('payroll')
+              }}
+              onOpenCompanyExams={companyId => {
+                setFocusedCompanyId(companyId)
+                setOrderPreselectColId(undefined)
+                setActiveView('exams')
+              }}
+            />
+          )}
+
+          {effectiveView === 'payroll' && (
+            <PayrollView
+              currentUser={currentUser}
+              initialCompanyId={focusedCompanyId}
+              onOpenClinicalRecord={colId => {
+                setFocusedColId(colId)
+                setActiveView('clinical')
+              }}
+              onOpenOrderForCollaborator={(companyId, colId) => {
+                setFocusedCompanyId(companyId)
+                setOrderPreselectColId(colId)
+                setActiveView('exams')
+              }}
+            />
+          )}
+
+          {effectiveView === 'exams' && (
+            <CompanyExamsView
+              currentUser={currentUser}
+              initialCompanyId={focusedCompanyId}
+              preselectedCollaboratorId={orderPreselectColId}
+            />
+          )}
+
+          {effectiveView === 'lab' && <LabResultsView currentUser={currentUser} />}
+
+          {effectiveView === 'clinical' && (
+            <ClinicalHistoryView
+              currentUser={currentUser}
+              initialCollaboratorId={focusedColId}
+            />
+          )}
+
+          {effectiveView === 'certificates' && (
+            <CertificatesListView currentUser={currentUser} />
+          )}
+
+          {effectiveView === 'audit' && <AuditComplianceView />}
+
+          {effectiveView === 'users' && <UsersRolesView currentUser={currentUser} />}
+        </main>
+      </div>
+
+      <ToastStack />
+    </div>
+  )
+}

@@ -1,0 +1,452 @@
+import type {
+  AptitudeStatus,
+  EvaluationType,
+  ExamCatalogItem,
+  PhysicalRegionEntry,
+  PhysicalRegionKey,
+  UserRole,
+} from './types'
+
+export const BRAND_NAME = 'Salud123'
+export const BRAND_SUBTITLE = 'Salud Ocupacional & Gestión Empresarial · MSP'
+export const MSP_AGREEMENT_LABEL = 'Acuerdo Ministerial Nro. 00025-2025 · FEMO'
+
+export const VERIS_BRANCHES = [
+  'Central Manta · Av. Malecón y Calle 20',
+  'Central Guayaquil · Kennedy Norte',
+  'Central Portoviejo · Av. Manabí',
+  'Central Quito · Av. Amazonas',
+  'Brigada In-Company (Planta del Cliente)',
+]
+
+export const ROLE_META: Record<
+  UserRole,
+  {
+    label: string
+    shortLabel: string
+    desc: string
+    color: string
+    bg: string
+    border: string
+  }
+> = {
+  superadmin: {
+    label: 'Superadministrador',
+    shortLabel: 'Superadmin',
+    desc: 'Todas las empresas, catálogos, roles y auditoría global',
+    color: '#00529b',
+    bg: 'rgba(0, 82, 155, 0.10)',
+    border: 'rgba(0, 82, 155, 0.30)',
+  },
+  medico: {
+    label: 'Médico Ocupacional',
+    shortLabel: 'Médico MSP',
+    desc: 'Historia clínica, fichas FEMO, diagnósticos CIE-10 y aptitud',
+    color: '#0d9488',
+    bg: 'rgba(13, 148, 136, 0.10)',
+    border: 'rgba(13, 148, 136, 0.30)',
+  },
+  laboratorio: {
+    label: 'Laboratorio y Enfermería',
+    shortLabel: 'Laboratorio',
+    desc: 'Toma de signos vitales, carga de resultados de exámenes',
+    color: '#7c3aed',
+    bg: 'rgba(124, 58, 237, 0.10)',
+    border: 'rgba(124, 58, 237, 0.30)',
+  },
+  admin_empresa: {
+    label: 'Admin de Empresa (RRHH/SSO)',
+    shortLabel: 'Admin Empresa',
+    desc: 'Sube nómina, solicita exámenes y descarga certificados de su empresa',
+    color: '#d97706',
+    bg: 'rgba(217, 119, 6, 0.10)',
+    border: 'rgba(217, 119, 6, 0.32)',
+  },
+  auditor: {
+    label: 'Auditor SSO / Cumplimiento',
+    shortLabel: 'Auditor SSO',
+    desc: 'Indicadores estadísticos MSP/MDT y bitácora de auditoría',
+    color: '#0284c7',
+    bg: 'rgba(2, 132, 199, 0.10)',
+    border: 'rgba(2, 132, 199, 0.30)',
+  },
+}
+
+export const EVALUATION_TYPE_META: Record<
+  EvaluationType,
+  { label: string; short: string; desc: string; badgeClass: string }
+> = {
+  INGRESO: {
+    label: 'Evaluación de Ingreso (Pre-ocupacional)',
+    short: 'Ingreso',
+    desc: 'Previa a la vinculación laboral para validar aptitud basal',
+    badgeClass: 'badge-pendiente',
+  },
+  PERIODICO: {
+    label: 'Evaluación Periódica',
+    short: 'Periódico',
+    desc: 'Vigilancia epidemiológica anual/semestral según matriz de riesgos',
+    badgeClass: 'badge-proceso',
+  },
+  REINTEGRO: {
+    label: 'Evaluación de Reintegro',
+    short: 'Reintegro',
+    desc: 'Retorno tras ausencia prolongada por enfermedad o accidente',
+    badgeClass: 'badge-observacion',
+  },
+  RETIRO: {
+    label: 'Evaluación de Retiro (Salida)',
+    short: 'Retiro',
+    desc: 'Constancia médica del estado de salud al finalizar la relación laboral',
+    badgeClass: 'badge-neutro',
+  },
+}
+
+export const APTITUDE_META: Record<
+  AptitudeStatus,
+  { label: string; short: string; badgeClass: string; color: string; bgPrint: string }
+> = {
+  APTO: {
+    label: 'APTO',
+    short: 'Apto',
+    badgeClass: 'badge-apto',
+    color: '#15803d',
+    bgPrint: '#dcfce7',
+  },
+  APTO_OBSERVACION: {
+    label: 'APTO EN OBSERVACIÓN',
+    short: 'En observación',
+    badgeClass: 'badge-observacion',
+    color: '#b45309',
+    bgPrint: '#fef3c7',
+  },
+  APTO_LIMITACIONES: {
+    label: 'APTO CON LIMITACIONES',
+    short: 'Con limitaciones',
+    badgeClass: 'badge-limitaciones',
+    color: '#c2410c',
+    bgPrint: '#ffedd5',
+  },
+  NO_APTO: {
+    label: 'NO APTO',
+    short: 'No apto',
+    badgeClass: 'badge-no-apto',
+    color: '#b91c1c',
+    bgPrint: '#fee2e2',
+  },
+}
+
+export const EXAM_CATALOG: ExamCatalogItem[] = [
+  {
+    id: 'ex-bio',
+    code: 'LAB-001',
+    name: 'Biometría Hemática Completa',
+    category: 'Laboratorio',
+    priceUsd: 12,
+    fastingRequired: false,
+    preparation: 'Sin preparación especial; hidratación normal.',
+    referenceRange: 'Hb 12.0–17.0 g/dL · Leu 4.5–10.5 x10³/µL · Plaq 150–450',
+    unit: 'g/dL',
+  },
+  {
+    id: 'ex-glu',
+    code: 'LAB-002',
+    name: 'Glucosa Basal en Ayunas',
+    category: 'Laboratorio',
+    priceUsd: 7,
+    fastingRequired: true,
+    preparation: 'Ayuno estricto de 8 a 10 horas.',
+    referenceRange: '70 – 99 mg/dL',
+    unit: 'mg/dL',
+  },
+  {
+    id: 'ex-lip',
+    code: 'LAB-003',
+    name: 'Perfil Lipídico (Colesterol Total, HDL, LDL, Triglicéridos)',
+    category: 'Laboratorio',
+    priceUsd: 18,
+    fastingRequired: true,
+    preparation: 'Ayuno de 10 a 12 horas; evitar alcohol 24h antes.',
+    referenceRange: 'Col < 200 mg/dL · Trig < 150 mg/dL · LDL < 130 mg/dL',
+    unit: 'mg/dL',
+  },
+  {
+    id: 'ex-hep',
+    code: 'LAB-004',
+    name: 'Perfil Hepático (TGO / TGP)',
+    category: 'Laboratorio',
+    priceUsd: 14,
+    fastingRequired: true,
+    preparation: 'Ayuno de 8 horas.',
+    referenceRange: 'TGO < 40 U/L · TGP < 41 U/L',
+    unit: 'U/L',
+  },
+  {
+    id: 'ex-ren',
+    code: 'LAB-005',
+    name: 'Creatinina y Urea Sérica',
+    category: 'Laboratorio',
+    priceUsd: 11,
+    fastingRequired: true,
+    preparation: 'Ayuno de 8 horas.',
+    referenceRange: 'Creatinina 0.6–1.3 mg/dL · Urea 15–45 mg/dL',
+    unit: 'mg/dL',
+  },
+  {
+    id: 'ex-emo',
+    code: 'LAB-006',
+    name: 'Elemental y Microscópico de Orina (EMO)',
+    category: 'Laboratorio',
+    priceUsd: 8,
+    fastingRequired: false,
+    preparation: 'Primera orina de la mañana, chorro medio en frasco estéril.',
+    referenceRange: 'Aspecto claro · pH 5–7 · Nitritos/Leucocitos negativos',
+  },
+  {
+    id: 'ex-cop',
+    code: 'LAB-007',
+    name: 'Coproparasitario (Manipuladores de Alimentos)',
+    category: 'Laboratorio',
+    priceUsd: 9,
+    fastingRequired: false,
+    preparation: 'Muestra fresca en envase estéril entregada en menos de 2h.',
+    referenceRange: 'No se observan parásitos ni quistes',
+  },
+  {
+    id: 'ex-col',
+    code: 'TOX-001',
+    name: 'Colinesterasa Eritrocitaria (Exposición Agroquímicos)',
+    category: 'Toxicología',
+    priceUsd: 24,
+    fastingRequired: false,
+    preparation: 'Evitar exposición a plaguicidas 12h antes de la muestra.',
+    referenceRange: '5.300 – 12.900 U/L',
+    unit: 'U/L',
+  },
+  {
+    id: 'ex-tox',
+    code: 'TOX-002',
+    name: 'Panel Toxicológico en Orina (5 Drogas)',
+    category: 'Toxicología',
+    priceUsd: 28,
+    fastingRequired: false,
+    preparation: 'Toma supervisada con cadena de custodia.',
+    referenceRange: 'Negativo para THC, COC, AMP, OPI, BZO',
+  },
+  {
+    id: 'ex-aud',
+    code: 'AUD-001',
+    name: 'Audiometría Tonal Ocupacional',
+    category: 'Audiología y Respiratorio',
+    priceUsd: 22,
+    fastingRequired: false,
+    preparation: 'Reposo auditivo de al menos 12 horas previas sin ruido intenso.',
+    referenceRange: 'Umbral bilateral ≤ 25 dB en frecuencias 500–8000 Hz',
+    unit: 'dB',
+  },
+  {
+    id: 'ex-esp',
+    code: 'RES-001',
+    name: 'Espirometría Forzada (Norma ATS/ERS)',
+    category: 'Audiología y Respiratorio',
+    priceUsd: 25,
+    fastingRequired: false,
+    preparation: 'No fumar 4h antes; evitar comida pesada 2h antes.',
+    referenceRange: 'FVC ≥ 80% · FEV1 ≥ 80% · FEV1/FVC ≥ 70%',
+    unit: '% predicho',
+  },
+  {
+    id: 'ex-opt',
+    code: 'OFT-001',
+    name: 'Optometría / Agudeza Visual y Test de Ishihara',
+    category: 'Oftalmología',
+    priceUsd: 16,
+    fastingRequired: false,
+    preparation: 'Traer lentes de uso habitual si utiliza corrección óptica.',
+    referenceRange: 'AV 20/20 – 20/25 AO · Visión cromática normal',
+  },
+  {
+    id: 'ex-ekg',
+    code: 'CAR-001',
+    name: 'Electrocardiograma (EKG 12 Derivaciones)',
+    category: 'Cardiología',
+    priceUsd: 26,
+    fastingRequired: false,
+    preparation: 'Evitar cremas corporales y cafeína 2h antes.',
+    referenceRange: 'Ritmo sinusal 60–100 lpm · Sin signos de isquemia',
+  },
+  {
+    id: 'ex-rx-tor',
+    code: 'IMG-001',
+    name: 'Radiografía Estándar de Tórax (PA)',
+    category: 'Imagenología',
+    priceUsd: 28,
+    fastingRequired: false,
+    preparation: 'Retirar objetos metálicos en tórax y cuello.',
+    referenceRange: 'Campos pulmonares libres · Silueta cardiomediastínica normal',
+  },
+  {
+    id: 'ex-rx-lum',
+    code: 'IMG-002',
+    name: 'Radiografía Columna Lumbosacra (AP y Lateral)',
+    category: 'Imagenología',
+    priceUsd: 34,
+    fastingRequired: false,
+    preparation: 'Ropa cómoda sin piezas metálicas.',
+    referenceRange: 'Alineación conservada · Espacios intervertebrales preservados',
+  },
+  {
+    id: 'ex-psi',
+    code: 'PSI-001',
+    name: 'Evaluación Psicosensométrica / Trabajo en Altura y Conducción',
+    category: 'Psicología',
+    priceUsd: 30,
+    fastingRequired: false,
+    preparation: 'Descanso nocturno adecuado (≥ 7h).',
+    referenceRange: 'Coordinación bimanual, atención y reacción dentro de norma',
+  },
+]
+
+export const CIE10_CATALOG: { code: string; description: string; category: string }[] = [
+  { code: 'Z00.0', description: 'Examen médico general (Sin hallazgos patológicos)', category: 'Control' },
+  { code: 'Z02.1', description: 'Examen preempleo / Evaluación ocupacional de ingreso', category: 'Control' },
+  { code: 'Z10.0', description: 'Examen de salud ocupacional de rutina', category: 'Control' },
+  { code: 'H52.1', description: 'Miopía', category: 'Oftalmología' },
+  { code: 'H52.2', description: 'Astigmatismo', category: 'Oftalmología' },
+  { code: 'H52.4', description: 'Presbicia', category: 'Oftalmología' },
+  { code: 'H83.3', description: 'Efectos del ruido sobre el oído interno (Trauma acústico)', category: 'Audiología' },
+  { code: 'H90.3', description: 'Hipoacusia neurosensorial, bilateral', category: 'Audiología' },
+  { code: 'M54.5', description: 'Lumbago no especificado', category: 'Musculoesquelético' },
+  { code: 'M54.2', description: 'Cervicalgia', category: 'Musculoesquelético' },
+  { code: 'M75.1', description: 'Síndrome de manguito rotador', category: 'Musculoesquelético' },
+  { code: 'G56.0', description: 'Síndrome del túnel carpiano', category: 'Musculoesquelético' },
+  { code: 'I10', description: 'Hipertensión esencial (primaria)', category: 'Cardiovascular' },
+  { code: 'I83.9', description: 'Venas varicosas de los miembros inferiores sin úlcera', category: 'Cardiovascular' },
+  { code: 'E11.9', description: 'Diabetes mellitus tipo 2, sin complicaciones', category: 'Metabólico' },
+  { code: 'E66.0', description: 'Obesidad debida a exceso de calorías', category: 'Metabólico' },
+  { code: 'E78.5', description: 'Hiperlipidemia, no especificada (Dislipidemia)', category: 'Metabólico' },
+  { code: 'R73.0', description: 'Anormalidad en prueba de tolerancia a la glucosa (Glucemia alterada)', category: 'Metabólico' },
+  { code: 'J30.4', description: 'Rinitis alérgica, no especificada', category: 'Respiratorio' },
+  { code: 'J45.9', description: 'Asma, no especificada', category: 'Respiratorio' },
+  { code: 'L23.9', description: 'Dermatitis alérgica de contacto', category: 'Dermatología' },
+  { code: 'K29.7', description: 'Gastritis, no especificada', category: 'Digestivo' },
+  { code: 'A09.0', description: 'Parasitosis / Gastroenteritis infecciosa', category: 'Infeccioso' },
+  { code: 'D50.9', description: 'Anemia por deficiencia de hierro', category: 'Hematología' },
+  { code: 'F43.0', description: 'Reacción al estrés agudo / Sobrecarga laboral', category: 'Salud Mental' },
+]
+
+export const RISK_FACTOR_OPTIONS = {
+  fisicos: [
+    'Ruido industrial (> 85 dB)',
+    'Vibraciones mano-brazo / cuerpo entero',
+    'Temperaturas extremas (frío / cuartos fríos)',
+    'Temperaturas extremas (calor / radiación solar)',
+    'Iluminación deficiente o deslumbramiento',
+    'Radiaciones no ionizantes (pantallas PVD)',
+  ],
+  mecanicos: [
+    'Maquinaria en movimiento / atrapamiento',
+    'Trabajo en alturas (> 1.80 m)',
+    'Conducción de vehículos / montacargas',
+    'Herramientas cortopunzantes',
+    'Caída al mismo o distinto nivel',
+    'Manejo de cargas suspendidas',
+  ],
+  quimicos: [
+    'Polvos orgánicos / inorgánicos',
+    'Gases y vapores (amoniaco, solventes)',
+    'Plaguicidas / agroquímicos organofosforados',
+    'Productos de limpieza y desinfección industrial',
+    'Humos metálicos de soldadura',
+  ],
+  biologicos: [
+    'Manipulación de alimentos / materia orgánica',
+    'Hongos, bacterias o virus en ambiente húmedo',
+    'Exposición a fluidos biológicos',
+    'Vectores en campo agrícola',
+  ],
+  ergonomicos: [
+    'Levantamiento manual de cargas',
+    'Movimientos repetitivos de miembros superiores',
+    'Bipedestación prolongada (> 6h)',
+    'Postura sedente prolongada / PVD',
+    'Posturas forzadas de columna',
+  ],
+  psicosociales: [
+    'Turnos rotativos / trabajo nocturno',
+    'Alta demanda de ritmo de producción',
+    'Atención a clientes / presión de plazos',
+    'Aislamiento o viajes prolongados en ruta',
+  ],
+} as const
+
+export const PHYSICAL_REGIONS: { key: PhysicalRegionKey; label: string }[] = [
+  { key: 'pielFaneras', label: '1. Piel y faneras' },
+  { key: 'ojos', label: '2. Ojos (conjuntivas, reflejos)' },
+  { key: 'oidos', label: '3. Oídos (conducto, membrana timpánica)' },
+  { key: 'orofaringe', label: '4. Nariz, boca y orofaringe' },
+  { key: 'cuello', label: '5. Cuello (tiroides, adenopatías)' },
+  { key: 'toraxPulmones', label: '6. Tórax y pulmones (auscultación)' },
+  { key: 'corazon', label: '7. Corazón (ruidos cardiacos)' },
+  { key: 'abdomen', label: '8. Abdomen (palpación, hernias)' },
+  { key: 'columnaVertebral', label: '9. Columna vertebral (curvaturas, Lasègue)' },
+  { key: 'extremidadesSuperiores', label: '10. Extremidades superiores (Phalen, Tinel)' },
+  { key: 'extremidadesInferiores', label: '11. Extremidades inferiores (várices, marcha)' },
+  { key: 'neurologico', label: '12. Sistema neurológico (Romberg, coordinación)' },
+]
+
+export const EPP_OPTIONS = [
+  'Protección auditiva (orejeras / tapones)',
+  'Lentes de seguridad / corrección óptica permanente',
+  'Mascarilla N95 / Respirador con filtros',
+  'Guantes anticorte / nitrilo industrial',
+  'Botas de seguridad con punta de acero',
+  'Casco de seguridad dieléctrico',
+  'Arnés anticaídas y línea de vida (trabajo en alturas)',
+  'Faja / pausas activas ergonómicas',
+  'Ropa térmica para cuartos fríos',
+  'Cofia, mascarilla y mandil sanitario',
+]
+
+export function createDefaultPhysicalExam(): Record<PhysicalRegionKey, PhysicalRegionEntry> {
+  return {
+    pielFaneras: { status: 'SP', finding: '' },
+    ojos: { status: 'SP', finding: '' },
+    oidos: { status: 'SP', finding: '' },
+    orofaringe: { status: 'SP', finding: '' },
+    cuello: { status: 'SP', finding: '' },
+    toraxPulmones: { status: 'SP', finding: '' },
+    corazon: { status: 'SP', finding: '' },
+    abdomen: { status: 'SP', finding: '' },
+    columnaVertebral: { status: 'SP', finding: '' },
+    extremidadesSuperiores: { status: 'SP', finding: '' },
+    extremidadesInferiores: { status: 'SP', finding: '' },
+    neurologico: { status: 'SP', finding: '' },
+  }
+}
+
+export function calculateImc(pesoKg: number, tallaCm: number): number {
+  if (!pesoKg || !tallaCm || tallaCm <= 0) return 0
+  const m = tallaCm / 100
+  return Number((pesoKg / (m * m)).toFixed(1))
+}
+
+export function calculateAge(birthDate: string): number {
+  if (!birthDate) return 0
+  const today = new Date()
+  const dob = new Date(birthDate)
+  if (Number.isNaN(dob.getTime())) return 0
+  let age = today.getFullYear() - dob.getFullYear()
+  const monthDiff = today.getMonth() - dob.getMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age--
+  }
+  return age
+}
+
+export function addMonthsIso(isoDate: string, months: number): string {
+  const date = new Date(`${isoDate}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return isoDate
+  date.setMonth(date.getMonth() + months)
+  return date.toISOString().slice(0, 10)
+}

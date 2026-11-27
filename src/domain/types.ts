@@ -1,0 +1,290 @@
+export type UserRole =
+  | 'superadmin'
+  | 'medico'
+  | 'laboratorio'
+  | 'admin_empresa'
+  | 'auditor'
+
+export type EvaluationType = 'INGRESO' | 'PERIODICO' | 'REINTEGRO' | 'RETIRO'
+
+export type AptitudeStatus =
+  | 'APTO'
+  | 'APTO_OBSERVACION'
+  | 'APTO_LIMITACIONES'
+  | 'NO_APTO'
+
+export type ExamCategory =
+  | 'Laboratorio'
+  | 'Imagenología'
+  | 'Audiología y Respiratorio'
+  | 'Oftalmología'
+  | 'Cardiología'
+  | 'Toxicología'
+  | 'Psicología'
+
+export type PhysicalRegionKey =
+  | 'pielFaneras'
+  | 'ojos'
+  | 'oidos'
+  | 'orofaringe'
+  | 'cuello'
+  | 'toraxPulmones'
+  | 'corazon'
+  | 'abdomen'
+  | 'columnaVertebral'
+  | 'extremidadesSuperiores'
+  | 'extremidadesInferiores'
+  | 'neurologico'
+
+export interface UserAccount {
+  id: string
+  name: string
+  email: string
+  password: string
+  role: UserRole
+  companyIds: string[]
+  companyName?: string
+  specialty?: string
+  mspRegistration?: string
+  active: boolean
+}
+
+export interface Company {
+  id: string
+  ruc: string
+  razonSocial: string
+  nombreComercial: string
+  ciiu: string
+  actividadEconomica: string
+  ciudad: string
+  direccion: string
+  contactoNombre: string
+  contactoEmail: string
+  telefono: string
+  sucursalVeris: string
+  activa: boolean
+  createdAt: string
+}
+
+export interface ExamCatalogItem {
+  id: string
+  code: string
+  name: string
+  category: ExamCategory
+  priceUsd: number
+  fastingRequired: boolean
+  preparation: string
+  referenceRange: string
+  unit?: string
+}
+
+export interface CompanyExamPackage {
+  id: string
+  companyId: string
+  name: string
+  description: string
+  targetRoles: string[]
+  evaluationTypes: EvaluationType[]
+  examIds: string[]
+  active: boolean
+}
+
+export interface Collaborator {
+  id: string
+  companyId: string
+  cedula: string
+  nombres: string
+  apellidos: string
+  fechaNacimiento: string
+  sexo: 'M' | 'F'
+  telefono: string
+  email: string
+  area: string
+  puestoTrabajo: string
+  ciuo: string
+  fechaIngresoEmpresa: string
+  grupoPrioritario: string
+  tipoSangre: string
+  estadoLaboral: 'ACTIVO' | 'EN_INGRESO' | 'REINTEGRO' | 'RETIRADO'
+  alergias: string
+  createdAt: string
+}
+
+export interface VitalSigns {
+  presionArterial: string
+  frecuenciaCardiaca: number
+  frecuenciaRespiratoria: number
+  temperatura: number
+  saturacionO2: number
+  pesoKg: number
+  tallaCm: number
+  imc: number
+  perimetroAbdominal?: number
+}
+
+export interface ExamOrderItem {
+  examId: string
+  examCode: string
+  examName: string
+  category: ExamCategory
+  status: 'PENDIENTE' | 'MUESTRA_TOMADA' | 'COMPLETADO'
+  resultValue: string
+  unit?: string
+  referenceRange: string
+  interpretation: 'PENDIENTE' | 'NORMAL' | 'ALTERADO'
+  observations?: string
+  completedAt?: string
+  completedBy?: string
+}
+
+export interface ExamOrder {
+  id: string
+  folio: string
+  companyId: string
+  collaboratorId: string
+  evaluationType: EvaluationType
+  packageId?: string
+  packageName: string
+  scheduledDate: string
+  branch: string
+  status:
+    | 'PROGRAMADO'
+    | 'EN_LABORATORIO'
+    | 'LISTO_PARA_MEDICO'
+    | 'EVALUADO_CON_CERTIFICADO'
+  items: ExamOrderItem[]
+  vitals?: VitalSigns
+  notes?: string
+  createdAt: string
+  createdBy: string
+}
+
+export interface RiskFactorSelection {
+  fisicos: string[]
+  mecanicos: string[]
+  quimicos: string[]
+  biologicos: string[]
+  ergonomicos: string[]
+  psicosociales: string[]
+}
+
+export interface PhysicalRegionEntry {
+  status: 'SP' | 'CP'
+  finding: string
+}
+
+export interface FemoDiagnosis {
+  code: string
+  description: string
+  type: 'PRESUNTIVO' | 'DEFINITIVO'
+  relatedToWork: boolean
+}
+
+export interface FemoExamSnapshot {
+  examCode: string
+  examName: string
+  category: ExamCategory
+  date: string
+  resultValue: string
+  referenceRange: string
+  interpretation: 'PENDIENTE' | 'NORMAL' | 'ALTERADO'
+  observations?: string
+}
+
+export interface FemoEvaluation {
+  id: string
+  folio: string
+  formCode: 'SNS-MSP/HCU-FEMO/2025'
+  companyId: string
+  collaboratorId: string
+  orderId?: string
+  evaluationType: EvaluationType
+  evaluationDate: string
+  puestoEvaluado: string
+  actividadesPuesto: string
+  motivoConsulta: string
+  enfermedadActual: string
+  antecedentesClinicos: string
+  antecedentesQuirurgicos: string
+  antecedentesFamiliares: string
+  habitosToxicos: {
+    tabaco: string
+    alcohol: string
+    otrasDrogas: string
+  }
+  actividadFisica: string
+  medicacionHabitual: string
+  accidentesLaboralesPrevios: string
+  enfermedadesProfesionalesPrevias: string
+  factoresRiesgo: RiskFactorSelection
+  signosVitales: VitalSigns
+  examenFisico: Record<PhysicalRegionKey, PhysicalRegionEntry>
+  resultadosExamenes: FemoExamSnapshot[]
+  diagnosticos: FemoDiagnosis[]
+  aptitud: AptitudeStatus
+  detalleLimitaciones: string
+  recomendaciones: string
+  eppRecomendado: string[]
+  periodicidadControlMeses: number
+  consentimientoTitular: boolean
+  acuerdoConfidencialidad: boolean
+  medicoNombre: string
+  medicoMsp: string
+  medicoEspecialidad: string
+  status: 'BORRADOR' | 'EMITIDO'
+  certificateId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AptitudeCertificate {
+  id: string
+  folio: string
+  verificationCode: string
+  femoId: string
+  companyId: string
+  companyRuc: string
+  companyName: string
+  companyCiiu: string
+  collaboratorId: string
+  collaboratorCedula: string
+  collaboratorFullName: string
+  collaboratorSex: 'M' | 'F'
+  puestoTrabajo: string
+  area: string
+  evaluationType: EvaluationType
+  issueDate: string
+  validUntil: string
+  aptitud: AptitudeStatus
+  detalleLimitaciones: string
+  recomendacionesEmpresa: string
+  eppRecomendado: string[]
+  medicoNombre: string
+  medicoMsp: string
+  medicoEspecialidad: string
+  sucursal: string
+}
+
+export interface AuditLogEntry {
+  id: string
+  timestamp: string
+  userName: string
+  userRole: string
+  companyId?: string
+  module: string
+  action: string
+  detail: string
+  severity: 'INFO' | 'SUCCESS' | 'WARN'
+}
+
+export interface AppDatabase {
+  users: UserAccount[]
+  companies: Company[]
+  examCatalog: ExamCatalogItem[]
+  examPackages: CompanyExamPackage[]
+  collaborators: Collaborator[]
+  examOrders: ExamOrder[]
+  evaluations: FemoEvaluation[]
+  certificates: AptitudeCertificate[]
+  auditLogs: AuditLogEntry[]
+}

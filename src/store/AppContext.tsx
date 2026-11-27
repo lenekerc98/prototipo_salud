@@ -1,0 +1,890 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { addMonthsIso, ROLE_META } from '@/domain/catalogs'
+import type {
+  AppDatabase,
+  AptitudeCertificate,
+  AuditLogEntry,
+  Collaborator,
+  Company,
+  CompanyExamPackage,
+  EvaluationType,
+  ExamCatalogItem,
+  ExamOrder,
+  ExamOrderItem,
+  FemoEvaluation,
+  UserAccount,
+  VitalSigns,
+} from '@/domain/types'
+import {
+  clearOperationalRecords,
+  getAutoResetOnBoot,
+  loadDatabase,
+  resetDatabaseToSeed,
+  saveDatabase,
+  SESSION_STORAGE_KEY,
+  setAutoResetOnBoot,
+} from '@/infrastructure/resetLocalOperations'
+import type { ParsedPayrollRow } from '@/infrastructure/payrollParser'
+
+export interface ActiveSession {
+  mode: 'staff' | 'collaborator'
+  user?: UserAccount
+  collaboratorId?: string
+}
+
+export interface ToastMessage {
+  id: string
+  type: 'success' | 'info' | 'warn' | 'error'
+  title: string
+  description?: string
+}
+
+interface AppContextValue {
+  db: AppDatabase
+  session: ActiveSession | null
+  theme: 'light' | 'dark'
+  autoResetOnBoot: boolean
+  bootWasReset: boolean
+  toasts: ToastMessage[]
+  toggleTheme: () => void
+  setAutoReset: (enabled: boolean) => void
+  notify: (type: ToastMessage['type'], title: string, description?: string) => void
+  dismissToast: (id: string) => void
+  loginStaff: (user: UserAccount) => void
+  loginCollaborator: (collaboratorId: string) => void
+  logout: () => void
+  // Data lifecycle
+  resetToSeed: () => void
+  clearOperations: () => void
+  // Companies
+  addCompany: (company: Omit<Company, 'id' | 'createdAt'>) => Company
+  updateCompany: (company: Company) => void
+  deleteCompany: (companyId: string) => void
+  // Exam catalog & packages
+  addExamToCatalog: (item: Omit<ExamCatalogItem, 'id'>) => void
+  addExamPackage: (pkg: Omit<CompanyExamPackage, 'id'>) => void
+  updateExamPackage: (pkg: CompanyExamPackage) => void
+  deleteExamPackage: (pkgId: string) => void
+  // Collaborators (Nómina)
+  addCollaborator: (col: Omit<Collaborator, 'id' | 'createdAt'>) => Collaborator
+  importCollaboratorsBulk: (
+    companyId: string,
+    rows: ParsedPayrollRow[],
+    autoOrderConfig?: { packageId: string; evaluationType: EvaluationType; scheduledDate: string },
+  ) => { added: number; skipped: number; ordersCreated: number }
+  updateCollaborator: (col: Collaborator) => void
+  deleteCollaborator: (colId: string) => void
+  // Exam orders & lab
+  createExamOrder: (input: {
+    companyId: string
+    collaboratorId: string
+    evaluationType: EvaluationType
+    packageId?: string
+    packageName: string
+    examIds: string[]
+    scheduledDate: string
+    branch: string
+    notes?: string
+  }) => ExamOrder
+  updateExamOrderLab: (
+    orderId: string,
+    items: ExamOrderItem[],
+    vitals: VitalSigns | undefined,
+    markReadyForDoctor: boolean,
+  ) => void
+  deleteExamOrder: (orderId: string) => void
+  // FEMO MSP & Automatic Aptitude Certificate
+  saveFemoEvaluation: (
+    evaluation: Omit<FemoEvaluation, 'id' | 'folio' | 'createdAt' | 'updatedAt'> & {
+      id?: string
+      folio?: string
+    },
+  ) => { femo: FemoEvaluation; certificate?: AptitudeCertificate }
+  // Users & roles
+  addUser: (user: Omit<UserAccount, 'id'>) => void
+  updateUser: (user: UserAccount) => void
+  deleteUser: (userId: string) => void
+}
+
+const AppContext = createContext<AppContextValue | null>(null)
+
+function nowStamp(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function makeCode(prefix: string, seq: number): string {
+  return `${prefix}-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`
+}
+
+export function AppProvider({
+  children,
+  bootWasReset,
+}: {
+  children: React.ReactNode
+  bootWasReset: boolean
+}) {
+  const [db, setDb] = useState<AppDatabase>(() => loadDatabase())
+  const [session, setSession] = useState<ActiveSession | null>(() => {
+    try {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY)
+      return raw ? (JSON.parse(raw) as ActiveSession) : null
+    } catch {
+      return null
+    }
+  })
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('salud123.theme')
+    return saved === 'dark' ? 'dark' : 'light'
+  })
+  const [autoResetOnBoot, setAutoResetState] = useState<boolean>(() => getAutoResetOnBoot())
+  const [toasts, setToasts] = useState<ToastMessage[]>([])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem('salud123.theme', theme)
+  }, [theme])
+
+  useEffect(() => {
+    saveDatabase(db)
+  }, [db])
+
+  useEffect(() => {
+    if (session) {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+    } else {
+      localStorage.removeItem(SESSION_STORAGE_KEY)
+    }
+  }, [session])
+
+  function notify(type: ToastMessage['type'], title: string, description?: string) {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    setToasts(prev => [...prev.slice(-3), { id, type, title, description }])
+    window.setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id))
+    }, 4500)
+  }
+
+  function dismissToast(id: string) {
+    setToasts(prev => prev.filter(t => t.id !== id))
+  }
+
+  function actorMeta() {
+    if (session?.mode === 'staff' && session.user) {
+      return {
+        userName: session.user.name,
+        userRole: ROLE_META[session.user.role].label,
+      }
+    }
+    return { userName: 'Sistema', userRole: 'Plataforma' }
+  }
+
+  function appendAudit(
+    draft: AppDatabase,
+    entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'userName' | 'userRole'>,
+  ): AuditLogEntry[] {
+    const actor = actorMeta()
+    const item: AuditLogEntry = {
+      id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      timestamp: nowStamp(),
+      userName: actor.userName,
+      userRole: actor.userRole,
+      ...entry,
+    }
+    return [item, ...draft.auditLogs].slice(0, 200)
+  }
+
+  function toggleTheme() {
+    setTheme(prev => (prev === 'light' ? 'dark' : 'light'))
+  }
+
+  function setAutoReset(enabled: boolean) {
+    setAutoResetOnBoot(enabled)
+    setAutoResetState(enabled)
+    notify(
+      'info',
+      enabled ? 'Limpieza automática al iniciar activada' : 'Limpieza automática desactivada',
+      enabled
+        ? 'Al reiniciar npm run dev se restaurarán los datos iniciales limpios.'
+        : 'Tus cambios locales permanecerán guardados entre reinicios.',
+    )
+  }
+
+  function loginStaff(user: UserAccount) {
+    setSession({ mode: 'staff', user })
+    setDb(prev => ({
+      ...prev,
+      auditLogs: [
+        {
+          id: `aud-login-${Date.now()}`,
+          timestamp: nowStamp(),
+          userName: user.name,
+          userRole: ROLE_META[user.role].label,
+          companyId: user.companyIds[0],
+          module: 'AUTH',
+          action: 'INICIO_SESION',
+          detail: `Acceso al sistema con perfil ${ROLE_META[user.role].label} (${user.email}).`,
+          severity: 'INFO' as const,
+        },
+        ...prev.auditLogs,
+      ].slice(0, 200),
+    }))
+  }
+
+  function loginCollaborator(collaboratorId: string) {
+    setSession({ mode: 'collaborator', collaboratorId })
+  }
+
+  function logout() {
+    setSession(null)
+  }
+
+  function resetToSeed() {
+    const seed = resetDatabaseToSeed()
+    setDb(seed)
+    notify(
+      'success',
+      'Datos demo restaurados',
+      'Se restablecieron las empresas, nóminas, exámenes, fichas FEMO y certificados iniciales.',
+    )
+  }
+
+  function clearOperations() {
+    setDb(prev => clearOperationalRecords(prev))
+    notify(
+      'warn',
+      'Registros operativos eliminados',
+      'Nóminas, órdenes, fichas y certificados fueron vaciados. Listo para cargar desde cero.',
+    )
+  }
+
+  // ─── Companies ─────────────────────────────────────────────────────────────
+
+  function addCompany(input: Omit<Company, 'id' | 'createdAt'>): Company {
+    const company: Company = {
+      ...input,
+      id: `emp-${Date.now()}`,
+      createdAt: todayIso(),
+    }
+    setDb(prev => ({
+      ...prev,
+      companies: [company, ...prev.companies],
+      auditLogs: appendAudit(prev, {
+        companyId: company.id,
+        module: 'EMPRESAS',
+        action: 'EMPRESA_CREADA',
+        detail: `Se registró la empresa ${company.nombreComercial} (RUC ${company.ruc}).`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Empresa registrada', company.nombreComercial)
+    return company
+  }
+
+  function updateCompany(company: Company) {
+    setDb(prev => ({
+      ...prev,
+      companies: prev.companies.map(c => (c.id === company.id ? company : c)),
+      auditLogs: appendAudit(prev, {
+        companyId: company.id,
+        module: 'EMPRESAS',
+        action: 'EMPRESA_ACTUALIZADA',
+        detail: `Actualizados datos corporativos de ${company.nombreComercial}.`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', 'Empresa actualizada', company.nombreComercial)
+  }
+
+  function deleteCompany(companyId: string) {
+    const target = db.companies.find(c => c.id === companyId)
+    setDb(prev => ({
+      ...prev,
+      companies: prev.companies.filter(c => c.id !== companyId),
+      examPackages: prev.examPackages.filter(p => p.companyId !== companyId),
+      collaborators: prev.collaborators.filter(col => col.companyId !== companyId),
+      examOrders: prev.examOrders.filter(o => o.companyId !== companyId),
+      evaluations: prev.evaluations.filter(e => e.companyId !== companyId),
+      certificates: prev.certificates.filter(c => c.companyId !== companyId),
+      auditLogs: appendAudit(prev, {
+        module: 'EMPRESAS',
+        action: 'EMPRESA_ELIMINADA',
+        detail: `Se eliminó la empresa ${target?.nombreComercial ?? companyId} y sus registros asociados.`,
+        severity: 'WARN',
+      }),
+    }))
+    notify('warn', 'Empresa eliminada', target?.nombreComercial)
+  }
+
+  // ─── Exam Catalog & Packages ───────────────────────────────────────────────
+
+  function addExamToCatalog(item: Omit<ExamCatalogItem, 'id'>) {
+    const created: ExamCatalogItem = { ...item, id: `ex-${Date.now()}` }
+    setDb(prev => ({
+      ...prev,
+      examCatalog: [...prev.examCatalog, created],
+      auditLogs: appendAudit(prev, {
+        module: 'CATALOGO_EXAMENES',
+        action: 'EXAMEN_AGREGADO',
+        detail: `Nuevo examen agregado al catálogo: ${created.code} · ${created.name}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Examen agregado al catálogo', created.name)
+  }
+
+  function addExamPackage(pkg: Omit<CompanyExamPackage, 'id'>) {
+    const created: CompanyExamPackage = { ...pkg, id: `pkg-${Date.now()}` }
+    setDb(prev => ({
+      ...prev,
+      examPackages: [created, ...prev.examPackages],
+      auditLogs: appendAudit(prev, {
+        companyId: pkg.companyId,
+        module: 'EXAMENES_EMPRESA',
+        action: 'PAQUETE_CREADO',
+        detail: `Creada batería "${pkg.name}" con ${pkg.examIds.length} exámenes.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Batería de exámenes creada', pkg.name)
+  }
+
+  function updateExamPackage(pkg: CompanyExamPackage) {
+    setDb(prev => ({
+      ...prev,
+      examPackages: prev.examPackages.map(p => (p.id === pkg.id ? pkg : p)),
+      auditLogs: appendAudit(prev, {
+        companyId: pkg.companyId,
+        module: 'EXAMENES_EMPRESA',
+        action: 'PAQUETE_ACTUALIZADO',
+        detail: `Actualizada batería "${pkg.name}" (${pkg.examIds.length} exámenes).`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', 'Batería actualizada', pkg.name)
+  }
+
+  function deleteExamPackage(pkgId: string) {
+    setDb(prev => ({
+      ...prev,
+      examPackages: prev.examPackages.filter(p => p.id !== pkgId),
+    }))
+    notify('warn', 'Batería eliminada')
+  }
+
+  // ─── Collaborators (Nómina) ────────────────────────────────────────────────
+
+  function addCollaborator(input: Omit<Collaborator, 'id' | 'createdAt'>): Collaborator {
+    const col: Collaborator = {
+      ...input,
+      id: `col-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: todayIso(),
+    }
+    setDb(prev => ({
+      ...prev,
+      collaborators: [col, ...prev.collaborators],
+      auditLogs: appendAudit(prev, {
+        companyId: col.companyId,
+        module: 'NOMINA',
+        action: 'COLABORADOR_AGREGADO',
+        detail: `Ingresado colaborador ${col.nombres} ${col.apellidos} (CI ${col.cedula}) · ${col.puestoTrabajo}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Colaborador registrado', `${col.nombres} ${col.apellidos}`)
+    return col
+  }
+
+  function importCollaboratorsBulk(
+    companyId: string,
+    rows: ParsedPayrollRow[],
+    autoOrderConfig?: { packageId: string; evaluationType: EvaluationType; scheduledDate: string },
+  ) {
+    const validRows = rows.filter(r => r.valid)
+    const existingCedulas = new Set(
+      db.collaborators.filter(c => c.companyId === companyId).map(c => c.cedula),
+    )
+
+    const company = db.companies.find(c => c.id === companyId)
+    const pkg = autoOrderConfig
+      ? db.examPackages.find(p => p.id === autoOrderConfig.packageId)
+      : undefined
+
+    const newCollaborators: Collaborator[] = []
+    const newOrders: ExamOrder[] = []
+    let skipped = 0
+    let seq = db.examOrders.length + 101
+
+    for (const row of validRows) {
+      if (existingCedulas.has(row.cedula)) {
+        skipped++
+        continue
+      }
+      existingCedulas.add(row.cedula)
+      const colId = `col-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      newCollaborators.push({
+        id: colId,
+        companyId,
+        cedula: row.cedula,
+        nombres: row.nombres,
+        apellidos: row.apellidos,
+        fechaNacimiento: row.fechaNacimiento,
+        sexo: row.sexo,
+        telefono: row.telefono,
+        email: row.email,
+        area: row.area,
+        puestoTrabajo: row.puestoTrabajo,
+        ciuo: row.ciuo,
+        fechaIngresoEmpresa: row.fechaIngresoEmpresa,
+        grupoPrioritario: 'Ninguno',
+        tipoSangre: row.tipoSangre,
+        estadoLaboral: row.estadoLaboral,
+        alergias: row.alergias,
+        createdAt: todayIso(),
+      })
+
+      if (pkg && autoOrderConfig) {
+        const items: ExamOrderItem[] = pkg.examIds
+          .map(eid => db.examCatalog.find(e => e.id === eid))
+          .filter((e): e is ExamCatalogItem => Boolean(e))
+          .map(ex => ({
+            examId: ex.id,
+            examCode: ex.code,
+            examName: ex.name,
+            category: ex.category,
+            status: 'PENDIENTE',
+            resultValue: '',
+            unit: ex.unit,
+            referenceRange: ex.referenceRange,
+            interpretation: 'PENDIENTE',
+          }))
+
+        newOrders.push({
+          id: `ord-${Date.now()}-${seq}`,
+          folio: makeCode('ORD', seq++),
+          companyId,
+          collaboratorId: colId,
+          evaluationType: autoOrderConfig.evaluationType,
+          packageId: pkg.id,
+          packageName: pkg.name,
+          scheduledDate: autoOrderConfig.scheduledDate,
+          branch: company?.sucursalVeris ?? 'Central Manta · Av. Malecón y Calle 20',
+          status: 'EN_LABORATORIO',
+          items,
+          createdAt: todayIso(),
+          createdBy: actorMeta().userName,
+        })
+      }
+    }
+
+    if (newCollaborators.length > 0) {
+      setDb(prev => ({
+        ...prev,
+        collaborators: [...newCollaborators, ...prev.collaborators],
+        examOrders: [...newOrders, ...prev.examOrders],
+        auditLogs: appendAudit(prev, {
+          companyId,
+          module: 'NOMINA',
+          action: 'CARGA_MASIVA_NOMINA',
+          detail: `Importados ${newCollaborators.length} colaboradores para ${company?.nombreComercial ?? companyId}${
+            newOrders.length > 0 ? ` y generadas ${newOrders.length} órdenes de exámenes (${pkg?.name})` : ''
+          }.`,
+          severity: 'SUCCESS',
+        }),
+      }))
+    }
+
+    notify(
+      newCollaborators.length > 0 ? 'success' : 'warn',
+      `Nómina procesada: ${newCollaborators.length} cargados`,
+      skipped > 0
+        ? `${skipped} omitidos por cédula duplicada.${newOrders.length ? ` ${newOrders.length} órdenes enviadas a laboratorio.` : ''}`
+        : newOrders.length > 0
+          ? `${newOrders.length} órdenes de exámenes enviadas automáticamente a laboratorio.`
+          : 'Colaboradores disponibles para asignación de exámenes y fichas FEMO.',
+    )
+
+    return { added: newCollaborators.length, skipped, ordersCreated: newOrders.length }
+  }
+
+  function updateCollaborator(col: Collaborator) {
+    setDb(prev => ({
+      ...prev,
+      collaborators: prev.collaborators.map(c => (c.id === col.id ? col : c)),
+    }))
+    notify('success', 'Colaborador actualizado', `${col.nombres} ${col.apellidos}`)
+  }
+
+  function deleteCollaborator(colId: string) {
+    const col = db.collaborators.find(c => c.id === colId)
+    setDb(prev => ({
+      ...prev,
+      collaborators: prev.collaborators.filter(c => c.id !== colId),
+      examOrders: prev.examOrders.filter(o => o.collaboratorId !== colId),
+      evaluations: prev.evaluations.filter(e => e.collaboratorId !== colId),
+      certificates: prev.certificates.filter(c => c.collaboratorId !== colId),
+      auditLogs: appendAudit(prev, {
+        companyId: col?.companyId,
+        module: 'NOMINA',
+        action: 'COLABORADOR_ELIMINADO',
+        detail: `Eliminado registro de ${col ? `${col.nombres} ${col.apellidos}` : colId}.`,
+        severity: 'WARN',
+      }),
+    }))
+    notify('warn', 'Colaborador eliminado')
+  }
+
+  // ─── Exam Orders & Lab ─────────────────────────────────────────────────────
+
+  function createExamOrder(input: {
+    companyId: string
+    collaboratorId: string
+    evaluationType: EvaluationType
+    packageId?: string
+    packageName: string
+    examIds: string[]
+    scheduledDate: string
+    branch: string
+    notes?: string
+  }): ExamOrder {
+    const seq = db.examOrders.length + 101
+    const items: ExamOrderItem[] = input.examIds
+      .map(id => db.examCatalog.find(e => e.id === id))
+      .filter((e): e is ExamCatalogItem => Boolean(e))
+      .map(ex => ({
+        examId: ex.id,
+        examCode: ex.code,
+        examName: ex.name,
+        category: ex.category,
+        status: 'PENDIENTE',
+        resultValue: '',
+        unit: ex.unit,
+        referenceRange: ex.referenceRange,
+        interpretation: 'PENDIENTE',
+      }))
+
+    const order: ExamOrder = {
+      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      folio: makeCode('ORD', seq),
+      companyId: input.companyId,
+      collaboratorId: input.collaboratorId,
+      evaluationType: input.evaluationType,
+      packageId: input.packageId,
+      packageName: input.packageName,
+      scheduledDate: input.scheduledDate,
+      branch: input.branch,
+      status: 'EN_LABORATORIO',
+      items,
+      notes: input.notes,
+      createdAt: todayIso(),
+      createdBy: actorMeta().userName,
+    }
+
+    const col = db.collaborators.find(c => c.id === input.collaboratorId)
+    setDb(prev => ({
+      ...prev,
+      examOrders: [order, ...prev.examOrders],
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'EXAMENES_EMPRESA',
+        action: 'ORDEN_GENERADA',
+        detail: `Orden ${order.folio} (${input.evaluationType}) con ${items.length} exámenes para ${
+          col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId
+        }.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', `Orden ${order.folio} generada`, `${items.length} exámenes enviados a laboratorio.`)
+    return order
+  }
+
+  function updateExamOrderLab(
+    orderId: string,
+    items: ExamOrderItem[],
+    vitals: VitalSigns | undefined,
+    markReadyForDoctor: boolean,
+  ) {
+    const order = db.examOrders.find(o => o.id === orderId)
+    const allCompleted = items.every(i => i.status === 'COMPLETADO')
+    const nextStatus: ExamOrder['status'] =
+      markReadyForDoctor || allCompleted ? 'LISTO_PARA_MEDICO' : 'EN_LABORATORIO'
+
+    setDb(prev => ({
+      ...prev,
+      examOrders: prev.examOrders.map(o =>
+        o.id === orderId ? { ...o, items, vitals, status: nextStatus } : o,
+      ),
+      auditLogs: appendAudit(prev, {
+        companyId: order?.companyId,
+        module: 'LABORATORIO',
+        action: nextStatus === 'LISTO_PARA_MEDICO' ? 'RESULTADOS_ENVIADOS_MEDICO' : 'RESULTADOS_GUARDADOS',
+        detail: `Actualizados resultados de exámenes para orden ${order?.folio ?? orderId} (${
+          items.filter(i => i.status === 'COMPLETADO').length
+        }/${items.length} completados).`,
+        severity: nextStatus === 'LISTO_PARA_MEDICO' ? 'SUCCESS' : 'INFO',
+      }),
+    }))
+
+    notify(
+      'success',
+      nextStatus === 'LISTO_PARA_MEDICO'
+        ? 'Resultados derivados a Médico Ocupacional'
+        : 'Resultados guardados en progreso',
+      nextStatus === 'LISTO_PARA_MEDICO'
+        ? 'El médico ya puede abrir la ficha FEMO con todos los exámenes precargados.'
+        : 'Puedes continuar editando los exámenes pendientes.',
+    )
+  }
+
+  function deleteExamOrder(orderId: string) {
+    setDb(prev => ({
+      ...prev,
+      examOrders: prev.examOrders.filter(o => o.id !== orderId),
+    }))
+    notify('warn', 'Orden de exámenes eliminada')
+  }
+
+  // ─── FEMO MSP & Automatic Aptitude Certificate ─────────────────────────────
+
+  function saveFemoEvaluation(
+    input: Omit<FemoEvaluation, 'id' | 'folio' | 'createdAt' | 'updatedAt'> & {
+      id?: string
+      folio?: string
+    },
+  ): { femo: FemoEvaluation; certificate?: AptitudeCertificate } {
+    const existing = input.id ? db.evaluations.find(e => e.id === input.id) : undefined
+    const seq = db.evaluations.length + 110
+    const femoId = existing?.id ?? `femo-${Date.now()}`
+    const folio = existing?.folio ?? input.folio ?? makeCode('FEMO', seq)
+
+    const company = db.companies.find(c => c.id === input.companyId)
+    const collaborator = db.collaborators.find(c => c.id === input.collaboratorId)
+
+    let generatedCert: AptitudeCertificate | undefined
+
+    if (input.status === 'EMITIDO' && company && collaborator) {
+      const existingCert = existing?.certificateId
+        ? db.certificates.find(c => c.id === existing.certificateId)
+        : undefined
+
+      const certId = existingCert?.id ?? `cert-${Date.now()}`
+      const certFolio = existingCert?.folio ?? makeCode('CERT-MSP', seq)
+      const initials = `${collaborator.nombres[0] ?? 'X'}${collaborator.apellidos[0] ?? 'X'}`.toUpperCase()
+      const aptShort = input.aptitud.slice(0, 4).toUpperCase()
+      const verificationCode =
+        existingCert?.verificationCode ??
+        `S123-${input.evaluationDate.slice(2, 7).replace('-', '')}-${initials}${collaborator.cedula.slice(-2)}-${aptShort}`
+
+      generatedCert = {
+        id: certId,
+        folio: certFolio,
+        verificationCode,
+        femoId,
+        companyId: company.id,
+        companyRuc: company.ruc,
+        companyName: company.razonSocial,
+        companyCiiu: company.ciiu,
+        collaboratorId: collaborator.id,
+        collaboratorCedula: collaborator.cedula,
+        collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
+        collaboratorSex: collaborator.sexo,
+        puestoTrabajo: input.puestoEvaluado || collaborator.puestoTrabajo,
+        area: collaborator.area,
+        evaluationType: input.evaluationType,
+        issueDate: input.evaluationDate,
+        validUntil: addMonthsIso(input.evaluationDate, input.periodicidadControlMeses || 12),
+        aptitud: input.aptitud,
+        detalleLimitaciones:
+          input.detalleLimitaciones.trim() ||
+          (input.aptitud === 'APTO'
+            ? 'Sin restricciones médicas para el desempeño del puesto evaluado.'
+            : 'Cumplir seguimiento médico según recomendaciones.'),
+        recomendacionesEmpresa:
+          input.recomendaciones.trim() || 'Mantener programa de vigilancia de salud ocupacional y uso de EPP.',
+        eppRecomendado: input.eppRecomendado,
+        medicoNombre: input.medicoNombre,
+        medicoMsp: input.medicoMsp,
+        medicoEspecialidad: input.medicoEspecialidad,
+        sucursal: company.sucursalVeris,
+      }
+    }
+
+    const femo: FemoEvaluation = {
+      ...input,
+      id: femoId,
+      folio,
+      certificateId: generatedCert?.id ?? existing?.certificateId,
+      createdAt: existing?.createdAt ?? todayIso(),
+      updatedAt: todayIso(),
+    }
+
+    setDb(prev => {
+      const nextEvaluations = existing
+        ? prev.evaluations.map(e => (e.id === femoId ? femo : e))
+        : [femo, ...prev.evaluations]
+
+      const nextCertificates = generatedCert
+        ? prev.certificates.some(c => c.id === generatedCert!.id)
+          ? prev.certificates.map(c => (c.id === generatedCert!.id ? generatedCert! : c))
+          : [generatedCert, ...prev.certificates]
+        : prev.certificates
+
+      const nextOrders =
+        femo.orderId && femo.status === 'EMITIDO'
+          ? prev.examOrders.map(o =>
+              o.id === femo.orderId ? { ...o, status: 'EVALUADO_CON_CERTIFICADO' as const } : o,
+            )
+          : prev.examOrders
+
+      const nextCollaborators =
+        femo.status === 'EMITIDO'
+          ? prev.collaborators.map(c => {
+              if (c.id !== femo.collaboratorId) return c
+              if (femo.evaluationType === 'INGRESO' && femo.aptitud !== 'NO_APTO') {
+                return { ...c, estadoLaboral: 'ACTIVO' as const }
+              }
+              if (femo.evaluationType === 'REINTEGRO' && femo.aptitud !== 'NO_APTO') {
+                return { ...c, estadoLaboral: 'ACTIVO' as const }
+              }
+              if (femo.evaluationType === 'RETIRO') {
+                return { ...c, estadoLaboral: 'RETIRADO' as const }
+              }
+              return c
+            })
+          : prev.collaborators
+
+      return {
+        ...prev,
+        evaluations: nextEvaluations,
+        certificates: nextCertificates,
+        examOrders: nextOrders,
+        collaborators: nextCollaborators,
+        auditLogs: appendAudit(prev, {
+          companyId: femo.companyId,
+          module: 'FEMO_MSP',
+          action: femo.status === 'EMITIDO' ? 'FEMO_Y_CERTIFICADO_EMITIDOS' : 'FEMO_BORRADOR_GUARDADO',
+          detail:
+            femo.status === 'EMITIDO'
+              ? `Emitida ficha ${femo.folio} (${femo.evaluationType}) para ${
+                  collaborator ? `${collaborator.nombres} ${collaborator.apellidos}` : femo.collaboratorId
+                } · Certificado ${generatedCert?.folio ?? ''} (${femo.aptitud}).`
+              : `Guardado borrador de ficha ${femo.folio}.`,
+          severity: femo.status === 'EMITIDO' ? 'SUCCESS' : 'INFO',
+        }),
+      }
+    })
+
+    if (generatedCert) {
+      notify(
+        'success',
+        `Certificado ${generatedCert.folio} generado automáticamente`,
+        'Los datos del colaborador se precargaron listos para imprimir y compartir con la empresa.',
+      )
+    } else {
+      notify('info', `Borrador ${femo.folio} guardado`, 'Puedes retomarlo cuando desees emitir el certificado.')
+    }
+
+    return { femo, certificate: generatedCert }
+  }
+
+  // ─── Users & Roles ─────────────────────────────────────────────────────────
+
+  function addUser(input: Omit<UserAccount, 'id'>) {
+    const user: UserAccount = { ...input, id: `usr-${Date.now()}` }
+    setDb(prev => ({
+      ...prev,
+      users: [user, ...prev.users],
+      auditLogs: appendAudit(prev, {
+        companyId: user.companyIds[0],
+        module: 'USUARIOS',
+        action: 'USUARIO_CREADO',
+        detail: `Creado usuario ${user.name} (${user.email}) con rol ${ROLE_META[user.role].label}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Usuario creado', `${user.name} · ${ROLE_META[user.role].shortLabel}`)
+  }
+
+  function updateUser(user: UserAccount) {
+    setDb(prev => ({
+      ...prev,
+      users: prev.users.map(u => (u.id === user.id ? user : u)),
+      auditLogs: appendAudit(prev, {
+        companyId: user.companyIds[0],
+        module: 'USUARIOS',
+        action: 'USUARIO_ACTUALIZADO',
+        detail: `Actualizados permisos/estado de ${user.name} (${ROLE_META[user.role].label}).`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', 'Usuario actualizado', user.name)
+  }
+
+  function deleteUser(userId: string) {
+    const u = db.users.find(x => x.id === userId)
+    setDb(prev => ({
+      ...prev,
+      users: prev.users.filter(x => x.id !== userId),
+      auditLogs: appendAudit(prev, {
+        module: 'USUARIOS',
+        action: 'USUARIO_ELIMINADO',
+        detail: `Eliminado usuario ${u?.email ?? userId}.`,
+        severity: 'WARN',
+      }),
+    }))
+    notify('warn', 'Usuario eliminado')
+  }
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      db,
+      session,
+      theme,
+      autoResetOnBoot,
+      bootWasReset,
+      toasts,
+      toggleTheme,
+      setAutoReset,
+      notify,
+      dismissToast,
+      loginStaff,
+      loginCollaborator,
+      logout,
+      resetToSeed,
+      clearOperations,
+      addCompany,
+      updateCompany,
+      deleteCompany,
+      addExamToCatalog,
+      addExamPackage,
+      updateExamPackage,
+      deleteExamPackage,
+      addCollaborator,
+      importCollaboratorsBulk,
+      updateCollaborator,
+      deleteCollaborator,
+      createExamOrder,
+      updateExamOrderLab,
+      deleteExamOrder,
+      saveFemoEvaluation,
+      addUser,
+      updateUser,
+      deleteUser,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db, session, theme, autoResetOnBoot, bootWasReset, toasts],
+  )
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext)
+  if (!ctx) throw new Error('useApp debe usarse dentro de AppProvider')
+  return ctx
+}

@@ -1,0 +1,279 @@
+import { Printer, ShieldCheck, X, CheckCircle2, FileCheck2 } from 'lucide-react'
+import {
+  APTITUDE_META,
+  BRAND_NAME,
+  EVALUATION_TYPE_META,
+  MSP_AGREEMENT_LABEL,
+} from '@/domain/catalogs'
+import type { AptitudeCertificate } from '@/domain/types'
+
+interface Props {
+  certificate: AptitudeCertificate
+  onClose: () => void
+}
+
+export function CertificateModal({ certificate, onClose }: Props) {
+  const apt = APTITUDE_META[certificate.aptitud]
+  const evalMeta = EVALUATION_TYPE_META[certificate.evaluationType]
+
+  return (
+    <div className="print-document-overlay fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-slate-950/65 backdrop-blur-xs overflow-y-auto">
+      <div className="print-document-sheet w-full max-w-3xl rounded-2xl border shadow-2xl overflow-hidden bg-white text-slate-900 border-slate-200 my-auto">
+        {/* Top Action Bar (Hidden on print) */}
+        <div
+          data-print-hide
+          className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <FileCheck2 className="w-4 h-4 text-[#00529b]" />
+            <span className="text-xs font-bold text-slate-800">
+              Certificado Oficial Generado Automáticamente · {certificate.folio}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00529b] hover:bg-[#003e78] flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Imprimir / Guardar PDF
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-200/70 cursor-pointer"
+              aria-label="Cerrar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Official Document */}
+        <div className="p-6 sm:p-8 space-y-5 max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible">
+          {/* Official Header */}
+          <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-4">
+            <div className="flex items-center gap-3">
+              <div
+                className="print-keep-colors w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              >
+                <svg viewBox="0 0 28 28" className="w-6 h-6 text-white" fill="none">
+                  <path d="M11.5 5h5v6.5H23v5h-6.5V23h-5v-6.5H5v-5h6.5V5Z" fill="currentColor" />
+                </svg>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#00a3a6]">
+                  REPÚBLICA DEL ECUADOR · MINISTERIO DE SALUD PÚBLICA
+                </p>
+                <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#00529b] leading-tight">
+                  CERTIFICADO DE EVALUACIÓN MÉDICA OCUPACIONAL
+                </h1>
+                <p className="text-[11px] text-slate-600">
+                  {BRAND_NAME} · {MSP_AGREEMENT_LABEL} · Anexo Certificado de Aptitud
+                </p>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <p className="mono text-xs font-bold text-[#00529b]">{certificate.folio}</p>
+              <p className="text-[10px] text-slate-500 mt-0.5">Emisión: {certificate.issueDate}</p>
+              <p className="text-[10px] text-slate-500">Vigencia: {certificate.validUntil}</p>
+            </div>
+          </div>
+
+          {/* Section A: Datos del Establecimiento / Empresa */}
+          <div className="print-avoid-break rounded-xl border border-slate-200 overflow-hidden">
+            <div className="print-keep-colors bg-[#00529b] text-white px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider">
+              A. Datos del Establecimiento – Empresa Empleadora
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 text-xs">
+              <div className="sm:col-span-2">
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">Razón Social</p>
+                <p className="font-bold text-slate-900 mt-0.5">{certificate.companyName}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">RUC / CIIU</p>
+                <p className="mono font-semibold text-slate-800 mt-0.5">
+                  {certificate.companyRuc} · {certificate.companyCiiu}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  Centro Médico Evaluador
+                </p>
+                <p className="text-slate-700 mt-0.5">{certificate.sucursal}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  Tipo de Evaluación
+                </p>
+                <p className="font-bold text-[#00529b] mt-0.5">{evalMeta.short.toUpperCase()}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Section B: Datos del Colaborador */}
+          <div className="print-avoid-break rounded-xl border border-slate-200 overflow-hidden">
+            <div className="print-keep-colors bg-[#00529b] text-white px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider">
+              B. Identificación del Usuario / Colaborador
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 text-xs">
+              <div className="col-span-2">
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  Apellidos y Nombres
+                </p>
+                <p className="font-bold text-slate-900 mt-0.5 text-sm">
+                  {certificate.collaboratorFullName}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">Cédula / CI</p>
+                <p className="mono font-bold text-slate-900 mt-0.5">
+                  {certificate.collaboratorCedula}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">Sexo</p>
+                <p className="font-semibold text-slate-800 mt-0.5">
+                  {certificate.collaboratorSex === 'M' ? 'Masculino' : 'Femenino'}
+                </p>
+              </div>
+              <div className="col-span-2">
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  Puesto de Trabajo Evaluado
+                </p>
+                <p className="font-semibold text-slate-800 mt-0.5">{certificate.puestoTrabajo}</p>
+              </div>
+              <div className="col-span-2">
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  Área / Departamento
+                </p>
+                <p className="font-semibold text-slate-800 mt-0.5">{certificate.area}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Section C: Concepto de Aptitud Médica */}
+          <div className="print-avoid-break rounded-xl border-2 border-slate-300 overflow-hidden">
+            <div className="print-keep-colors bg-slate-100 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                C. Concepto de Aptitud Médica Laboral ({evalMeta.label})
+              </span>
+              <span className="text-[10px] mono text-slate-500">Ref. FEMO: {certificate.femoId}</span>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(
+                  statusKey => {
+                    const meta = APTITUDE_META[statusKey]
+                    const selected = certificate.aptitud === statusKey
+                    return (
+                      <div
+                        key={statusKey}
+                        className="print-keep-colors rounded-lg border p-2.5 text-center transition-all"
+                        style={{
+                          background: selected ? meta.bgPrint : '#f8fafc',
+                          borderColor: selected ? meta.color : '#e2e8f0',
+                          borderWidth: selected ? '2px' : '1px',
+                        }}
+                      >
+                        <div className="flex items-center justify-center gap-1">
+                          {selected && (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: meta.color }} />
+                          )}
+                          <span
+                            className="text-[10px] font-extrabold uppercase tracking-wide"
+                            style={{ color: selected ? meta.color : '#94a3b8' }}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  },
+                )}
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-slate-500">
+                    Detalle de Observaciones / Limitaciones Laborales
+                  </p>
+                  <p className="text-slate-800 mt-0.5 leading-relaxed">
+                    {certificate.detalleLimitaciones}
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-slate-200">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">
+                    Recomendaciones Preventivas para el Empleador y Colaborador
+                  </p>
+                  <p className="text-slate-800 mt-0.5 leading-relaxed">
+                    {certificate.recomendacionesEmpresa}
+                  </p>
+                </div>
+                {certificate.eppRecomendado.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200">
+                    <p className="text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Equipo de Protección Personal (EPP) Sugerido
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {certificate.eppRecomendado.map(epp => (
+                        <span
+                          key={epp}
+                          className="print-keep-colors text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-[#00529b] border border-sky-200"
+                        >
+                          {epp}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Section D: Firma del Profesional y Confidencialidad */}
+          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
+            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[120px]">
+              <div className="pt-6 border-b border-slate-400 mx-6 mb-2" />
+              <div>
+                <p className="text-xs font-bold text-slate-900">{certificate.medicoNombre}</p>
+                <p className="text-[10px] text-slate-600">{certificate.medicoEspecialidad}</p>
+                <p className="mono text-[10px] font-semibold text-[#00529b] mt-0.5">
+                  Reg. MSP: {certificate.medicoMsp}
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[120px]">
+              <div className="pt-6 border-b border-slate-400 mx-6 mb-2" />
+              <div>
+                <p className="text-xs font-bold text-slate-900">{certificate.collaboratorFullName}</p>
+                <p className="text-[10px] text-slate-600">
+                  Recibí conforme · CI: {certificate.collaboratorCedula}
+                </p>
+                <p className="mono text-[10px] text-slate-500 mt-0.5">
+                  Verificación: {certificate.verificationCode}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* LOPDP Confidentiality Footer */}
+          <div className="print-avoid-break rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-start gap-2.5 text-[10px] text-slate-600">
+            <ShieldCheck className="w-4 h-4 text-[#00a3a6] shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong>Confidencialidad Médica (LOPDP y Acuerdo Ministerial MSP 00025-2025):</strong>{' '}
+              Este documento certifica exclusivamente la aptitud laboral y recomendaciones preventivas
+              para entrega al empleador. Los diagnósticos CIE-10, resultados detallados de exámenes e
+              Historia Clínica Ocupacional (FEMO) permanecen bajo reserva estricta del médico
+              ocupacional. Código de verificación digital:{' '}
+              <span className="mono font-bold text-slate-800">{certificate.verificationCode}</span> ·
+              Dictamen: <strong style={{ color: apt.color }}>{apt.label}</strong>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

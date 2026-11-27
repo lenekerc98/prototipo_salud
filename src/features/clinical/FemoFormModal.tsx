@@ -1,0 +1,1181 @@
+import { useState } from 'react'
+import {
+  Activity,
+  CheckCircle2,
+  ClipboardCheck,
+  FileCheck2,
+  FlaskConical,
+  Plus,
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  APTITUDE_META,
+  calculateAge,
+  calculateImc,
+  CIE10_CATALOG,
+  createDefaultPhysicalExam,
+  EPP_OPTIONS,
+  EVALUATION_TYPE_META,
+  MSP_AGREEMENT_LABEL,
+  PHYSICAL_REGIONS,
+  RISK_FACTOR_OPTIONS,
+} from '@/domain/catalogs'
+import type {
+  AptitudeCertificate,
+  AptitudeStatus,
+  Collaborator,
+  Company,
+  EvaluationType,
+  ExamOrder,
+  FemoDiagnosis,
+  FemoEvaluation,
+  FemoExamSnapshot,
+  PhysicalRegionKey,
+  RiskFactorSelection,
+  UserAccount,
+  VitalSigns,
+} from '@/domain/types'
+import { useApp } from '@/store/AppContext'
+
+interface Props {
+  collaborator: Collaborator
+  company: Company
+  currentUser: UserAccount
+  initialEvaluationType?: EvaluationType
+  linkedOrder?: ExamOrder
+  existingFemo?: FemoEvaluation
+  onClose: () => void
+  onCertificateEmitted: (cert: AptitudeCertificate) => void
+}
+
+const EMPTY_RISKS: RiskFactorSelection = {
+  fisicos: [],
+  mecanicos: [],
+  quimicos: [],
+  biologicos: [],
+  ergonomicos: [],
+  psicosociales: [],
+}
+
+const DEFAULT_VITALS: VitalSigns = {
+  presionArterial: '118/76',
+  frecuenciaCardiaca: 72,
+  frecuenciaRespiratoria: 16,
+  temperatura: 36.5,
+  saturacionO2: 99,
+  pesoKg: 70,
+  tallaCm: 170,
+  imc: 24.2,
+  perimetroAbdominal: 84,
+}
+
+export function FemoFormModal({
+  collaborator,
+  company,
+  currentUser,
+  initialEvaluationType = 'INGRESO',
+  linkedOrder,
+  existingFemo,
+  onClose,
+  onCertificateEmitted,
+}: Props) {
+  const { saveFemoEvaluation } = useApp()
+
+  const initialExams: FemoExamSnapshot[] = existingFemo
+    ? existingFemo.resultadosExamenes
+    : linkedOrder
+      ? linkedOrder.items.map(it => ({
+          examCode: it.examCode,
+          examName: it.examName,
+          category: it.category,
+          date: it.completedAt ?? linkedOrder.scheduledDate,
+          resultValue: it.resultValue || 'Pendiente de resultado',
+          referenceRange: it.referenceRange,
+          interpretation: it.interpretation,
+          observations: it.observations,
+        }))
+      : []
+
+  const [evaluationType, setEvaluationType] = useState<EvaluationType>(
+    existingFemo?.evaluationType ?? linkedOrder?.evaluationType ?? initialEvaluationType,
+  )
+  const [evaluationDate, setEvaluationDate] = useState(
+    existingFemo?.evaluationDate ?? new Date().toISOString().slice(0, 10),
+  )
+  const [puestoEvaluado, setPuestoEvaluado] = useState(
+    existingFemo?.puestoEvaluado ?? collaborator.puestoTrabajo,
+  )
+  const [actividadesPuesto, setActividadesPuesto] = useState(
+    existingFemo?.actividadesPuesto ??
+      `Actividades propias del cargo ${collaborator.puestoTrabajo} en el área de ${collaborator.area}.`,
+  )
+  const [motivoConsulta, setMotivoConsulta] = useState(
+    existingFemo?.motivoConsulta ??
+      EVALUATION_TYPE_META[linkedOrder?.evaluationType ?? initialEvaluationType].label,
+  )
+  const [enfermedadActual, setEnfermedadActual] = useState(
+    existingFemo?.enfermedadActual ?? 'Asintomático al momento de la evaluación médica ocupacional.',
+  )
+  const [antecedentesClinicos, setAntecedentesClinicos] = useState(
+    existingFemo?.antecedentesClinicos ?? 'Niega patologías crónicas relevantes.',
+  )
+  const [antecedentesQuirurgicos, setAntecedentesQuirurgicos] = useState(
+    existingFemo?.antecedentesQuirurgicos ?? 'Niega cirugías mayores.',
+  )
+  const [antecedentesFamiliares, setAntecedentesFamiliares] = useState(
+    existingFemo?.antecedentesFamiliares ?? 'Sin antecedentes heredofamiliares de relevancia.',
+  )
+  const [habitosToxicos, setHabitosToxicos] = useState(
+    existingFemo?.habitosToxicos ?? {
+      tabaco: 'No fuma',
+      alcohol: 'Ocasional social',
+      otrasDrogas: 'Niega',
+    },
+  )
+  const [actividadFisica, setActividadFisica] = useState(
+    existingFemo?.actividadFisica ?? 'Caminata moderada 3 veces por semana.',
+  )
+  const [medicacionHabitual, setMedicacionHabitual] = useState(
+    existingFemo?.medicacionHabitual ?? 'Ninguna.',
+  )
+  const [accidentesLaboralesPrevios, setAccidentesLaboralesPrevios] = useState(
+    existingFemo?.accidentesLaboralesPrevios ?? 'Ninguno reportado.',
+  )
+  const [enfermedadesProfesionalesPrevias, setEnfermedadesProfesionalesPrevias] = useState(
+    existingFemo?.enfermedadesProfesionalesPrevias ?? 'Ninguna reportada.',
+  )
+  const [factoresRiesgo, setFactoresRiesgo] = useState<RiskFactorSelection>(
+    existingFemo?.factoresRiesgo ?? EMPTY_RISKS,
+  )
+  const [signosVitales, setSignosVitales] = useState<VitalSigns>(
+    existingFemo?.signosVitales ?? linkedOrder?.vitals ?? DEFAULT_VITALS,
+  )
+  const [examenFisico, setExamenFisico] = useState(
+    existingFemo?.examenFisico ?? createDefaultPhysicalExam(),
+  )
+  const [resultadosExamenes, setResultadosExamenes] = useState<FemoExamSnapshot[]>(initialExams)
+  const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>(
+    existingFemo?.diagnosticos ?? [
+      {
+        code: evaluationType === 'INGRESO' ? 'Z02.1' : 'Z10.0',
+        description:
+          evaluationType === 'INGRESO'
+            ? 'Examen preempleo / Evaluación ocupacional de ingreso'
+            : 'Examen de salud ocupacional de rutina',
+        type: 'DEFINITIVO',
+        relatedToWork: false,
+      },
+    ],
+  )
+  const [aptitud, setAptitud] = useState<AptitudeStatus>(existingFemo?.aptitud ?? 'APTO')
+  const [detalleLimitaciones, setDetalleLimitaciones] = useState(
+    existingFemo?.detalleLimitaciones ?? '',
+  )
+  const [recomendaciones, setRecomendaciones] = useState(
+    existingFemo?.recomendaciones ??
+      'Mantener uso adecuado de EPP acorde a matriz de riesgos, pausas activas y control ocupacional periódico.',
+  )
+  const [eppRecomendado, setEppRecomendado] = useState<string[]>(
+    existingFemo?.eppRecomendado ?? ['Botas de seguridad con punta de acero'],
+  )
+  const [periodicidadControlMeses, setPeriodicidadControlMeses] = useState(
+    existingFemo?.periodicidadControlMeses ?? 12,
+  )
+  const [consentimientoTitular, setConsentimientoTitular] = useState(
+    existingFemo?.consentimientoTitular ?? true,
+  )
+  const [acuerdoConfidencialidad, setAcuerdoConfidencialidad] = useState(
+    existingFemo?.acuerdoConfidencialidad ?? true,
+  )
+
+  // UI helpers
+  const [cieQuery, setCieQuery] = useState('')
+  const [activeSection, setActiveSection] = useState<
+    'antecedentes' | 'riesgos' | 'fisico' | 'examenes_dx' | 'aptitud'
+  >('examenes_dx')
+  const [newManualExam, setNewManualExam] = useState({
+    examName: '',
+    resultValue: '',
+    interpretation: 'NORMAL' as 'NORMAL' | 'ALTERADO',
+  })
+
+  const filteredCie = CIE10_CATALOG.filter(item => {
+    const q = cieQuery.toLowerCase().trim()
+    if (!q) return true
+    return (
+      item.code.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q)
+    )
+  })
+
+  function toggleRisk(group: keyof RiskFactorSelection, label: string) {
+    setFactoresRiesgo(prev => {
+      const exists = prev[group].includes(label)
+      return {
+        ...prev,
+        [group]: exists ? prev[group].filter(x => x !== label) : [...prev[group], label],
+      }
+    })
+  }
+
+  function updateVital<K extends keyof VitalSigns>(field: K, value: VitalSigns[K]) {
+    setSignosVitales(prev => {
+      const next = { ...prev, [field]: value }
+      if (field === 'pesoKg' || field === 'tallaCm') {
+        next.imc = calculateImc(next.pesoKg, next.tallaCm)
+      }
+      return next
+    })
+  }
+
+  function setPhysicalRegion(key: PhysicalRegionKey, status: 'SP' | 'CP', finding?: string) {
+    setExamenFisico(prev => ({
+      ...prev,
+      [key]: {
+        status,
+        finding: finding !== undefined ? finding : status === 'SP' ? '' : prev[key].finding,
+      },
+    }))
+  }
+
+  function addCieDiagnosis(item: { code: string; description: string }) {
+    if (diagnosticos.some(d => d.code === item.code)) return
+    setDiagnosticos(prev => [
+      ...prev,
+      {
+        code: item.code,
+        description: item.description,
+        type: 'DEFINITIVO',
+        relatedToWork: false,
+      },
+    ])
+  }
+
+  function addManualExamResult() {
+    if (!newManualExam.examName.trim() || !newManualExam.resultValue.trim()) return
+    setResultadosExamenes(prev => [
+      ...prev,
+      {
+        examCode: 'EXT-01',
+        examName: newManualExam.examName.trim(),
+        category: 'Laboratorio',
+        date: evaluationDate,
+        resultValue: newManualExam.resultValue.trim(),
+        referenceRange: 'Externo / Verificado',
+        interpretation: newManualExam.interpretation,
+      },
+    ])
+    setNewManualExam({ examName: '', resultValue: '', interpretation: 'NORMAL' })
+  }
+
+  function handleSubmit(status: 'BORRADOR' | 'EMITIDO') {
+    const result = saveFemoEvaluation({
+      id: existingFemo?.id,
+      folio: existingFemo?.folio,
+      formCode: 'SNS-MSP/HCU-FEMO/2025',
+      companyId: company.id,
+      collaboratorId: collaborator.id,
+      orderId: existingFemo?.orderId ?? linkedOrder?.id,
+      evaluationType,
+      evaluationDate,
+      puestoEvaluado,
+      actividadesPuesto,
+      motivoConsulta,
+      enfermedadActual,
+      antecedentesClinicos,
+      antecedentesQuirurgicos,
+      antecedentesFamiliares,
+      habitosToxicos,
+      actividadFisica,
+      medicacionHabitual,
+      accidentesLaboralesPrevios,
+      enfermedadesProfesionalesPrevias,
+      factoresRiesgo,
+      signosVitales,
+      examenFisico,
+      resultadosExamenes,
+      diagnosticos,
+      aptitud,
+      detalleLimitaciones,
+      recomendaciones,
+      eppRecomendado,
+      periodicidadControlMeses,
+      consentimientoTitular,
+      acuerdoConfidencialidad,
+      medicoNombre: currentUser.name,
+      medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
+      medicoEspecialidad:
+        currentUser.specialty ?? 'Medicina del Trabajo y Salud Ocupacional',
+      status,
+    })
+
+    onClose()
+    if (status === 'EMITIDO' && result.certificate) {
+      onCertificateEmitted(result.certificate)
+    }
+  }
+
+  const alteredExamsCount = resultadosExamenes.filter(r => r.interpretation === 'ALTERADO').length
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
+      <div
+        className="w-full max-w-5xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
+        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+      >
+        {/* Top Clinical Header */}
+        <div
+          className="px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3"
+          style={{ background: 'linear-gradient(135deg, #00529b 0%, #0077b6 100%)' }}
+        >
+          <div className="flex items-center gap-3">
+            <Stethoscope className="w-5 h-5 shrink-0" />
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-sky-100 font-bold">
+                {MSP_AGREEMENT_LABEL} · Formulario SNS-MSP/HCU-FEMO/2025
+              </p>
+              <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight">
+                Ficha de Evaluación Médica Ocupacional (FEMO)
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Auto-filled Section A & B Summary Strip */}
+        <div
+          className="px-5 py-3 border-b grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs"
+          style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+        >
+          <div className="md:col-span-5">
+            <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+              A. Empresa (Precargado de Nómina)
+            </p>
+            <p className="font-bold truncate">{company.razonSocial}</p>
+            <p className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+              RUC {company.ruc} · CIIU {company.ciiu}
+            </p>
+          </div>
+          <div className="md:col-span-4">
+            <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+              B. Colaborador (Autocompletado)
+            </p>
+            <p className="font-bold truncate">
+              {collaborator.nombres} {collaborator.apellidos}
+            </p>
+            <p className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+              CI {collaborator.cedula} · {calculateAge(collaborator.fechaNacimiento)} años ·{' '}
+              {collaborator.sexo} · {collaborator.tipoSangre}
+            </p>
+          </div>
+          <div className="md:col-span-3 flex flex-col gap-1">
+            <select
+              value={evaluationType}
+              onChange={e => {
+                const nextType = e.target.value as EvaluationType
+                setEvaluationType(nextType)
+                setMotivoConsulta(EVALUATION_TYPE_META[nextType].label)
+              }}
+              className="px-2.5 py-1.5 rounded-lg border text-xs font-bold"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--primary)',
+                color: 'var(--primary)',
+              }}
+            >
+              {(['INGRESO', 'PERIODICO', 'REINTEGRO', 'RETIRO'] as const).map(t => (
+                <option key={t} value={t}>
+                  Ficha: {EVALUATION_TYPE_META[t].short.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={evaluationDate}
+              onChange={e => setEvaluationDate(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border text-[11px] mono"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Section Tabs */}
+        <div
+          className="px-5 py-2.5 border-b flex gap-1.5 overflow-x-auto"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          {[
+            {
+              id: 'examenes_dx',
+              label: `1. Exámenes (${resultadosExamenes.length}) y Diagnóstico CIE-10 (${diagnosticos.length})`,
+              alert: alteredExamsCount > 0,
+            },
+            { id: 'antecedentes', label: '2. Puesto y Antecedentes' },
+            { id: 'riesgos', label: '3. Matriz de Riesgos' },
+            { id: 'fisico', label: '4. Signos Vitales y Examen Físico' },
+            { id: 'aptitud', label: '5. Aptitud y Certificado Automático' },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSection(tab.id as typeof activeSection)}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5"
+              style={{
+                background: activeSection === tab.id ? 'var(--primary)' : 'var(--muted)',
+                color: activeSection === tab.id ? '#ffffff' : 'var(--foreground)',
+              }}
+            >
+              <span>{tab.label}</span>
+              {tab.alert && (
+                <span className="w-2 h-2 rounded-full bg-amber-400" title="Hallazgos alterados" />
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Body Content */}
+        <div className="p-5 overflow-y-auto flex-1 space-y-5">
+          {/* SECTION 1: EXAM RESULTS + CIE-10 DIAGNOSES (Core request from audio!) */}
+          {activeSection === 'examenes_dx' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left: Linked Lab Exam Results */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                    <FlaskConical className="w-4 h-4" />
+                    F. Resultados de Exámenes Complementarios
+                  </h3>
+                  {linkedOrder && (
+                    <span className="mono text-[10px] font-bold px-2 py-0.5 rounded badge-apto">
+                      Sincronizado {linkedOrder.folio}
+                    </span>
+                  )}
+                </div>
+
+                {resultadosExamenes.length === 0 ? (
+                  <div
+                    className="rounded-xl border p-4 text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+                  >
+                    Sin exámenes precargados de orden. Puedes registrar exámenes externos abajo.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {resultadosExamenes.map((ex, i) => (
+                      <div
+                        key={`${ex.examCode}-${i}`}
+                        className="rounded-xl border p-3 text-xs space-y-1"
+                        style={{
+                          background: 'var(--background)',
+                          borderColor:
+                            ex.interpretation === 'ALTERADO' ? '#f59e0b' : 'var(--border)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold">
+                            <span className="mono text-[10px] mr-1.5" style={{ color: 'var(--primary)' }}>
+                              {ex.examCode}
+                            </span>
+                            {ex.examName}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              ex.interpretation === 'ALTERADO'
+                                ? 'badge-observacion'
+                                : ex.interpretation === 'NORMAL'
+                                  ? 'badge-apto'
+                                  : 'badge-neutro'
+                            }`}
+                          >
+                            {ex.interpretation}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-[12px]">{ex.resultValue}</p>
+                        {ex.observations && (
+                          <p className="text-[11px] text-amber-600 font-medium">
+                            Obs: {ex.observations}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick Add External Exam */}
+                <div
+                  className="rounded-xl border p-3 space-y-2"
+                  style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+                >
+                  <p className="text-[11px] font-bold">Agregar resultado externo adicional</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      value={newManualExam.examName}
+                      onChange={e =>
+                        setNewManualExam(prev => ({ ...prev, examName: e.target.value }))
+                      }
+                      placeholder="Nombre examen (ej. HbA1c)"
+                      className="px-2.5 py-1.5 rounded-lg border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                    <input
+                      value={newManualExam.resultValue}
+                      onChange={e =>
+                        setNewManualExam(prev => ({ ...prev, resultValue: e.target.value }))
+                      }
+                      placeholder="Resultado (ej. 5.6%)"
+                      className="px-2.5 py-1.5 rounded-lg border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={newManualExam.interpretation}
+                      onChange={e =>
+                        setNewManualExam(prev => ({
+                          ...prev,
+                          interpretation: e.target.value as 'NORMAL' | 'ALTERADO',
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    >
+                      <option value="NORMAL">Normal</option>
+                      <option value="ALTERADO">Alterado</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={addManualExamResult}
+                      className="px-3 py-1 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                      style={{ background: 'var(--primary)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Añadir
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: CIE-10 Diagnoses fed by the Exams */}
+              <div className="lg:col-span-6 space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                  <ClipboardCheck className="w-4 h-4" />
+                  G. Diagnósticos Médicos (CIE-10) alimentados desde Exámenes
+                </h3>
+
+                {/* Selected Diagnoses */}
+                <div className="space-y-2">
+                  {diagnosticos.map((dx, idx) => (
+                    <div
+                      key={`${dx.code}-${idx}`}
+                      className="rounded-xl border p-3 text-xs space-y-2"
+                      style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="mono font-extrabold mr-1.5" style={{ color: 'var(--primary)' }}>
+                            {dx.code}
+                          </span>
+                          <span className="font-bold">{dx.description}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDiagnosticos(prev => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-red-500 p-1 hover:bg-red-500/10 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <select
+                          value={dx.type}
+                          onChange={e =>
+                            setDiagnosticos(prev =>
+                              prev.map((x, i) =>
+                                i === idx
+                                  ? { ...x, type: e.target.value as FemoDiagnosis['type'] }
+                                  : x,
+                              ),
+                            )
+                          }
+                          className="px-2 py-1 rounded-lg border text-[11px] font-bold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          <option value="DEFINITIVO">Definitivo</option>
+                          <option value="PRESUNTIVO">Presuntivo</option>
+                        </select>
+                        <label className="flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={dx.relatedToWork}
+                            onChange={e =>
+                              setDiagnosticos(prev =>
+                                prev.map((x, i) =>
+                                  i === idx ? { ...x, relatedToWork: e.target.checked } : x,
+                                ),
+                              )
+                            }
+                            className="accent-[#00529b]"
+                          />
+                          Relacionado con exposición laboral
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Searchable CIE-10 Selector */}
+                <div
+                  className="rounded-xl border p-3 space-y-2"
+                  style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+                >
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    />
+                    <input
+                      value={cieQuery}
+                      onChange={e => setCieQuery(e.target.value)}
+                      placeholder="Buscar CIE-10 (ej. H52.1 miopía, M54.5 lumbago, I10, H83.3)..."
+                      className="w-full pl-8 pr-3 py-2 rounded-lg border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-1">
+                    {filteredCie.slice(0, 12).map(item => {
+                      const already = diagnosticos.some(d => d.code === item.code)
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          disabled={already}
+                          onClick={() => addCieDiagnosis(item)}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 cursor-pointer disabled:opacity-45 hover:border-[#00529b]"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <span className="truncate">
+                            <strong className="mono mr-1.5" style={{ color: 'var(--primary)' }}>
+                              {item.code}
+                            </strong>
+                            {item.description}
+                          </span>
+                          <span className="text-[10px] font-bold shrink-0" style={{ color: 'var(--accent)' }}>
+                            {already ? 'Agregado' : '+ Añadir'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 2: ANTECEDENTES & PUESTO */}
+          {activeSection === 'antecedentes' && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Puesto de Trabajo Evaluado</label>
+                  <input
+                    value={puestoEvaluado}
+                    onChange={e => setPuestoEvaluado(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Motivo de Consulta</label>
+                  <input
+                    value={motivoConsulta}
+                    onChange={e => setMotivoConsulta(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Actividades Principales del Puesto</label>
+                <textarea
+                  rows={2}
+                  value={actividadesPuesto}
+                  onChange={e => setActividadesPuesto(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border text-xs"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Enfermedad Actual / Sintomatología</label>
+                  <textarea
+                    rows={2}
+                    value={enfermedadActual}
+                    onChange={e => setEnfermedadActual(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Antecedentes Clínicos y Alergias ({collaborator.alergias})</label>
+                  <textarea
+                    rows={2}
+                    value={antecedentesClinicos}
+                    onChange={e => setAntecedentesClinicos(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Antecedentes Quirúrgicos</label>
+                  <input
+                    value={antecedentesQuirurgicos}
+                    onChange={e => setAntecedentesQuirurgicos(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Antecedentes Familiares</label>
+                  <input
+                    value={antecedentesFamiliares}
+                    onChange={e => setAntecedentesFamiliares(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Tabaco</label>
+                  <input
+                    value={habitosToxicos.tabaco}
+                    onChange={e => setHabitosToxicos({ ...habitosToxicos, tabaco: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Alcohol</label>
+                  <input
+                    value={habitosToxicos.alcohol}
+                    onChange={e => setHabitosToxicos({ ...habitosToxicos, alcohol: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Actividad Física</label>
+                  <input
+                    value={actividadFisica}
+                    onChange={e => setActividadFisica(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Medicación Habitual</label>
+                  <input
+                    value={medicacionHabitual}
+                    onChange={e => setMedicacionHabitual(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Accidentes Laborales Previos</label>
+                  <input
+                    value={accidentesLaboralesPrevios}
+                    onChange={e => setAccidentesLaboralesPrevios(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Enfermedades Profesionales Previas</label>
+                  <input
+                    value={enfermedadesProfesionalesPrevias}
+                    onChange={e => setEnfermedadesProfesionalesPrevias(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 3: RISK FACTORS MATRIX */}
+          {activeSection === 'riesgos' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(
+                Object.entries(RISK_FACTOR_OPTIONS) as [
+                  keyof RiskFactorSelection,
+                  readonly string[],
+                ][]
+              ).map(([group, options]) => (
+                <div
+                  key={group}
+                  className="rounded-xl border p-3.5 space-y-2"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <p className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+                    Factores {group}
+                  </p>
+                  <div className="space-y-1.5">
+                    {options.map(opt => {
+                      const active = factoresRiesgo[group].includes(opt)
+                      return (
+                        <label
+                          key={opt}
+                          className="flex items-center gap-2 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer"
+                          style={{
+                            background: active ? 'var(--primary-soft)' : 'var(--card)',
+                            borderColor: active ? 'var(--primary)' : 'var(--border)',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => toggleRisk(group, opt)}
+                            className="accent-[#00529b]"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* SECTION 4: VITALS + REGIONAL PHYSICAL EXAM */}
+          {activeSection === 'fisico' && (
+            <div className="space-y-4">
+              {/* Vitals */}
+              <div
+                className="rounded-xl border p-4 space-y-3"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                    <Activity className="w-4 h-4" />
+                    Constantes Vitales y Antropometría
+                  </span>
+                  <span className="mono text-xs font-bold px-2.5 py-0.5 rounded-full badge-pendiente">
+                    IMC: {signosVitales.imc} kg/m²
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">TA (mmHg)</label>
+                    <input
+                      value={signosVitales.presionArterial}
+                      onChange={e => updateVital('presionArterial', e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border mono"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">FC (lpm)</label>
+                    <input
+                      type="number"
+                      value={signosVitales.frecuenciaCardiaca}
+                      onChange={e => updateVital('frecuenciaCardiaca', Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border mono"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">Peso (kg)</label>
+                    <input
+                      type="number"
+                      value={signosVitales.pesoKg}
+                      onChange={e => updateVital('pesoKg', Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border mono"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">Talla (cm)</label>
+                    <input
+                      type="number"
+                      value={signosVitales.tallaCm}
+                      onChange={e => updateVital('tallaCm', Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border mono"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Regional Exam */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-extrabold uppercase" style={{ color: 'var(--primary)' }}>
+                    Examen Físico Regional (SP = Sin Patología · CP = Con Patología)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setExamenFisico(createDefaultPhysicalExam())}
+                    className="text-[11px] font-bold px-2.5 py-1 rounded-lg border cursor-pointer"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    Marcar todo SP (Normal)
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {PHYSICAL_REGIONS.map(reg => {
+                    const entry = examenFisico[reg.key]
+                    return (
+                      <div
+                        key={reg.key}
+                        className="rounded-xl border p-2.5 space-y-2 text-xs"
+                        style={{
+                          background: 'var(--background)',
+                          borderColor: entry.status === 'CP' ? '#f59e0b' : 'var(--border)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold">{reg.label}</span>
+                          <div className="flex gap-1">
+                            {(['SP', 'CP'] as const).map(st => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => setPhysicalRegion(reg.key, st)}
+                                className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer border"
+                                style={{
+                                  background:
+                                    entry.status === st
+                                      ? st === 'SP'
+                                        ? '#10b981'
+                                        : '#f59e0b'
+                                      : 'var(--card)',
+                                  color: entry.status === st ? '#fff' : 'var(--muted-foreground)',
+                                  borderColor: 'transparent',
+                                }}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {entry.status === 'CP' && (
+                          <input
+                            value={entry.finding}
+                            onChange={e => setPhysicalRegion(reg.key, 'CP', e.target.value)}
+                            placeholder="Describe el hallazgo clínico..."
+                            className="w-full px-2.5 py-1.5 rounded-lg border text-[11px]"
+                            style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 5: APTITUDE & AUTOMATIC CERTIFICATE */}
+          {activeSection === 'aptitud' && (
+            <div className="space-y-4 text-xs">
+              <div className="space-y-2">
+                <p className="font-extrabold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+                  H. Concepto de Aptitud Médica Laboral (Alimenta el Certificado Automático)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(
+                    st => {
+                      const meta = APTITUDE_META[st]
+                      const selected = aptitud === st
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setAptitud(st)}
+                          className="p-3.5 rounded-xl border-2 text-center cursor-pointer transition-all"
+                          style={{
+                            background: selected ? meta.bgPrint : 'var(--background)',
+                            borderColor: selected ? meta.color : 'var(--border)',
+                            color: selected ? meta.color : 'var(--foreground)',
+                          }}
+                        >
+                          <p className="font-extrabold text-xs">{meta.label}</p>
+                        </button>
+                      )
+                    },
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block font-bold mb-1">
+                    Observaciones / Limitaciones Laborales (visible en Certificado)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={detalleLimitaciones}
+                    onChange={e => setDetalleLimitaciones(e.target.value)}
+                    placeholder="Ej. Sin restricciones médicas / Evitar cargas > 15 kg / Control auditivo en 6 meses..."
+                    className="w-full px-3 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Próximo Control (meses)</label>
+                  <select
+                    value={periodicidadControlMeses}
+                    onChange={e => setPeriodicidadControlMeses(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-bold"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  >
+                    <option value={3}>Cada 3 meses (seguimiento)</option>
+                    <option value={6}>Cada 6 meses (vigilancia)</option>
+                    <option value={12}>Cada 12 meses (anual MSP)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1">
+                  Recomendaciones Preventivas (visible en Certificado para Empresa y Colaborador)
+                </label>
+                <textarea
+                  rows={2}
+                  value={recomendaciones}
+                  onChange={e => setRecomendaciones(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border text-xs"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1.5">
+                  EPP Recomendado para el Puesto ({eppRecomendado.length})
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {EPP_OPTIONS.map(epp => {
+                    const active = eppRecomendado.includes(epp)
+                    return (
+                      <button
+                        key={epp}
+                        type="button"
+                        onClick={() =>
+                          setEppRecomendado(prev =>
+                            active ? prev.filter(x => x !== epp) : [...prev, epp],
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                        style={{
+                          background: active ? 'var(--primary-soft)' : 'var(--background)',
+                          borderColor: active ? 'var(--primary)' : 'var(--border)',
+                          color: active ? 'var(--primary)' : 'var(--foreground)',
+                        }}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {epp}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Mandatory MSP 00025-2025 Consent & Confidentiality */}
+              <div
+                className="rounded-xl border p-3.5 space-y-2"
+                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+              >
+                <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                  <ShieldCheck className="w-4 h-4" />
+                  Anexos Obligatorios Acuerdo Ministerial MSP 00025-2025
+                </p>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentimientoTitular}
+                    onChange={e => setConsentimientoTitular(e.target.checked)}
+                    className="accent-[#00529b]"
+                  />
+                  <span>Autorización del titular / Consentimiento informado firmado</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acuerdoConfidencialidad}
+                    onChange={e => setAcuerdoConfidencialidad(e.target.checked)}
+                    className="accent-[#00529b]"
+                  />
+                  <span>
+                    Acuerdo de confidencialidad ocupacional (LOPDP — el empleador recibirá
+                    únicamente el Certificado de Aptitud)
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Actions */}
+        <div
+          className="px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-2"
+          style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+        >
+          <div className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Médico responsable: <strong style={{ color: 'var(--foreground)' }}>{currentUser.name}</strong>{' '}
+            ({currentUser.mspRegistration ?? 'MSP-1024-88914'})
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSubmit('BORRADOR')}
+              className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            >
+              Guardar Borrador
+            </button>
+            <button
+              type="button"
+              disabled={!consentimientoTitular || !acuerdoConfidencialidad}
+              onClick={() => handleSubmit('EMITIDO')}
+              className="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-40"
+              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+            >
+              <FileCheck2 className="w-4 h-4" />
+              Guardar Ficha FEMO y Emitir Certificado de Aptitud
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
