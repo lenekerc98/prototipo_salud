@@ -8,8 +8,8 @@ export const AUTO_RESET_PREF_KEY = 'salud123.auto_reset_on_boot'
 
 export function getAutoResetOnBoot(storage: Storage = localStorage): boolean {
   const raw = storage.getItem(AUTO_RESET_PREF_KEY)
-  // Por defecto activado: cada vez que reinicias `npm run dev`, se limpian los cambios de prueba.
-  return raw === null ? true : raw === 'true'
+  // Por defecto desactivado para conservar empresas, nóminas y pruebas entre reinicios y commits.
+  return raw === null ? false : raw === 'true'
 }
 
 export function setAutoResetOnBoot(enabled: boolean, storage: Storage = localStorage): void {

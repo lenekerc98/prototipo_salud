@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
+import { CheckCircle2, Edit3, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
 import { getCompanyDisplayName, ROLE_META } from '@/domain/catalogs'
 import type { UserAccount, UserRole } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
@@ -7,6 +7,7 @@ import { useApp } from '@/store/AppContext'
 export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
   const { db, addUser, updateUser, deleteUser } = useApp()
   const [modalOpen, setModalOpen] = useState(false)
+  const [editingUser, setEditingUser] = useState<UserAccount | null>(null)
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -17,11 +18,39 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     mspRegistration: '',
   })
 
-  function handleCreate(e: React.FormEvent) {
+  function openNewUser() {
+    setEditingUser(null)
+    setForm({
+      name: '',
+      email: '',
+      password: 'demo123',
+      role: 'admin_empresa',
+      companyId: db.companies[0]?.id ?? '',
+      specialty: '',
+      mspRegistration: '',
+    })
+    setModalOpen(true)
+  }
+
+  function openEditUser(user: UserAccount) {
+    setEditingUser(user)
+    setForm({
+      name: user.name,
+      email: user.email,
+      password: user.password,
+      role: user.role,
+      companyId: user.companyIds[0] ?? db.companies[0]?.id ?? '',
+      specialty: user.specialty ?? '',
+      mspRegistration: user.mspRegistration ?? '',
+    })
+    setModalOpen(true)
+  }
+
+  function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim() || !form.email.trim()) return
     const selectedCompany = db.companies.find(c => c.id === form.companyId)
-    addUser({
+    const payload = {
       name: form.name.trim(),
       email: form.email.trim(),
       password: form.password || 'demo123',
@@ -36,18 +65,15 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
         form.role === 'admin_empresa' ? getCompanyDisplayName(selectedCompany) : undefined,
       specialty: form.role === 'medico' ? form.specialty || 'Medicina Ocupacional' : undefined,
       mspRegistration: form.role === 'medico' ? form.mspRegistration || 'MSP-2026-9901' : undefined,
-      active: true,
-    })
+      active: editingUser ? editingUser.active : true,
+    }
+    if (editingUser) {
+      updateUser({ ...editingUser, ...payload })
+    } else {
+      addUser(payload)
+    }
     setModalOpen(false)
-    setForm({
-      name: '',
-      email: '',
-      password: 'demo123',
-      role: 'admin_empresa',
-      companyId: db.companies[0]?.id ?? '',
-      specialty: '',
-      mspRegistration: '',
-    })
+    setEditingUser(null)
   }
 
   return (
@@ -62,7 +88,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openNewUser}
           className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
           style={{ background: 'var(--primary)' }}
         >
@@ -179,19 +205,31 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                       </button>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {!isSelf && (
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`¿Eliminar usuario ${u.email}?`)) {
-                              deleteUser(u.id)
-                            }
-                          }}
-                          className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          onClick={() => openEditUser(u)}
+                          className="p-1.5 rounded-lg border hover:border-[#00529b] cursor-pointer"
+                          style={{ borderColor: 'var(--border)', color: 'var(--primary)' }}
+                          title="Editar usuario y empresa asignada"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`¿Eliminar usuario ${u.email}?`)) {
+                                deleteUser(u.id)
+                              }
+                            }}
+                            className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            title="Eliminar usuario"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
@@ -214,13 +252,13 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
             >
               <h2 className="font-display text-lg font-bold flex items-center gap-2">
                 <UserCog className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-                Nuevo Usuario del Sistema
+                {editingUser ? 'Editar Usuario del Sistema' : 'Nuevo Usuario del Sistema'}
               </h2>
               <button type="button" onClick={() => setModalOpen(false)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSave} className="p-5 space-y-3 text-xs">
               <div>
                 <label className="block font-bold mb-1">Nombre completo *</label>
                 <input

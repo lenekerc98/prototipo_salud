@@ -26,6 +26,7 @@ import type {
 } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import { FemoFormModal } from '@/features/clinical/FemoFormModal'
+import { FemoPrintModal } from '@/features/clinical/FemoPrintModal'
 import { useApp } from '@/store/AppContext'
 
 interface Props {
@@ -47,6 +48,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
     existingFemo?: FemoEvaluation
   } | null>(null)
   const [activeCertificate, setActiveCertificate] = useState<AptitudeCertificate | null>(null)
+  const [printingFemo, setPrintingFemo] = useState<FemoEvaluation | null>(null)
 
   const readyQueue = useMemo(
     () =>
@@ -480,7 +482,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() =>
@@ -493,7 +495,21 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                               className="px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer"
                               style={{ borderColor: 'var(--border)', background: 'var(--background)' }}
                             >
-                              Ver / Editar FEMO
+                              Editar FEMO
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPrintingFemo(ev)}
+                              className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              style={{
+                                borderColor: 'var(--primary)',
+                                color: 'var(--primary)',
+                                background: 'var(--primary-soft)',
+                              }}
+                              title="Imprimir Ficha FEMO Completa en formato oficial A4"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Imprimir FEMO
                             </button>
                             {cert && (
                               <button
@@ -587,6 +603,16 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
         <CertificateModal
           certificate={activeCertificate}
           onClose={() => setActiveCertificate(null)}
+        />
+      )}
+
+      {/* Printable Official FEMO A4 Modal */}
+      {printingFemo && selectedCol && selectedComp && (
+        <FemoPrintModal
+          evaluation={printingFemo}
+          collaborator={selectedCol}
+          company={selectedComp}
+          onClose={() => setPrintingFemo(null)}
         />
       )}
 

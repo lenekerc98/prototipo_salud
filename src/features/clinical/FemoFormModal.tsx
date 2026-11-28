@@ -86,7 +86,15 @@ export function FemoFormModal({
   onClose,
   onCertificateEmitted,
 }: Props) {
-  const { saveFemoEvaluation } = useApp()
+  const { db, saveFemoEvaluation } = useApp()
+
+  // Si es una nueva ficha (ej. Periódico, Reintegro o Retiro) y el colaborador ya tiene fichas previas,
+  // hereda automáticamente sus antecedentes clínicos, quirúrgicos, familiares, hábitos, riesgos y EPP.
+  const latestPreviousFemo = !existingFemo
+    ? [...db.evaluations]
+        .filter(e => e.collaboratorId === collaborator.id)
+        .sort((a, b) => b.evaluationDate.localeCompare(a.evaluationDate))[0]
+    : undefined
 
   const initialExams: FemoExamSnapshot[] = existingFemo
     ? existingFemo.resultadosExamenes
@@ -131,35 +139,50 @@ export function FemoFormModal({
     existingFemo?.enfermedadActual ?? 'Asintomático al momento de la evaluación médica ocupacional.',
   )
   const [antecedentesClinicos, setAntecedentesClinicos] = useState(
-    existingFemo?.antecedentesClinicos ?? 'Niega patologías crónicas relevantes.',
+    existingFemo?.antecedentesClinicos ??
+      latestPreviousFemo?.antecedentesClinicos ??
+      'Niega patologías crónicas relevantes.',
   )
   const [antecedentesQuirurgicos, setAntecedentesQuirurgicos] = useState(
-    existingFemo?.antecedentesQuirurgicos ?? 'Niega cirugías mayores.',
+    existingFemo?.antecedentesQuirurgicos ??
+      latestPreviousFemo?.antecedentesQuirurgicos ??
+      'Niega cirugías mayores.',
   )
   const [antecedentesFamiliares, setAntecedentesFamiliares] = useState(
-    existingFemo?.antecedentesFamiliares ?? 'Sin antecedentes heredofamiliares de relevancia.',
+    existingFemo?.antecedentesFamiliares ??
+      latestPreviousFemo?.antecedentesFamiliares ??
+      'Sin antecedentes heredofamiliares de relevancia.',
   )
   const [habitosToxicos, setHabitosToxicos] = useState(
-    existingFemo?.habitosToxicos ?? {
-      tabaco: 'No fuma',
-      alcohol: 'Ocasional social',
-      otrasDrogas: 'Niega',
-    },
+    existingFemo?.habitosToxicos ??
+      latestPreviousFemo?.habitosToxicos ?? {
+        tabaco: 'No fuma',
+        alcohol: 'Ocasional social',
+        otrasDrogas: 'Niega',
+      },
   )
   const [actividadFisica, setActividadFisica] = useState(
-    existingFemo?.actividadFisica ?? 'Caminata moderada 3 veces por semana.',
+    existingFemo?.actividadFisica ??
+      latestPreviousFemo?.actividadFisica ??
+      'Caminata moderada 3 veces por semana.',
   )
   const [medicacionHabitual, setMedicacionHabitual] = useState(
-    existingFemo?.medicacionHabitual ?? 'Ninguna.',
+    existingFemo?.medicacionHabitual ??
+      latestPreviousFemo?.medicacionHabitual ??
+      'Ninguna.',
   )
   const [accidentesLaboralesPrevios, setAccidentesLaboralesPrevios] = useState(
-    existingFemo?.accidentesLaboralesPrevios ?? 'Ninguno reportado.',
+    existingFemo?.accidentesLaboralesPrevios ??
+      latestPreviousFemo?.accidentesLaboralesPrevios ??
+      'Ninguno reportado.',
   )
   const [enfermedadesProfesionalesPrevias, setEnfermedadesProfesionalesPrevias] = useState(
-    existingFemo?.enfermedadesProfesionalesPrevias ?? 'Ninguna reportada.',
+    existingFemo?.enfermedadesProfesionalesPrevias ??
+      latestPreviousFemo?.enfermedadesProfesionalesPrevias ??
+      'Ninguna reportada.',
   )
   const [factoresRiesgo, setFactoresRiesgo] = useState<RiskFactorSelection>(
-    existingFemo?.factoresRiesgo ?? EMPTY_RISKS,
+    existingFemo?.factoresRiesgo ?? latestPreviousFemo?.factoresRiesgo ?? EMPTY_RISKS,
   )
   const [signosVitales, setSignosVitales] = useState<VitalSigns>(
     existingFemo?.signosVitales ?? linkedOrder?.vitals ?? DEFAULT_VITALS,
@@ -190,7 +213,8 @@ export function FemoFormModal({
       'Mantener uso adecuado de EPP acorde a matriz de riesgos, pausas activas y control ocupacional periódico.',
   )
   const [eppRecomendado, setEppRecomendado] = useState<string[]>(
-    existingFemo?.eppRecomendado ?? ['Botas de seguridad con punta de acero'],
+    existingFemo?.eppRecomendado ??
+      latestPreviousFemo?.eppRecomendado ?? ['Botas de seguridad con punta de acero'],
   )
   const [periodicidadControlMeses, setPeriodicidadControlMeses] = useState(
     existingFemo?.periodicidadControlMeses ?? 12,
@@ -352,6 +376,12 @@ export function FemoFormModal({
               <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight">
                 Ficha de Evaluación Médica Ocupacional (FEMO)
               </h2>
+              {latestPreviousFemo && (
+                <p className="text-[11px] text-emerald-200 font-semibold mt-0.5">
+                  ✓ Antecedentes, hábitos, matriz de riesgos y EPP heredados automáticamente de{' '}
+                  {latestPreviousFemo.folio} ({latestPreviousFemo.evaluationDate})
+                </p>
+              )}
             </div>
           </div>
           <button

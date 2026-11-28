@@ -1,0 +1,13 @@
+RucEmpresa;RazonSocial;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;TipoSangre;Alergias;EstadoLaboral
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0921458712;Carlos Andrés;Mendoza Vera;1989-04-12;M;0991234801;cmendoza@empresa.ec;Operaciones;Operador de Planta;8160;2025-02-10;O+;Ninguna conocida;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0924871235;María José;Salazar Paredes;1993-08-24;F;0987654102;msalazar@empresa.ec;Administración;Asistente Administrativo;4110;2025-05-01;A+;Ninguna conocida;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0919823410;Jorge Luis;Quintero Morales;1985-11-03;M;0994512303;jquintero@empresa.ec;Logística;Conductor Pesado;8332;2024-09-15;O+;Ninguna conocida;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0930124567;Andrea Carolina;Villamar Castro;1996-01-19;F;0983321904;avillamar@empresa.ec;Calidad;Analista de Calidad;3141;2026-12-01;B+;Rinitis estacional;EN_INGRESO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0927654398;Kevin Alexander;Pincay Loor;1992-07-08;M;0998871205;kpincay@empresa.ec;Bodega;Bodeguero;9333;2026-12-01;O+;Ninguna conocida;EN_INGRESO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0918456723;Luis Fernando;Cevallos Ortiz;1983-03-27;M;0992104506;lcevallos@empresa.ec;Mantenimiento;Técnico Eléctrico;7411;2023-11-20;A+;Ninguna conocida;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0926345190;Gabriela Estefanía;Reyes Intriago;1995-09-14;F;0986543207;greyes@empresa.ec;Talento Humano;Analista de RRHH;2423;2025-01-15;O-;Penicilina;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0929012384;Diego Sebastián;Alvarado Gómez;1990-06-30;M;0995567808;dalvarado@empresa.ec;Logística;Operador Montacargas;8344;2026-12-01;O+;Ninguna conocida;EN_INGRESO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0922789041;Paola Katherine;Macías Delgado;1991-12-05;F;0984419009;pmacias@empresa.ec;Finanzas;Contador General;2411;2024-03-01;A+;Ninguna conocida;ACTIVO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0917650932;Héctor Javier;Chávez Briones;1981-02-18;M;0993018710;hchavez@empresa.ec;Operaciones;Supervisor de Planta;3122;2022-08-01;B+;Ninguna conocida;REINTEGRO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0931456821;Génesis Dayana;Moreira Vélez;1997-10-22;F;0982298411;gmoreira@empresa.ec;Operaciones;Empacador;9321;2026-12-01;O+;Mariscos;EN_INGRESO
+0956377444001;LENEKER NEIL CEDEÑO ZAMBRANO;0925901247;Bryan Mauricio;Solórzano Torres;1994-05-09;M;0997781212;bsolorzano@empresa.ec;Mantenimiento;Soldador Industrial;7212;2025-06-10;O+;Ninguna conocida;ACTIVO

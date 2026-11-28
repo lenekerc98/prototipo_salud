@@ -90,8 +90,13 @@ function mapRawMatrixToRows(matrix: unknown[][]): ParsedPayrollRow[] {
   if (matrix.length < 2) return []
   const headers = matrix[0].map(cell => normalizeHeader(String(cell ?? '')))
 
-  const findCol = (...candidates: string[]) =>
-    headers.findIndex(h => candidates.some(c => h === c || h.includes(c)))
+  const findCol = (...candidates: string[]) => {
+    const exactIdx = headers.findIndex(h => candidates.some(c => h === c))
+    if (exactIdx >= 0) return exactIdx
+    return headers.findIndex(h =>
+      candidates.some(c => c.length >= 3 && h.includes(c)),
+    )
+  }
 
   const idxCedula = findCol('cedula', 'ci', 'identificacion', 'dni', 'documento')
   const idxNombres = findCol('nombres', 'nombre', 'firstname')

@@ -63,6 +63,8 @@ interface AppContextValue {
   deleteCompany: (companyId: string) => void
   // Exam catalog & packages
   addExamToCatalog: (item: Omit<ExamCatalogItem, 'id'>) => void
+  updateExamInCatalog: (item: ExamCatalogItem) => void
+  deleteExamFromCatalog: (examId: string) => void
   addExamPackage: (pkg: Omit<CompanyExamPackage, 'id'>) => void
   updateExamPackage: (pkg: CompanyExamPackage, syncPendingOrders?: boolean) => void
   deleteExamPackage: (pkgId: string) => void
@@ -342,6 +344,39 @@ export function AppProvider({
       }),
     }))
     notify('success', 'Examen agregado al catálogo', created.name)
+  }
+
+  function updateExamInCatalog(item: ExamCatalogItem) {
+    setDb(prev => ({
+      ...prev,
+      examCatalog: prev.examCatalog.map(ex => (ex.id === item.id ? item : ex)),
+      auditLogs: appendAudit(prev, {
+        module: 'CATALOGO_EXAMENES',
+        action: 'EXAMEN_ACTUALIZADO',
+        detail: `Actualizado examen del catálogo: ${item.code} · ${item.name}.`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', 'Examen actualizado', item.name)
+  }
+
+  function deleteExamFromCatalog(examId: string) {
+    const target = db.examCatalog.find(e => e.id === examId)
+    setDb(prev => ({
+      ...prev,
+      examCatalog: prev.examCatalog.filter(e => e.id !== examId),
+      examPackages: prev.examPackages.map(pkg => ({
+        ...pkg,
+        examIds: pkg.examIds.filter(id => id !== examId),
+      })),
+      auditLogs: appendAudit(prev, {
+        module: 'CATALOGO_EXAMENES',
+        action: 'EXAMEN_ELIMINADO',
+        detail: `Eliminado examen del catálogo: ${target?.code ?? examId} · ${target?.name ?? ''}.`,
+        severity: 'WARN',
+      }),
+    }))
+    notify('warn', 'Examen eliminado del catálogo', target?.name)
   }
 
   function addExamPackage(pkg: Omit<CompanyExamPackage, 'id'>) {
@@ -995,6 +1030,8 @@ export function AppProvider({
       updateCompany,
       deleteCompany,
       addExamToCatalog,
+      updateExamInCatalog,
+      deleteExamFromCatalog,
       addExamPackage,
       updateExamPackage,
       deleteExamPackage,

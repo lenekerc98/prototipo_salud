@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   Download,
+  Edit3,
   FileCheck2,
   FileSpreadsheet,
   FlaskConical,
@@ -50,7 +51,14 @@ export function PayrollView({
   onOpenClinicalRecord,
   onOpenOrderForCollaborator,
 }: Props) {
-  const { db, addCollaborator, importCollaboratorsBulk, deleteCollaborator, notify } = useApp()
+  const {
+    db,
+    addCollaborator,
+    updateCollaborator,
+    importCollaboratorsBulk,
+    deleteCollaborator,
+    notify,
+  } = useApp()
 
   const allowedCompanies = useMemo(
     () =>
@@ -83,8 +91,9 @@ export function PayrollView({
   )
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Manual Collaborator Modal
+  // Manual Collaborator Modal (Create & Edit)
   const [manualModalOpen, setManualModalOpen] = useState(false)
+  const [editingCol, setEditingCol] = useState<Collaborator | null>(null)
   const [manualForm, setManualForm] = useState({
     cedula: '',
     nombres: '',
@@ -184,23 +193,109 @@ export function PayrollView({
     setParsedRows([])
   }
 
-  function handleManualSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!activeCompanyId || !manualForm.cedula.trim() || !manualForm.nombres.trim()) return
-    addCollaborator({
-      ...manualForm,
-      companyId: activeCompanyId,
-      cedula: manualForm.cedula.replace(/\D/g, ''),
-    })
-    setManualModalOpen(false)
-    setManualForm(prev => ({
-      ...prev,
+  function openNewColModal() {
+    setEditingCol(null)
+    setManualForm({
       cedula: '',
       nombres: '',
       apellidos: '',
+      fechaNacimiento: '1992-05-10',
+      sexo: 'M',
+      telefono: '099',
       email: '',
+      area: 'Operaciones',
       puestoTrabajo: '',
-    }))
+      ciuo: '9329',
+      fechaIngresoEmpresa: new Date().toISOString().slice(0, 10),
+      grupoPrioritario: 'Ninguno',
+      tipoSangre: 'O+',
+      estadoLaboral: 'EN_INGRESO',
+      alergias: 'Ninguna conocida',
+    })
+    setManualModalOpen(true)
+  }
+
+  function openEditColModal(col: Collaborator) {
+    setEditingCol(col)
+    setManualForm({
+      cedula: col.cedula,
+      nombres: col.nombres,
+      apellidos: col.apellidos,
+      fechaNacimiento: col.fechaNacimiento,
+      sexo: col.sexo,
+      telefono: col.telefono,
+      email: col.email,
+      area: col.area,
+      puestoTrabajo: col.puestoTrabajo,
+      ciuo: col.ciuo,
+      fechaIngresoEmpresa: col.fechaIngresoEmpresa,
+      grupoPrioritario: col.grupoPrioritario,
+      tipoSangre: col.tipoSangre,
+      estadoLaboral: col.estadoLaboral,
+      alergias: col.alergias,
+    })
+    setManualModalOpen(true)
+  }
+
+  function handleExportPayrollCsv() {
+    if (!activeCompany) return
+    const header =
+      'RUC;Empresa;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;TipoSangre;Alergias;EstadoLaboral;UltimaAptitud;FolioCertificado;VigenciaCertificado'
+    const rows = collaborators.map(col => {
+      const cert = db.certificates.find(c => c.collaboratorId === col.id)
+      return [
+        activeCompany.ruc,
+        getCompanyDisplayName(activeCompany),
+        col.cedula,
+        col.nombres,
+        col.apellidos,
+        col.fechaNacimiento,
+        col.sexo,
+        col.telefono,
+        col.email,
+        col.area,
+        col.puestoTrabajo,
+        col.ciuo,
+        col.tipoSangre,
+        col.alergias,
+        col.estadoLaboral,
+        cert ? APTITUDE_META[cert.aptitud].label : 'SIN CERTIFICADO',
+        cert?.folio ?? '',
+        cert?.validUntil ?? '',
+      ]
+        .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(';')
+    })
+    const csv = '\uFEFF' + [header, ...rows].join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const slug = getCompanyDisplayName(activeCompany).toLowerCase().replace(/[^a-z0-9]+/g, '_')
+    link.download = `nomina_${slug}_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function handleManualSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!activeCompanyId || !manualForm.cedula.trim() || !manualForm.nombres.trim()) return
+    const cleanCedula = manualForm.cedula.replace(/\D/g, '')
+    if (editingCol) {
+      updateCollaborator({
+        ...editingCol,
+        ...manualForm,
+        cedula: cleanCedula,
+      })
+    } else {
+      addCollaborator({
+        ...manualForm,
+        companyId: activeCompanyId,
+        cedula: cleanCedula,
+      })
+    }
+    setManualModalOpen(false)
+    setEditingCol(null)
   }
 
   return (
@@ -234,6 +329,23 @@ export function PayrollView({
             ))}
           </select>
 
+          {collaborators.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportPayrollCsv}
+              className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+              title="Descargar nómina actual con estados de aptitud en CSV/Excel"
+            >
+              <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+              Exportar Excel
+            </button>
+          )}
+
           {canUpload && activeCompany && (
             <>
               <button
@@ -247,7 +359,7 @@ export function PayrollView({
               </button>
               <button
                 type="button"
-                onClick={() => setManualModalOpen(true)}
+                onClick={openNewColModal}
                 className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 style={{
                   background: 'var(--card)',
@@ -496,22 +608,33 @@ export function PayrollView({
                           </span>
                         )}
                         {canUpload && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `¿Eliminar a ${col.nombres} ${col.apellidos} de la nómina?`,
-                                )
-                              ) {
-                                deleteCollaborator(col.id)
-                              }
-                            }}
-                            className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
-                            title="Eliminar colaborador"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditColModal(col)}
+                              className="p-1.5 rounded-lg border hover:border-[#00529b] cursor-pointer"
+                              style={{ borderColor: 'var(--border)', color: 'var(--primary)' }}
+                              title="Editar datos del colaborador"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `¿Eliminar a ${col.nombres} ${col.apellidos} de la nómina?`,
+                                  )
+                                ) {
+                                  deleteCollaborator(col.id)
+                                }
+                              }}
+                              className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                              title="Eliminar colaborador"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -839,7 +962,8 @@ export function PayrollView({
               style={{ borderColor: 'var(--border)' }}
             >
               <h2 className="font-display text-lg font-bold">
-                Nuevo Colaborador · {getCompanyDisplayName(activeCompany)}
+                {editingCol ? 'Editar Colaborador' : 'Nuevo Colaborador'} ·{' '}
+                {getCompanyDisplayName(activeCompany)}
               </h2>
               <button
                 type="button"

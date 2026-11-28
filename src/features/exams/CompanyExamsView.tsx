@@ -19,6 +19,7 @@ import { EVALUATION_TYPE_META, getCompanyDisplayName, VERIS_BRANCHES } from '@/d
 import type {
   CompanyExamPackage,
   EvaluationType,
+  ExamCatalogItem,
   ExamCategory,
   ExamOrder,
   UserAccount,
@@ -53,6 +54,8 @@ export function CompanyExamsView({
     updateExamOrder,
     deleteExamOrder,
     addExamToCatalog,
+    updateExamInCatalog,
+    deleteExamFromCatalog,
   } = useApp()
 
   const allowedCompanies = useMemo(
@@ -128,9 +131,10 @@ export function CompanyExamsView({
   const [pkgExamSearch, setPkgExamSearch] = useState('')
   const [syncPendingOrders, setSyncPendingOrders] = useState(true)
 
-  // Catalog search & New Catalog Exam modal (Superadmin)
+  // Catalog search & New/Edit Catalog Exam modal (Superadmin)
   const [catalogSearch, setCatalogSearch] = useState('')
   const [catalogModalOpen, setCatalogModalOpen] = useState(false)
+  const [editingCatalogExam, setEditingCatalogExam] = useState<ExamCatalogItem | null>(null)
   const [newExam, setNewExam] = useState({
     code: '',
     name: '',
@@ -338,11 +342,8 @@ export function CompanyExamsView({
     setEditingOrder(null)
   }
 
-  function handleSaveCatalogExam(e: React.FormEvent) {
-    e.preventDefault()
-    if (!newExam.code.trim() || !newExam.name.trim()) return
-    addExamToCatalog(newExam)
-    setCatalogModalOpen(false)
+  function openNewCatalogExamModal() {
+    setEditingCatalogExam(null)
     setNewExam({
       code: '',
       name: '',
@@ -352,6 +353,42 @@ export function CompanyExamsView({
       preparation: 'Sin preparación especial.',
       referenceRange: 'Dentro de parámetros normales',
     })
+    setCatalogModalOpen(true)
+  }
+
+  function openEditCatalogExamModal(ex: ExamCatalogItem) {
+    setEditingCatalogExam(ex)
+    setNewExam({
+      code: ex.code,
+      name: ex.name,
+      category: ex.category,
+      priceUsd: ex.priceUsd,
+      fastingRequired: ex.fastingRequired,
+      preparation: ex.preparation,
+      referenceRange: ex.referenceRange,
+    })
+    setCatalogModalOpen(true)
+  }
+
+  function handleSaveCatalogExam(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newExam.code.trim() || !newExam.name.trim()) return
+    if (editingCatalogExam) {
+      updateExamInCatalog({
+        ...editingCatalogExam,
+        ...newExam,
+        code: newExam.code.trim(),
+        name: newExam.name.trim(),
+      })
+    } else {
+      addExamToCatalog({
+        ...newExam,
+        code: newExam.code.trim(),
+        name: newExam.name.trim(),
+      })
+    }
+    setCatalogModalOpen(false)
+    setEditingCatalogExam(null)
   }
 
   const editingPkgAssignedOrders = editingPkg
@@ -850,7 +887,7 @@ export function CompanyExamsView({
             {currentUser.role === 'superadmin' && (
               <button
                 type="button"
-                onClick={() => setCatalogModalOpen(true)}
+                onClick={openNewCatalogExamModal}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
                 style={{ background: 'var(--primary)' }}
               >
@@ -863,28 +900,56 @@ export function CompanyExamsView({
             {filteredCatalogExams.map(ex => (
               <div
                 key={ex.id}
-                className="rounded-xl border p-4 space-y-2"
+                className="rounded-xl border p-4 flex flex-col justify-between gap-2.5"
                 style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="mono text-[10px] font-bold" style={{ color: 'var(--primary)' }}>
-                      {ex.code} · {ex.category}
-                    </span>
-                    <h4 className="font-bold text-sm mt-0.5">{ex.name}</h4>
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="mono text-[10px] font-bold" style={{ color: 'var(--primary)' }}>
+                        {ex.code} · {ex.category}
+                      </span>
+                      <h4 className="font-bold text-sm mt-0.5">{ex.name}</h4>
+                    </div>
+                    {ex.fastingRequired && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion shrink-0">
+                        Ayuno
+                      </span>
+                    )}
                   </div>
-                  {ex.fastingRequired && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion shrink-0">
-                      Ayuno
-                    </span>
-                  )}
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                    <strong>Referencia:</strong> {ex.referenceRange}
+                  </p>
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                    <strong>Preparación:</strong> {ex.preparation}
+                  </p>
                 </div>
-                <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                  <strong>Referencia:</strong> {ex.referenceRange}
-                </p>
-                <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                  <strong>Preparación:</strong> {ex.preparation}
-                </p>
+
+                {currentUser.role === 'superadmin' && (
+                  <div className="flex items-center justify-end gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditCatalogExamModal(ex)}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:border-[#00529b]"
+                      style={{ borderColor: 'var(--border)', color: 'var(--primary)' }}
+                    >
+                      <Edit3 className="w-3 h-3" />
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`¿Eliminar el examen "${ex.name}" del catálogo?`)) {
+                          deleteExamFromCatalog(ex.id)
+                        }
+                      }}
+                      className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                      title="Eliminar examen del catálogo"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1599,7 +1664,9 @@ export function CompanyExamsView({
               className="px-5 py-4 border-b flex items-center justify-between"
               style={{ borderColor: 'var(--border)' }}
             >
-              <h2 className="font-display text-lg font-bold">Nuevo Examen en Catálogo</h2>
+              <h2 className="font-display text-lg font-bold">
+                {editingCatalogExam ? 'Editar Examen del Catálogo' : 'Nuevo Examen en Catálogo'}
+              </h2>
               <button
                 type="button"
                 onClick={() => setCatalogModalOpen(false)}
@@ -1677,6 +1744,19 @@ export function CompanyExamsView({
                 <input
                   value={newExam.referenceRange}
                   onChange={e => setNewExam({ ...newExam, referenceRange: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border text-sm"
+                  style={{
+                    background: 'var(--background)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--foreground)',
+                  }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">Preparación del Paciente</label>
+                <input
+                  value={newExam.preparation}
+                  onChange={e => setNewExam({ ...newExam, preparation: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border text-sm"
                   style={{
                     background: 'var(--background)',

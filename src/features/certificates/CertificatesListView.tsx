@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FileCheck2, Printer, Search, ShieldCheck } from 'lucide-react'
+import { Download, FileCheck2, Printer, Search, ShieldCheck } from 'lucide-react'
 import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import type { AptitudeCertificate, UserAccount } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
@@ -39,6 +39,40 @@ export function CertificatesListView({ currentUser }: { currentUser: UserAccount
       })
   }, [db.certificates, currentUser, companyFilter, aptitudeFilter, search])
 
+  function handleExportCertificatesCsv() {
+    const header =
+      'Folio;CodigoVerificacion;RUC;Empresa;Cedula;Colaborador;Sexo;Cargo;Area;TipoEvaluacion;Aptitud;FechaEmision;VigenteHasta;Medico;RegistroMSP'
+    const rows = certificates.map(c =>
+      [
+        c.folio,
+        c.verificationCode,
+        c.companyRuc,
+        c.companyName,
+        c.collaboratorCedula,
+        c.collaboratorFullName,
+        c.collaboratorSex,
+        c.puestoTrabajo,
+        c.area,
+        EVALUATION_TYPE_META[c.evaluationType].short,
+        APTITUDE_META[c.aptitud].label,
+        c.issueDate,
+        c.validUntil,
+        c.medicoNombre,
+        c.medicoMsp,
+      ]
+        .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(';'),
+    )
+    const csv = '\uFEFF' + [header, ...rows].join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `certificados_aptitud_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -51,16 +85,33 @@ export function CertificatesListView({ currentUser }: { currentUser: UserAccount
             área de Talento Humano / SSO cumpliendo LOPDP.
           </p>
         </div>
-        <div
-          className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border self-start sm:self-auto"
-          style={{
-            background: 'var(--accent-soft)',
-            borderColor: 'var(--accent)',
-            color: 'var(--accent)',
-          }}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          {certificates.length} Certificados Emitidos
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {certificates.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCertificatesCsv}
+              className="px-3.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            >
+              <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+              Exportar Excel (CSV)
+            </button>
+          )}
+          <div
+            className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border"
+            style={{
+              background: 'var(--accent-soft)',
+              borderColor: 'var(--accent)',
+              color: 'var(--accent)',
+            }}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            {certificates.length} Certificados Emitidos
+          </div>
         </div>
       </div>
 
