@@ -1,16 +1,40 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
+  Camera,
   CheckCircle2,
+  Eye,
   FlaskConical,
+  Image as ImageIcon,
+  Keyboard,
+  Loader2,
+  ScanLine,
   Search,
   Send,
   Sparkles,
   Stethoscope,
+  Upload,
   X,
 } from 'lucide-react'
-import { calculateImc, EVALUATION_TYPE_META } from '@/domain/catalogs'
-import type { ExamOrder, ExamOrderItem, UserAccount, VitalSigns } from '@/domain/types'
+import { calculateImc, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  ALERT_LEVEL_META,
+  evaluateExamResult,
+  evaluateVitalSignsAlerts,
+} from '@/domain/examEvaluator'
+import type {
+  ExamAlertLevel,
+  ExamOrder,
+  ExamOrderItem,
+  ScannedLabPhoto,
+  UserAccount,
+  VitalSigns,
+} from '@/domain/types'
+import {
+  generateDemoLabPhotoFile,
+  scanLabPhotoWithOcr,
+} from '@/infrastructure/labImageScanner'
 import { useApp } from '@/store/AppContext'
 
 interface Props {
@@ -46,13 +70,13 @@ function getDemoNormalValue(examCode: string): string {
     case 'LAB-007':
       return 'No se observan parásitos ni quistes'
     case 'TOX-001':
-      return '8.450 U/L (dentro de rango normal)'
+      return '8450 U/L (dentro de rango normal)'
     case 'TOX-002':
       return 'Negativo en los 5 parámetros'
     case 'AUD-001':
-      return 'Umbral bilateral ≤ 20 dB en todas las frecuencias'
+      return 'Umbral bilateral 20 dB en todas las frecuencias'
     case 'RES-001':
-      return 'FVC 95% · FEV1 92% · FEV1/FVC 81% (Normal)'
+      return 'FVC 95% · FEV1 92% · FEV1/FVC 81%'
     case 'OFT-001':
       return 'AV 20/20 AO · Ishihara 14/14 normal'
     case 'CAR-001':
@@ -68,14 +92,34 @@ function getDemoNormalValue(examCode: string): string {
   }
 }
 
+function enrichItemWithEvaluation(item: ExamOrderItem): ExamOrderItem {
+  const evalRes = evaluateExamResult(item.examCode, item.resultValue)
+  return {
+    ...item,
+    alertLevel: item.alertLevel && item.resultValue.trim() ? item.alertLevel : evalRes.alertLevel,
+    alertMessage: item.alertMessage ?? evalRes.alertMessage,
+    suggestedCie10: item.suggestedCie10 ?? evalRes.suggestedCie10,
+  }
+}
+
 export function LabResultsView({ currentUser }: Props) {
-  const { db, updateExamOrderLab } = useApp()
+  const { db, updateExamOrderLab, notify } = useApp()
   const [companyFilter, setCompanyFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState<string>('PENDING')
   const [search, setSearch] = useState('')
   const [editingOrder, setEditingOrder] = useState<ExamOrder | null>(null)
   const [draftItems, setDraftItems] = useState<ExamOrderItem[]>([])
   const [draftVitals, setDraftVitals] = useState<VitalSigns>(DEFAULT_VITALS)
+  const [draftPhotos, setDraftPhotos] = useState<ScannedLabPhoto[]>([])
+
+  // Entry mode: Automatic Photo OCR vs Manual (user can always edit manually!)
+  const [entryMode, setEntryMode] = useState<'AUTO_OCR' | 'MANUAL'>('AUTO_OCR')
+  const [scanning, setScanning] = useState(false)
+  const [scanProgress, setScanProgress] = useState(0)
+  const [scanStatus, setScanStatus] = useState('')
+  const [showRawOcrId, setShowRawOcrId] = useState<string | null>(null)
+  const [previewPhoto, setPreviewPhoto] = useState<ScannedLabPhoto | null>(null)
+  const fullScanInputRef = useRef<HTMLInputElement | null>(null)
 
   const canEditLab =
     currentUser.role === 'superadmin' ||
@@ -102,15 +146,20 @@ export function LabResultsView({ currentUser }: Props) {
           o.folio.toLowerCase().includes(q) ||
           `${col?.nombres ?? ''} ${col?.apellidos ?? ''}`.toLowerCase().includes(q) ||
           (col?.cedula ?? '').includes(q) ||
-          (comp?.nombreComercial ?? '').toLowerCase().includes(q)
+          getCompanyDisplayName(comp).toLowerCase().includes(q) ||
+          (comp?.razonSocial ?? '').toLowerCase().includes(q)
         )
       })
   }, [db.examOrders, db.collaborators, db.companies, companyFilter, statusFilter, search])
 
   function openOrderEditor(order: ExamOrder) {
     setEditingOrder(order)
-    setDraftItems(order.items.map(i => ({ ...i })))
+    setDraftItems(order.items.map(i => enrichItemWithEvaluation({ ...i })))
     setDraftVitals(order.vitals ? { ...order.vitals } : { ...DEFAULT_VITALS })
+    setDraftPhotos(order.scannedPhotos ? [...order.scannedPhotos] : [])
+    setScanning(false)
+    setScanProgress(0)
+    setScanStatus('')
   }
 
   function updateVitalField<K extends keyof VitalSigns>(field: K, value: VitalSigns[K]) {
@@ -123,17 +172,164 @@ export function LabResultsView({ currentUser }: Props) {
     })
   }
 
+  function handleManualResultChange(idx: number, val: string) {
+    const today = new Date().toISOString().slice(0, 10)
+    setDraftItems(prev =>
+      prev.map((x, i) => {
+        if (i !== idx) return x
+        const evalRes = evaluateExamResult(x.examCode, val)
+        return {
+          ...x,
+          resultValue: val,
+          status: val.trim() ? 'COMPLETADO' : 'PENDIENTE',
+          interpretation: evalRes.interpretation,
+          alertLevel: evalRes.alertLevel,
+          alertMessage: evalRes.alertMessage,
+          suggestedCie10: evalRes.suggestedCie10,
+          entryMode: 'MANUAL',
+          completedAt: val.trim() ? today : undefined,
+          completedBy: val.trim() ? currentUser.name : undefined,
+        }
+      }),
+    )
+  }
+
+  function handleOverrideAlertLevel(idx: number, level: ExamAlertLevel) {
+    setDraftItems(prev =>
+      prev.map((x, i) => {
+        if (i !== idx) return x
+        const interpretation: ExamOrderItem['interpretation'] =
+          level === 'PENDIENTE' ? 'PENDIENTE' : level === 'NORMAL' ? 'NORMAL' : 'ALTERADO'
+        return {
+          ...x,
+          alertLevel: level,
+          interpretation,
+          status: level === 'PENDIENTE' ? 'PENDIENTE' : 'COMPLETADO',
+        }
+      }),
+    )
+  }
+
+  async function processLabImage(file: File, targetExamIndex?: number) {
+    if (!editingOrder) return
+    const targetItem = targetExamIndex !== undefined ? draftItems[targetExamIndex] : undefined
+    setScanning(true)
+    setScanProgress(5)
+    setScanStatus('Iniciando lectura óptica (OCR)...')
+
+    try {
+      const result = await scanLabPhotoWithOcr(file, {
+        targetExamCode: targetItem?.examCode,
+        onProgress: (pct, label) => {
+          setScanProgress(pct)
+          setScanStatus(label)
+        },
+      })
+
+      const today = new Date().toISOString().slice(0, 10)
+      let matchedCount = 0
+
+      // Auto-fill matched exams
+      setDraftItems(prev =>
+        prev.map((item, idx) => {
+          if (targetExamIndex !== undefined && idx !== targetExamIndex) return item
+          const found = result.matches.find(m => m.examCode === item.examCode)
+          if (!found) return item
+          matchedCount++
+          const evalRes = evaluateExamResult(item.examCode, found.detectedValue)
+          return {
+            ...item,
+            resultValue: found.detectedValue,
+            status: 'COMPLETADO',
+            interpretation: evalRes.interpretation,
+            alertLevel: evalRes.alertLevel,
+            alertMessage: evalRes.alertMessage,
+            suggestedCie10: evalRes.suggestedCie10,
+            entryMode: 'OCR_FOTO',
+            sourcePhotoName: file.name,
+            completedAt: today,
+            completedBy: currentUser.name,
+          }
+        }),
+      )
+
+      // Auto-fill vitals if detected in the report photo
+      if (Object.keys(result.detectedVitals).length > 0 && targetExamIndex === undefined) {
+        setDraftVitals(prev => {
+          const merged = { ...prev, ...result.detectedVitals }
+          merged.imc = calculateImc(merged.pesoKg, merged.tallaCm)
+          return merged
+        })
+      }
+
+      const photoRecord: ScannedLabPhoto = {
+        id: `photo-${Date.now()}`,
+        fileName: file.name,
+        dataUrl: result.dataUrl,
+        extractedText: result.rawText,
+        detectedCodes: result.matches.map(m => m.examCode),
+        scannedAt: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+      }
+      setDraftPhotos(prev => [photoRecord, ...prev].slice(0, 5))
+
+      if (matchedCount > 0) {
+        const alertMatches = result.matches.filter(
+          m => m.alertLevel === 'ALTO' || m.alertLevel === 'MEDIO' || m.alertLevel === 'BAJO',
+        ).length
+        notify(
+          alertMatches > 0 ? 'warn' : 'success',
+          `Foto escaneada: ${matchedCount} examen(es) rellenados automáticamente`,
+          alertMatches > 0
+            ? `Se detectaron ${alertMatches} alerta(s) de rango (Bajo/Medio/Alto). Revisa y ajusta si lo necesitas.`
+            : 'Todos los valores detectados quedaron dentro de rango normal.',
+        )
+      } else {
+        notify(
+          'warn',
+          'Imagen leída, pero no coincidió con los exámenes de esta orden',
+          'Revisa el texto detectado o ingresa los resultados manualmente.',
+        )
+      }
+    } catch {
+      notify(
+        'error',
+        'No se pudo procesar la foto con OCR',
+        'Verifica que el archivo sea una imagen clara (JPG/PNG) o ingresa los valores en modo manual.',
+      )
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  async function handleRunDemoPhotoScan() {
+    if (!editingOrder) return
+    const col = db.collaborators.find(c => c.id === editingOrder.collaboratorId)
+    const demoFile = await generateDemoLabPhotoFile(
+      draftItems,
+      col ? `${col.nombres} ${col.apellidos}` : 'Colaborador Demo',
+    )
+    await processLabImage(demoFile)
+  }
+
   function fillNormalDemoResults() {
     const today = new Date().toISOString().slice(0, 10)
     setDraftItems(prev =>
-      prev.map(item => ({
-        ...item,
-        status: 'COMPLETADO',
-        resultValue: item.resultValue || getDemoNormalValue(item.examCode),
-        interpretation: item.interpretation === 'PENDIENTE' ? 'NORMAL' : item.interpretation,
-        completedAt: today,
-        completedBy: currentUser.name,
-      })),
+      prev.map(item => {
+        const val = item.resultValue || getDemoNormalValue(item.examCode)
+        const evalRes = evaluateExamResult(item.examCode, val)
+        return {
+          ...item,
+          status: 'COMPLETADO',
+          resultValue: val,
+          interpretation: evalRes.interpretation,
+          alertLevel: evalRes.alertLevel,
+          alertMessage: evalRes.alertMessage,
+          suggestedCie10: evalRes.suggestedCie10,
+          entryMode: item.entryMode ?? 'MANUAL',
+          completedAt: today,
+          completedBy: currentUser.name,
+        }
+      }),
     )
   }
 
@@ -141,21 +337,29 @@ export function LabResultsView({ currentUser }: Props) {
     if (!editingOrder) return
     const today = new Date().toISOString().slice(0, 10)
     const normalizedItems: ExamOrderItem[] = draftItems.map(item => {
-      const hasVal = item.resultValue.trim().length > 0
-      if (markReadyForDoctor || hasVal) {
-        return {
-          ...item,
-          status: hasVal || markReadyForDoctor ? 'COMPLETADO' : item.status,
-          resultValue: hasVal ? item.resultValue : getDemoNormalValue(item.examCode),
-          interpretation: item.interpretation === 'PENDIENTE' ? 'NORMAL' : item.interpretation,
-          completedAt: item.completedAt ?? today,
-          completedBy: item.completedBy ?? currentUser.name,
-        }
+      const val =
+        item.resultValue.trim() ||
+        (markReadyForDoctor ? getDemoNormalValue(item.examCode) : '')
+      if (!val) return item
+      const evalRes = evaluateExamResult(item.examCode, val)
+      const finalLevel =
+        item.alertLevel && item.alertLevel !== 'PENDIENTE'
+          ? item.alertLevel
+          : evalRes.alertLevel
+      return {
+        ...item,
+        status: 'COMPLETADO',
+        resultValue: val,
+        alertLevel: finalLevel,
+        alertMessage: item.alertMessage || evalRes.alertMessage,
+        suggestedCie10: item.suggestedCie10 ?? evalRes.suggestedCie10,
+        interpretation: finalLevel === 'NORMAL' ? 'NORMAL' : 'ALTERADO',
+        completedAt: item.completedAt ?? today,
+        completedBy: item.completedBy ?? currentUser.name,
       }
-      return item
     })
 
-    updateExamOrderLab(editingOrder.id, normalizedItems, draftVitals, markReadyForDoctor)
+    updateExamOrderLab(editingOrder.id, normalizedItems, draftVitals, markReadyForDoctor, draftPhotos)
     setEditingOrder(null)
   }
 
@@ -163,6 +367,16 @@ export function LabResultsView({ currentUser }: Props) {
     o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
   ).length
   const readyCount = db.examOrders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+
+  const vitalAlerts = useMemo(() => evaluateVitalSignsAlerts(draftVitals), [draftVitals])
+  const draftAlertCounts = useMemo(() => {
+    return {
+      ALTO: draftItems.filter(i => i.alertLevel === 'ALTO').length,
+      MEDIO: draftItems.filter(i => i.alertLevel === 'MEDIO').length,
+      BAJO: draftItems.filter(i => i.alertLevel === 'BAJO').length,
+      NORMAL: draftItems.filter(i => i.alertLevel === 'NORMAL').length,
+    }
+  }, [draftItems])
 
   return (
     <div className="space-y-5">
@@ -173,8 +387,8 @@ export function LabResultsView({ currentUser }: Props) {
             Laboratorio, Enfermería y Resultados
           </h1>
           <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Registra signos vitales y resultados de exámenes complementarios; al completarlos se
-            precargan automáticamente en la ficha FEMO del médico.
+            Ingreso manual o <strong>escaneo automático desde foto (OCR)</strong> con alertas
+            clínicas en tiempo real (<strong>Bajo · Normal · Medio · Alto</strong>).
           </p>
         </div>
 
@@ -221,7 +435,7 @@ export function LabResultsView({ currentUser }: Props) {
           <option value="ALL">Todas las empresas</option>
           {db.companies.map(c => (
             <option key={c.id} value={c.id}>
-              {c.nombreComercial}
+              {getCompanyDisplayName(c)}
             </option>
           ))}
         </select>
@@ -255,7 +469,13 @@ export function LabResultsView({ currentUser }: Props) {
           const col = db.collaborators.find(c => c.id === order.collaboratorId)
           const comp = db.companies.find(c => c.id === order.companyId)
           const done = order.items.filter(i => i.status === 'COMPLETADO').length
-          const altered = order.items.filter(i => i.interpretation === 'ALTERADO').length
+          const evaluatedItems = order.items.map(it => {
+            const lvl = it.alertLevel ?? evaluateExamResult(it.examCode, it.resultValue).alertLevel
+            return { ...it, resolvedLevel: lvl }
+          })
+          const altoCount = evaluatedItems.filter(i => i.resolvedLevel === 'ALTO').length
+          const medioCount = evaluatedItems.filter(i => i.resolvedLevel === 'MEDIO').length
+          const bajoCount = evaluatedItems.filter(i => i.resolvedLevel === 'BAJO').length
 
           return (
             <div
@@ -292,7 +512,7 @@ export function LabResultsView({ currentUser }: Props) {
                     {col ? `${col.nombres} ${col.apellidos}` : order.collaboratorId}
                   </h3>
                   <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    {comp?.nombreComercial} · CI <span className="mono">{col?.cedula}</span> ·{' '}
+                    {getCompanyDisplayName(comp)} · CI <span className="mono">{col?.cedula}</span> ·{' '}
                     {col?.puestoTrabajo}
                   </p>
                 </div>
@@ -307,26 +527,40 @@ export function LabResultsView({ currentUser }: Props) {
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {order.items.map(it => (
+                {evaluatedItems.map(it => (
                   <span
                     key={it.examId}
                     className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${
-                      it.interpretation === 'ALTERADO'
-                        ? 'badge-observacion'
-                        : it.status === 'COMPLETADO'
-                          ? 'badge-apto'
-                          : 'badge-neutro'
+                      ALERT_LEVEL_META[it.resolvedLevel].badgeClass
                     }`}
                   >
                     {it.examCode}: {it.examName.split(' ')[0]}
+                    {it.resolvedLevel !== 'PENDIENTE' && it.resolvedLevel !== 'NORMAL'
+                      ? ` (${it.resolvedLevel})`
+                      : ''}
                   </span>
                 ))}
               </div>
 
-              {altered > 0 && (
-                <p className="text-[11px] font-semibold text-amber-600">
-                  ⚠ {altered} examen(es) con hallazgo alterado — destacado para valoración médica.
-                </p>
+              {(altoCount > 0 || medioCount > 0 || bajoCount > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  {altoCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full badge-alto">{altoCount} ALTO</span>
+                  )}
+                  {medioCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full badge-medio">{medioCount} MEDIO</span>
+                  )}
+                  {bajoCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full badge-bajo">{bajoCount} BAJO</span>
+                  )}
+                  {(order.scannedPhotos?.length ?? 0) > 0 && (
+                    <span className="px-2 py-0.5 rounded-full badge-pendiente flex items-center gap-1">
+                      <Camera className="w-3 h-3" />
+                      OCR Foto
+                    </span>
+                  )}
+                </div>
               )}
 
               <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
@@ -347,7 +581,7 @@ export function LabResultsView({ currentUser }: Props) {
                   >
                     <FlaskConical className="w-3.5 h-3.5" />
                     {order.status === 'EN_LABORATORIO' || order.status === 'PROGRAMADO'
-                      ? 'Ingresar Resultados'
+                      ? 'Cargar / Escanear Resultados'
                       : 'Ver / Editar Resultados'}
                   </button>
                 )}
@@ -370,11 +604,11 @@ export function LabResultsView({ currentUser }: Props) {
         </div>
       )}
 
-      {/* MODAL: LAB RESULTS & VITALS ENTRY */}
+      {/* MODAL: LAB RESULTS, LIVE ALERTS & OCR PHOTO SCANNER */}
       {editingOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/65 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs">
           <div
-            className="w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            className="w-full max-w-5xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
           >
             {(() => {
@@ -382,36 +616,54 @@ export function LabResultsView({ currentUser }: Props) {
               const comp = db.companies.find(c => c.id === editingOrder.companyId)
               return (
                 <div
-                  className="px-5 py-4 border-b flex items-center justify-between gap-3"
+                  className="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3"
                   style={{ borderColor: 'var(--border)' }}
                 >
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="mono text-xs font-bold" style={{ color: 'var(--primary)' }}>
                         {editingOrder.folio}
                       </span>
-                      <span className="text-xs font-bold">
+                      <span className="text-sm font-bold">
                         · {col?.nombres} {col?.apellidos} (CI {col?.cedula})
                       </span>
                     </div>
                     <p className="text-[11px] mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                      {comp?.nombreComercial} · {editingOrder.packageName}
+                      {getCompanyDisplayName(comp)} · {editingOrder.packageName}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={fillNormalDemoResults}
-                      className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      style={{
-                        background: 'var(--accent-soft)',
-                        borderColor: 'var(--accent)',
-                        color: 'var(--accent)',
-                      }}
+
+                  {/* Mode Switcher: Automatic Photo OCR vs Manual */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div
+                      className="inline-flex rounded-xl border p-0.5 text-[11px] font-bold"
+                      style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Autocompletar normales (Demo)
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('AUTO_OCR')}
+                        className="px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all"
+                        style={{
+                          background: entryMode === 'AUTO_OCR' ? 'var(--primary)' : 'transparent',
+                          color: entryMode === 'AUTO_OCR' ? '#fff' : 'var(--muted-foreground)',
+                        }}
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Automático (Foto OCR)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('MANUAL')}
+                        className="px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer transition-all"
+                        style={{
+                          background: entryMode === 'MANUAL' ? 'var(--primary)' : 'transparent',
+                          color: entryMode === 'MANUAL' ? '#fff' : 'var(--muted-foreground)',
+                        }}
+                      >
+                        <Keyboard className="w-3.5 h-3.5" />
+                        Solo Manual
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setEditingOrder(null)}
@@ -425,19 +677,254 @@ export function LabResultsView({ currentUser }: Props) {
             })()}
 
             <div className="p-5 space-y-5 overflow-y-auto">
+              {/* LIVE CLINICAL ALERTS SUMMARY BAR */}
+              {(draftAlertCounts.ALTO > 0 ||
+                draftAlertCounts.MEDIO > 0 ||
+                draftAlertCounts.BAJO > 0 ||
+                vitalAlerts.length > 0) && (
+                <div
+                  className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  style={{
+                    background:
+                      draftAlertCounts.ALTO > 0
+                        ? 'rgba(239, 68, 68, 0.08)'
+                        : 'rgba(245, 158, 11, 0.08)',
+                    borderColor: draftAlertCounts.ALTO > 0 ? '#ef4444' : '#f59e0b',
+                  }}
+                >
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertTriangle
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: draftAlertCounts.ALTO > 0 ? '#dc2626' : '#d97706' }}
+                    />
+                    <span>
+                      Alertas clínicas activas detectadas automáticamente (se resaltarán en la
+                      Ficha FEMO del médico):
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {draftAlertCounts.ALTO > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold badge-alto">
+                        {draftAlertCounts.ALTO} ALTO
+                      </span>
+                    )}
+                    {draftAlertCounts.MEDIO > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold badge-medio">
+                        {draftAlertCounts.MEDIO} MEDIO
+                      </span>
+                    )}
+                    {draftAlertCounts.BAJO > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold badge-bajo">
+                        {draftAlertCounts.BAJO} BAJO
+                      </span>
+                    )}
+                    {vitalAlerts.length > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold badge-observacion">
+                        {vitalAlerts.length} Signos Vitales
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* AUTOMATIC PHOTO OCR SCANNER PANEL */}
+              {entryMode === 'AUTO_OCR' && (
+                <div
+                  className="rounded-2xl border-2 border-dashed p-4 space-y-3"
+                  style={{
+                    background: 'var(--primary-soft)',
+                    borderColor: 'var(--primary)',
+                  }}
+                >
+                  <input
+                    ref={fullScanInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={e => {
+                      const f = e.target.files?.[0]
+                      if (f) void processLabImage(f)
+                      e.target.value = ''
+                    }}
+                    className="hidden"
+                  />
+
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white"
+                        style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+                      >
+                        <ScanLine className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-extrabold" style={{ color: 'var(--primary)' }}>
+                          Lectura Automática desde Foto del Resultado (OCR Real en Navegador)
+                        </p>
+                        <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted-foreground)' }}>
+                          Sube una foto o captura del informe de laboratorio (o tómala desde el
+                          celular). El sistema detecta automáticamente qué exámenes contiene,
+                          rellena los campos y calcula las alertas <strong>Bajo / Normal / Medio / Alto</strong>. Si no subes foto, puedes llenar todo manualmente abajo.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={scanning}
+                        onClick={() => fullScanInputRef.current?.click()}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                        style={{ background: 'var(--primary)' }}
+                      >
+                        {scanning ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        Subir / Tomar Foto
+                      </button>
+                      <button
+                        type="button"
+                        disabled={scanning}
+                        onClick={() => void handleRunDemoPhotoScan()}
+                        className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        style={{
+                          background: 'var(--card)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Probar con Foto Demo (OCR Real)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Progress Bar */}
+                  {scanning && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className="flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {scanStatus}
+                        </span>
+                        <span className="mono">{scanProgress}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-white/70 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-200"
+                          style={{
+                            width: `${scanProgress}%`,
+                            background: 'linear-gradient(90deg, #00529b, #00a3a6)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Scanned Photos Strip */}
+                  {draftPhotos.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'rgba(0,82,155,0.2)' }}>
+                      <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+                        Fotos procesadas en esta orden ({draftPhotos.length})
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {draftPhotos.map(photo => (
+                          <div
+                            key={photo.id}
+                            className="rounded-xl border p-2 flex items-center gap-2.5 text-[11px]"
+                            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                          >
+                            <img
+                              src={photo.dataUrl}
+                              alt={photo.fileName}
+                              className="w-11 h-11 rounded-lg object-cover border cursor-pointer"
+                              style={{ borderColor: 'var(--border)' }}
+                              onClick={() => setPreviewPhoto(photo)}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold truncate max-w-[160px]">{photo.fileName}</p>
+                              <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                                {photo.detectedCodes.length} detectado(s) · {photo.scannedAt}
+                              </p>
+                              <div className="flex gap-2 mt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPhoto(photo)}
+                                  className="text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                  style={{ color: 'var(--primary)' }}
+                                >
+                                  <Eye className="w-3 h-3" /> Ver foto
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowRawOcrId(prev => (prev === photo.id ? null : photo.id))
+                                  }
+                                  className="text-[10px] font-bold cursor-pointer"
+                                  style={{ color: 'var(--accent)' }}
+                                >
+                                  {showRawOcrId === photo.id ? 'Ocultar texto' : 'Ver texto OCR'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {showRawOcrId && (
+                        <pre
+                          className="mono text-[10px] p-3 rounded-xl border max-h-32 overflow-y-auto whitespace-pre-wrap"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          {draftPhotos.find(p => p.id === showRawOcrId)?.extractedText ||
+                            '(Sin texto legible)'}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Vitals & Anthropometry */}
               <div
                 className="rounded-xl border p-4 space-y-3"
                 style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3
+                    className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
+                    style={{ color: 'var(--primary)' }}
+                  >
                     <Activity className="w-4 h-4" />
                     Enfermería · Signos Vitales y Antropometría (se precargan en FEMO)
                   </h3>
-                  <span className="mono text-xs font-bold px-2.5 py-0.5 rounded-full badge-pendiente">
-                    IMC: {draftVitals.imc} kg/m²
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`mono text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                        draftVitals.imc >= 30
+                          ? 'badge-alto'
+                          : draftVitals.imc >= 25
+                            ? 'badge-medio'
+                            : draftVitals.imc > 0 && draftVitals.imc < 18.5
+                              ? 'badge-bajo'
+                              : 'badge-apto'
+                      }`}
+                    >
+                      IMC: {draftVitals.imc} kg/m²
+                    </span>
+                    <button
+                      type="button"
+                      onClick={fillNormalDemoResults}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--muted-foreground)',
+                      }}
+                    >
+                      Rellenar normales (Manual rápido)
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
@@ -447,7 +934,11 @@ export function LabResultsView({ currentUser }: Props) {
                       onChange={e => updateVitalField('presionArterial', e.target.value)}
                       placeholder="120/80"
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -457,7 +948,11 @@ export function LabResultsView({ currentUser }: Props) {
                       value={draftVitals.frecuenciaCardiaca}
                       onChange={e => updateVitalField('frecuenciaCardiaca', Number(e.target.value))}
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -467,7 +962,11 @@ export function LabResultsView({ currentUser }: Props) {
                       value={draftVitals.saturacionO2}
                       onChange={e => updateVitalField('saturacionO2', Number(e.target.value))}
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -478,7 +977,11 @@ export function LabResultsView({ currentUser }: Props) {
                       value={draftVitals.temperatura}
                       onChange={e => updateVitalField('temperatura', Number(e.target.value))}
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -489,7 +992,11 @@ export function LabResultsView({ currentUser }: Props) {
                       value={draftVitals.pesoKg}
                       onChange={e => updateVitalField('pesoKg', Number(e.target.value))}
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -499,7 +1006,11 @@ export function LabResultsView({ currentUser }: Props) {
                       value={draftVitals.tallaCm}
                       onChange={e => updateVitalField('tallaCm', Number(e.target.value))}
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -511,7 +1022,11 @@ export function LabResultsView({ currentUser }: Props) {
                         updateVitalField('frecuenciaRespiratoria', Number(e.target.value))
                       }
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                   <div>
@@ -523,119 +1038,203 @@ export function LabResultsView({ currentUser }: Props) {
                         updateVitalField('perimetroAbdominal', Number(e.target.value))
                       }
                       className="w-full px-2.5 py-1.5 rounded-lg border mono"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* Exam Results Table */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
-                  Resultados de Exámenes Complementarios ({draftItems.length})
-                </h3>
-                {draftItems.map((item, idx) => (
-                  <div
-                    key={item.examId}
-                    className="rounded-xl border p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-start"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                  >
-                    <div className="md:col-span-4">
-                      <span className="mono text-[10px] font-bold" style={{ color: 'var(--primary)' }}>
-                        {item.examCode} · {item.category}
-                      </span>
-                      <p className="text-xs font-bold mt-0.5">{item.examName}</p>
-                      <p className="text-[10px] mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                        Ref: {item.referenceRange}
-                      </p>
-                    </div>
-                    <div className="md:col-span-5 space-y-1.5">
-                      <input
-                        value={item.resultValue}
-                        onChange={e => {
-                          const val = e.target.value
-                          setDraftItems(prev =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    resultValue: val,
-                                    status: val.trim() ? 'COMPLETADO' : 'PENDIENTE',
-                                    interpretation:
-                                      val.trim() && x.interpretation === 'PENDIENTE'
-                                        ? 'NORMAL'
-                                        : x.interpretation,
-                                  }
-                                : x,
-                            ),
-                          )
-                        }}
-                        placeholder="Ingresa resultado (ej. 88 mg/dL · Normal)"
-                        className="w-full px-3 py-2 rounded-lg border text-xs"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      />
-                      <input
-                        value={item.observations ?? ''}
-                        onChange={e =>
-                          setDraftItems(prev =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, observations: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        placeholder="Observación clínica opcional..."
-                        className="w-full px-3 py-1.5 rounded-lg border text-[11px]"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      />
-                    </div>
-                    <div className="md:col-span-3 flex flex-col gap-1.5">
-                      <select
-                        value={item.interpretation}
-                        onChange={e =>
-                          setDraftItems(prev =>
-                            prev.map((x, i) =>
-                              i === idx
-                                ? {
-                                    ...x,
-                                    interpretation: e.target.value as ExamOrderItem['interpretation'],
-                                  }
-                                : x,
-                            ),
-                          )
-                        }
-                        className="w-full px-2.5 py-2 rounded-lg border text-xs font-bold"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      >
-                        <option value="PENDIENTE">Pendiente</option>
-                        <option value="NORMAL">Normal</option>
-                        <option value="ALTERADO">Alterado (Alerta)</option>
-                      </select>
-                      <span
-                        className={`text-[10px] text-center font-bold py-0.5 rounded-full ${
-                          item.interpretation === 'ALTERADO'
-                            ? 'badge-observacion'
-                            : item.interpretation === 'NORMAL'
-                              ? 'badge-apto'
-                              : 'badge-neutro'
+                {/* Live Vitals Alerts */}
+                {vitalAlerts.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {vitalAlerts.map((va, idx) => (
+                      <div
+                        key={idx}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1.5 ${
+                          ALERT_LEVEL_META[va.level].badgeClass
                         }`}
                       >
-                        {item.status.replace('_', ' ')}
-                      </span>
-                    </div>
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          <strong>{va.level}:</strong> {va.message}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+              </div>
+
+              {/* Exam Results List with Live Bajo/Normal/Medio/Alto Indicators */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
+                    Resultados de Exámenes Complementarios ({draftItems.length})
+                  </h3>
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-full badge-bajo">BAJO</span>
+                    <span className="px-2 py-0.5 rounded-full badge-apto">NORMAL</span>
+                    <span className="px-2 py-0.5 rounded-full badge-medio">MEDIO</span>
+                    <span className="px-2 py-0.5 rounded-full badge-alto">ALTO</span>
+                  </div>
+                </div>
+
+                {draftItems.map((item, idx) => {
+                  const evalRes = evaluateExamResult(item.examCode, item.resultValue)
+                  const level: ExamAlertLevel = item.alertLevel ?? evalRes.alertLevel
+                  const levelMeta = ALERT_LEVEL_META[level]
+                  const hasAlert = level === 'BAJO' || level === 'MEDIO' || level === 'ALTO'
+
+                  return (
+                    <div
+                      key={item.examId}
+                      className="rounded-xl border p-3.5 space-y-2.5 transition-all"
+                      style={{
+                        background: hasAlert ? levelMeta.softBg : 'var(--background)',
+                        borderColor: hasAlert ? levelMeta.borderColor : 'var(--border)',
+                      }}
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                        <div className="md:col-span-4">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="mono text-[10px] font-bold" style={{ color: 'var(--primary)' }}>
+                              {item.examCode} · {item.category}
+                            </span>
+                            {item.entryMode === 'OCR_FOTO' && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded badge-pendiente flex items-center gap-0.5">
+                                <Camera className="w-2.5 h-2.5" />
+                                Auto OCR
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold mt-0.5">{item.examName}</p>
+                          <p className="text-[10px] mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                            Ref: {item.referenceRange}
+                          </p>
+                        </div>
+
+                        <div className="md:col-span-5 space-y-1.5">
+                          <div className="flex gap-1.5">
+                            <input
+                              value={item.resultValue}
+                              onChange={e => handleManualResultChange(idx, e.target.value)}
+                              placeholder="Ej. 132 mg/dL, Hb 11.4, 34 dB, 20/40..."
+                              className="flex-1 px-3 py-2 rounded-lg border text-xs font-medium"
+                              style={{
+                                background: 'var(--card)',
+                                borderColor: hasAlert ? levelMeta.borderColor : 'var(--border)',
+                                color: 'var(--foreground)',
+                              }}
+                            />
+                            <label
+                              className="px-2.5 py-2 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 hover:border-[#00529b]"
+                              style={{
+                                background: 'var(--card)',
+                                borderColor: 'var(--border)',
+                                color: 'var(--primary)',
+                              }}
+                              title="Subir foto individual solo para este examen"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={scanning}
+                                onChange={e => {
+                                  const f = e.target.files?.[0]
+                                  if (f) void processLabImage(f, idx)
+                                  e.target.value = ''
+                                }}
+                              />
+                            </label>
+                          </div>
+                          <input
+                            value={item.observations ?? ''}
+                            onChange={e =>
+                              setDraftItems(prev =>
+                                prev.map((x, i) =>
+                                  i === idx ? { ...x, observations: e.target.value } : x,
+                                ),
+                              )
+                            }
+                            placeholder="Observación clínica opcional..."
+                            className="w-full px-3 py-1.5 rounded-lg border text-[11px]"
+                            style={{
+                              background: 'var(--card)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--foreground)',
+                            }}
+                          />
+                        </div>
+
+                        {/* 4-Level Severity Selector / Gauge */}
+                        <div className="md:col-span-3 space-y-1.5">
+                          <div className="grid grid-cols-4 gap-1">
+                            {(['BAJO', 'NORMAL', 'MEDIO', 'ALTO'] as const).map(lvl => {
+                              const active = level === lvl
+                              const m = ALERT_LEVEL_META[lvl]
+                              return (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  onClick={() => handleOverrideAlertLevel(idx, lvl)}
+                                  className={`py-1.5 rounded-md text-[9px] font-extrabold cursor-pointer transition-all border ${
+                                    active ? m.badgeClass : ''
+                                  }`}
+                                  style={
+                                    active
+                                      ? { borderWidth: '1.5px', borderColor: m.accentColor }
+                                      : {
+                                          background: 'var(--card)',
+                                          borderColor: 'var(--border)',
+                                          color: 'var(--muted-foreground)',
+                                        }
+                                  }
+                                  title={`Marcar como ${lvl}`}
+                                >
+                                  {lvl}
+                                </button>
+                              )
+                            })}
+                          </div>
+                          <p
+                            className="text-[10px] font-bold text-center"
+                            style={{ color: levelMeta.accentColor }}
+                          >
+                            {levelMeta.label}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Real-time Clinical Alert Banner when BAJO / MEDIO / ALTO */}
+                      {hasAlert && (
+                        <div
+                          className={`rounded-lg px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${levelMeta.badgeClass}`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>
+                              <strong>{evalRes.alertTitle}:</strong>{' '}
+                              {item.alertMessage || evalRes.alertMessage}
+                            </span>
+                          </div>
+                          {(item.suggestedCie10?.length || evalRes.suggestedCie10.length) > 0 && (
+                            <span className="mono text-[10px] font-extrabold px-2 py-0.5 rounded bg-white/70 text-slate-900">
+                              CIE-10 sugerido:{' '}
+                              {(item.suggestedCie10?.length
+                                ? item.suggestedCie10
+                                : evalRes.suggestedCie10
+                              ).join(', ')}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </div>
 
@@ -672,6 +1271,41 @@ export function LabResultsView({ currentUser }: Props) {
                   Finalizar y Derivar a Médico
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox for Scanned Lab Photo */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="max-w-3xl w-full rounded-2xl border overflow-hidden shadow-2xl"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div
+              className="px-4 py-3 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <p className="text-xs font-bold">Foto escaneada · {previewPhoto.fileName}</p>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 max-h-[75vh] overflow-auto flex justify-center bg-slate-900/5">
+              <img
+                src={previewPhoto.dataUrl}
+                alt={previewPhoto.fileName}
+                className="max-w-full rounded-lg shadow-sm"
+              />
             </div>
           </div>
         </div>

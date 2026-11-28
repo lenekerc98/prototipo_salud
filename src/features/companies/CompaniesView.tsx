@@ -13,7 +13,7 @@ import {
   X,
   CheckCircle2,
 } from 'lucide-react'
-import { VERIS_BRANCHES } from '@/domain/catalogs'
+import { getCompanyDisplayName, VERIS_BRANCHES } from '@/domain/catalogs'
 import type { Company, UserAccount } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
 
@@ -29,7 +29,7 @@ const EMPTY_FORM: Omit<Company, 'id' | 'createdAt'> = {
   nombreComercial: '',
   ciiu: 'C1020',
   actividadEconomica: '',
-  ciudad: 'Manta',
+  ciudad: 'Guayaquil',
   direccion: '',
   contactoNombre: '',
   contactoEmail: '',
@@ -61,7 +61,7 @@ export function CompaniesView({
       const q = search.toLowerCase().trim()
       if (!q) return true
       return (
-        c.nombreComercial.toLowerCase().includes(q) ||
+        (c.nombreComercial ?? '').toLowerCase().includes(q) ||
         c.razonSocial.toLowerCase().includes(q) ||
         c.ruc.includes(q) ||
         c.ciudad.toLowerCase().includes(q)
@@ -79,7 +79,7 @@ export function CompaniesView({
     setForm({
       ruc: c.ruc,
       razonSocial: c.razonSocial,
-      nombreComercial: c.nombreComercial,
+      nombreComercial: c.nombreComercial ?? '',
       ciiu: c.ciiu,
       actividadEconomica: c.actividadEconomica,
       ciudad: c.ciudad,
@@ -95,10 +95,14 @@ export function CompaniesView({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    if (!form.ruc.trim() || !form.nombreComercial.trim()) return
+    if (!form.ruc.trim() || !form.razonSocial.trim() || !form.actividadEconomica.trim()) return
     const payload = {
       ...form,
-      razonSocial: form.razonSocial.trim() || form.nombreComercial.trim().toUpperCase(),
+      ruc: form.ruc.trim(),
+      razonSocial: form.razonSocial.trim(),
+      nombreComercial: form.nombreComercial?.trim() || undefined,
+      actividadEconomica: form.actividadEconomica.trim(),
+      ciudad: form.ciudad.trim() || 'Guayaquil',
     }
     if (editing) {
       updateCompany({ ...editing, ...payload })
@@ -178,15 +182,17 @@ export function CompaniesView({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-display font-bold text-base truncate">
-                        {company.nombreComercial}
+                        {company.razonSocial}
                       </h3>
                       <span className="mono text-[10px] font-bold px-2 py-0.5 rounded badge-apto">
                         {company.ciiu}
                       </span>
                     </div>
-                    <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                      {company.razonSocial}
-                    </p>
+                    {company.nombreComercial?.trim() && (
+                      <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                        Nombre comercial: {company.nombreComercial}
+                      </p>
+                    )}
                     <p className="mono text-[11px] font-semibold mt-0.5" style={{ color: 'var(--primary)' }}>
                       RUC: {company.ruc}
                     </p>
@@ -209,7 +215,7 @@ export function CompaniesView({
                       onClick={() => {
                         if (
                           window.confirm(
-                            `¿Eliminar ${company.nombreComercial} y todos sus registros de prueba?`,
+                            `¿Eliminar ${getCompanyDisplayName(company)} y todos sus registros de prueba?`,
                           )
                         ) {
                           deleteCompany(company.id)
@@ -353,7 +359,7 @@ export function CompaniesView({
                     required
                     value={form.ruc}
                     onChange={e => setForm({ ...form, ruc: e.target.value })}
-                    placeholder="1391784521001"
+                    placeholder="0991784521001"
                     className="w-full px-3 py-2 rounded-xl border text-sm mono"
                     style={{
                       background: 'var(--background)',
@@ -381,12 +387,12 @@ export function CompaniesView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Nombre Comercial *</label>
+                  <label className="block text-xs font-semibold mb-1">Razón Social *</label>
                   <input
                     required
-                    value={form.nombreComercial}
-                    onChange={e => setForm({ ...form, nombreComercial: e.target.value })}
-                    placeholder="Ej. Industrias del Mar S.A."
+                    value={form.razonSocial}
+                    onChange={e => setForm({ ...form, razonSocial: e.target.value })}
+                    placeholder="Ej. INDUSTRIAS DEL PACÍFICO S.A."
                     className="w-full px-3 py-2 rounded-xl border text-sm"
                     style={{
                       background: 'var(--background)',
@@ -396,11 +402,13 @@ export function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Razón Social</label>
+                  <label className="block text-xs font-semibold mb-1">
+                    Nombre Comercial <span className="font-normal opacity-70">(opcional)</span>
+                  </label>
                   <input
-                    value={form.razonSocial}
-                    onChange={e => setForm({ ...form, razonSocial: e.target.value })}
-                    placeholder="INDUSTRIAS DEL MAR S.A."
+                    value={form.nombreComercial ?? ''}
+                    onChange={e => setForm({ ...form, nombreComercial: e.target.value })}
+                    placeholder="Opcional"
                     className="w-full px-3 py-2 rounded-xl border text-sm"
                     style={{
                       background: 'var(--background)',
@@ -412,8 +420,9 @@ export function CompaniesView({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold mb-1">Actividad Económica</label>
+                <label className="block text-xs font-semibold mb-1">Actividad Económica *</label>
                 <input
+                  required
                   value={form.actividadEconomica}
                   onChange={e => setForm({ ...form, actividadEconomica: e.target.value })}
                   placeholder="Procesamiento industrial, logística, construcción..."

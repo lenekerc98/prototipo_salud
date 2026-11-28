@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BarChart3, ShieldCheck, Activity } from 'lucide-react'
-import { MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
+import { getCompanyDisplayName, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
 import { useApp } from '@/store/AppContext'
 
 export function AuditComplianceView() {
@@ -66,7 +66,7 @@ export function AuditComplianceView() {
                 <div key={comp.id} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold">
-                      {comp.nombreComercial}{' '}
+                      {getCompanyDisplayName(comp)}{' '}
                       <span className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
                         ({comp.ciiu})
                       </span>

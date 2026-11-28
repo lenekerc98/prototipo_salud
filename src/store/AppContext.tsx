@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { addMonthsIso, ROLE_META } from '@/domain/catalogs'
+import { addMonthsIso, getCompanyDisplayName, ROLE_META } from '@/domain/catalogs'
 import type {
   AppDatabase,
   AptitudeCertificate,
@@ -12,6 +12,7 @@ import type {
   ExamOrder,
   ExamOrderItem,
   FemoEvaluation,
+  ScannedLabPhoto,
   UserAccount,
   VitalSigns,
 } from '@/domain/types'
@@ -91,6 +92,7 @@ interface AppContextValue {
     items: ExamOrderItem[],
     vitals: VitalSigns | undefined,
     markReadyForDoctor: boolean,
+    scannedPhotos?: ScannedLabPhoto[],
   ) => void
   deleteExamOrder: (orderId: string) => void
   // FEMO MSP & Automatic Aptitude Certificate
@@ -278,11 +280,11 @@ export function AppProvider({
         companyId: company.id,
         module: 'EMPRESAS',
         action: 'EMPRESA_CREADA',
-        detail: `Se registró la empresa ${company.nombreComercial} (RUC ${company.ruc}).`,
+        detail: `Se registró la empresa ${getCompanyDisplayName(company)} (RUC ${company.ruc}).`,
         severity: 'SUCCESS',
       }),
     }))
-    notify('success', 'Empresa registrada', company.nombreComercial)
+    notify('success', 'Empresa registrada', getCompanyDisplayName(company))
     return company
   }
 
@@ -294,11 +296,11 @@ export function AppProvider({
         companyId: company.id,
         module: 'EMPRESAS',
         action: 'EMPRESA_ACTUALIZADA',
-        detail: `Actualizados datos corporativos de ${company.nombreComercial}.`,
+        detail: `Actualizados datos corporativos de ${getCompanyDisplayName(company)}.`,
         severity: 'INFO',
       }),
     }))
-    notify('success', 'Empresa actualizada', company.nombreComercial)
+    notify('success', 'Empresa actualizada', getCompanyDisplayName(company))
   }
 
   function deleteCompany(companyId: string) {
@@ -314,11 +316,11 @@ export function AppProvider({
       auditLogs: appendAudit(prev, {
         module: 'EMPRESAS',
         action: 'EMPRESA_ELIMINADA',
-        detail: `Se eliminó la empresa ${target?.nombreComercial ?? companyId} y sus registros asociados.`,
+        detail: `Se eliminó la empresa ${getCompanyDisplayName(target) || companyId} y sus registros asociados.`,
         severity: 'WARN',
       }),
     }))
-    notify('warn', 'Empresa eliminada', target?.nombreComercial)
+    notify('warn', 'Empresa eliminada', getCompanyDisplayName(target))
   }
 
   // ─── Exam Catalog & Packages ───────────────────────────────────────────────
@@ -473,7 +475,7 @@ export function AppProvider({
           packageId: pkg.id,
           packageName: pkg.name,
           scheduledDate: autoOrderConfig.scheduledDate,
-          branch: company?.sucursalVeris ?? 'Central Manta · Av. Malecón y Calle 20',
+          branch: company?.sucursalVeris ?? 'Central Guayaquil · Kennedy Norte',
           status: 'EN_LABORATORIO',
           items,
           createdAt: todayIso(),
@@ -491,7 +493,7 @@ export function AppProvider({
           companyId,
           module: 'NOMINA',
           action: 'CARGA_MASIVA_NOMINA',
-          detail: `Importados ${newCollaborators.length} colaboradores para ${company?.nombreComercial ?? companyId}${
+          detail: `Importados ${newCollaborators.length} colaboradores para ${getCompanyDisplayName(company) || companyId}${
             newOrders.length > 0 ? ` y generadas ${newOrders.length} órdenes de exámenes (${pkg?.name})` : ''
           }.`,
           severity: 'SUCCESS',
@@ -608,6 +610,7 @@ export function AppProvider({
     items: ExamOrderItem[],
     vitals: VitalSigns | undefined,
     markReadyForDoctor: boolean,
+    scannedPhotos?: ScannedLabPhoto[],
   ) {
     const order = db.examOrders.find(o => o.id === orderId)
     const allCompleted = items.every(i => i.status === 'COMPLETADO')
@@ -617,7 +620,15 @@ export function AppProvider({
     setDb(prev => ({
       ...prev,
       examOrders: prev.examOrders.map(o =>
-        o.id === orderId ? { ...o, items, vitals, status: nextStatus } : o,
+        o.id === orderId
+          ? {
+              ...o,
+              items,
+              vitals,
+              scannedPhotos: scannedPhotos ?? o.scannedPhotos,
+              status: nextStatus,
+            }
+          : o,
       ),
       auditLogs: appendAudit(prev, {
         companyId: order?.companyId,

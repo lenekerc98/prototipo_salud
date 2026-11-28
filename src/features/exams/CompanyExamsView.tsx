@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Send,
 } from 'lucide-react'
-import { EVALUATION_TYPE_META, VERIS_BRANCHES } from '@/domain/catalogs'
+import { EVALUATION_TYPE_META, getCompanyDisplayName, VERIS_BRANCHES } from '@/domain/catalogs'
 import type {
   CompanyExamPackage,
   EvaluationType,
@@ -212,7 +212,7 @@ export function CompanyExamsView({
           >
             {allowedCompanies.map(c => (
               <option key={c.id} value={c.id}>
-                {c.nombreComercial}
+                {getCompanyDisplayName(c)}
               </option>
             ))}
           </select>
@@ -234,7 +234,7 @@ export function CompanyExamsView({
       {/* Sub-tabs */}
       <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
         {[
-          { id: 'packages', label: `Baterías de ${activeCompany?.nombreComercial ?? 'Empresa'} (${packages.length})` },
+          { id: 'packages', label: `Baterías de ${getCompanyDisplayName(activeCompany) || 'Empresa'} (${packages.length})` },
           { id: 'orders', label: `Órdenes Emitidas (${orders.length})` },
           { id: 'catalog', label: `Catálogo Clínico Salud123 (${db.examCatalog.length})` },
         ].map(t => (
@@ -270,7 +270,7 @@ export function CompanyExamsView({
                 }}
               >
                 <Plus className="w-3.5 h-3.5" />
-                Crear Batería para {activeCompany?.nombreComercial}
+                Crear Batería para {getCompanyDisplayName(activeCompany)}
               </button>
             </div>
           )}
@@ -576,7 +576,7 @@ export function CompanyExamsView({
             >
               <div>
                 <h2 className="font-display text-lg font-bold">
-                  Asignar Exámenes · {activeCompany.nombreComercial}
+                  Asignar Exámenes · {getCompanyDisplayName(activeCompany)}
                 </h2>
                 <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
                   Selecciona colaboradores y la batería o exámenes individuales a enviar a laboratorio.
@@ -812,7 +812,7 @@ export function CompanyExamsView({
               style={{ borderColor: 'var(--border)' }}
             >
               <h2 className="font-display text-lg font-bold">
-                Nueva Batería · {activeCompany.nombreComercial}
+                Nueva Batería · {getCompanyDisplayName(activeCompany)}
               </h2>
               <button
                 type="button"

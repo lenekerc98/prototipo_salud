@@ -13,6 +13,8 @@ export type AptitudeStatus =
   | 'APTO_LIMITACIONES'
   | 'NO_APTO'
 
+export type ExamAlertLevel = 'PENDIENTE' | 'BAJO' | 'NORMAL' | 'MEDIO' | 'ALTO'
+
 export type ExamCategory =
   | 'Laboratorio'
   | 'Imagenología'
@@ -53,7 +55,7 @@ export interface Company {
   id: string
   ruc: string
   razonSocial: string
-  nombreComercial: string
+  nombreComercial?: string
   ciiu: string
   actividadEconomica: string
   ciudad: string
@@ -132,9 +134,23 @@ export interface ExamOrderItem {
   unit?: string
   referenceRange: string
   interpretation: 'PENDIENTE' | 'NORMAL' | 'ALTERADO'
+  alertLevel?: ExamAlertLevel
+  alertMessage?: string
+  suggestedCie10?: string[]
+  entryMode?: 'MANUAL' | 'OCR_FOTO'
+  sourcePhotoName?: string
   observations?: string
   completedAt?: string
   completedBy?: string
+}
+
+export interface ScannedLabPhoto {
+  id: string
+  fileName: string
+  dataUrl: string
+  extractedText: string
+  detectedCodes: string[]
+  scannedAt: string
 }
 
 export interface ExamOrder {
@@ -154,6 +170,7 @@ export interface ExamOrder {
     | 'EVALUADO_CON_CERTIFICADO'
   items: ExamOrderItem[]
   vitals?: VitalSigns
+  scannedPhotos?: ScannedLabPhoto[]
   notes?: string
   createdAt: string
   createdBy: string
@@ -188,6 +205,10 @@ export interface FemoExamSnapshot {
   resultValue: string
   referenceRange: string
   interpretation: 'PENDIENTE' | 'NORMAL' | 'ALTERADO'
+  alertLevel?: ExamAlertLevel
+  alertMessage?: string
+  suggestedCie10?: string[]
+  entryMode?: 'MANUAL' | 'OCR_FOTO'
   observations?: string
 }
 

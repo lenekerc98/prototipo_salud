@@ -11,7 +11,12 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react'
-import { APTITUDE_META, calculateAge, EVALUATION_TYPE_META } from '@/domain/catalogs'
+import {
+  APTITUDE_META,
+  calculateAge,
+  EVALUATION_TYPE_META,
+  getCompanyDisplayName,
+} from '@/domain/catalogs'
 import type {
   AptitudeCertificate,
   EvaluationType,
@@ -119,7 +124,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
           <option value="ALL">Todas las empresas ({db.companies.length})</option>
           {db.companies.map(c => (
             <option key={c.id} value={c.id}>
-              {c.nombreComercial}
+              {getCompanyDisplayName(c)}
             </option>
           ))}
         </select>
@@ -171,7 +176,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                       {col?.nombres} {col?.apellidos}
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                      {comp?.nombreComercial} · {col?.puestoTrabajo}
+                      {getCompanyDisplayName(comp)} · {col?.puestoTrabajo}
                     </p>
                     <div className="flex items-center gap-2 mt-1.5 text-[11px]">
                       <span className="text-emerald-600 font-semibold flex items-center gap-1">
@@ -264,7 +269,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                         {col.nombres} {col.apellidos}
                       </p>
                       <p className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                        CI {col.cedula} · {comp?.nombreComercial}
+                        CI {col.cedula} · {getCompanyDisplayName(comp)}
                       </p>
                       <p className="text-[10px] truncate mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
                         {col.puestoTrabajo}
@@ -318,7 +323,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                       </span>
                     </div>
                     <p className="text-xs mt-1" style={{ color: 'var(--muted-foreground)' }}>
-                      <strong>{selectedComp.nombreComercial}</strong> (RUC {selectedComp.ruc}) ·{' '}
+                      <strong>{getCompanyDisplayName(selectedComp)}</strong> (RUC {selectedComp.ruc}) ·{' '}
                       {selectedCol.puestoTrabajo} · {selectedCol.area}
                     </p>
                     <div className="flex flex-wrap gap-3 mt-2 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>

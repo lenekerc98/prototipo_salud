@@ -13,7 +13,7 @@ import {
   Clock,
 } from 'lucide-react'
 import { BrandLogo } from '@/components/BrandMark'
-import { APTITUDE_META, EVALUATION_TYPE_META } from '@/domain/catalogs'
+import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import type { AptitudeCertificate } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import { useApp } from '@/store/AppContext'
@@ -89,7 +89,7 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
         >
           <div>
             <p className="text-xs uppercase tracking-wider text-sky-100 font-semibold">
-              {company?.nombreComercial} · {collaborator.area}
+              {getCompanyDisplayName(company)} · {collaborator.area}
             </p>
             <h1 className="font-display text-2xl font-extrabold mt-1">
               Hola, {collaborator.nombres} {collaborator.apellidos}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FileCheck2, Printer, Search, ShieldCheck } from 'lucide-react'
-import { APTITUDE_META, EVALUATION_TYPE_META } from '@/domain/catalogs'
+import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import type { AptitudeCertificate, UserAccount } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import { useApp } from '@/store/AppContext'
@@ -97,7 +97,7 @@ export function CertificatesListView({ currentUser }: { currentUser: UserAccount
             <option value="ALL">Todas las empresas</option>
             {allowedCompanies.map(c => (
               <option key={c.id} value={c.id}>
-                {c.nombreComercial}
+                {getCompanyDisplayName(c)}
               </option>
             ))}
           </select>

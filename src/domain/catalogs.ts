@@ -12,12 +12,20 @@ export const BRAND_SUBTITLE = 'Salud Ocupacional & Gestión Empresarial · MSP'
 export const MSP_AGREEMENT_LABEL = 'Acuerdo Ministerial Nro. 00025-2025 · FEMO'
 
 export const VERIS_BRANCHES = [
-  'Central Manta · Av. Malecón y Calle 20',
   'Central Guayaquil · Kennedy Norte',
-  'Central Portoviejo · Av. Manabí',
-  'Central Quito · Av. Amazonas',
+  'Central Guayaquil · Sur (Av. 25 de Julio)',
+  'Central Guayaquil · Vía a la Costa',
+  'Central Guayaquil · Norte (Alborada)',
+  'Central Guayaquil · Samborondón / La Puntilla',
   'Brigada In-Company (Planta del Cliente)',
 ]
+
+export function getCompanyDisplayName(
+  company?: { razonSocial: string; nombreComercial?: string } | null,
+): string {
+  if (!company) return ''
+  return company.nombreComercial?.trim() || company.razonSocial
+}
 
 export const ROLE_META: Record<
   UserRole,

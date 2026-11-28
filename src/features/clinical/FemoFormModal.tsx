@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   FileCheck2,
@@ -24,6 +26,7 @@ import {
   PHYSICAL_REGIONS,
   RISK_FACTOR_OPTIONS,
 } from '@/domain/catalogs'
+import { ALERT_LEVEL_META, evaluateExamResult } from '@/domain/examEvaluator'
 import type {
   AptitudeCertificate,
   AptitudeStatus,
@@ -88,16 +91,23 @@ export function FemoFormModal({
   const initialExams: FemoExamSnapshot[] = existingFemo
     ? existingFemo.resultadosExamenes
     : linkedOrder
-      ? linkedOrder.items.map(it => ({
-          examCode: it.examCode,
-          examName: it.examName,
-          category: it.category,
-          date: it.completedAt ?? linkedOrder.scheduledDate,
-          resultValue: it.resultValue || 'Pendiente de resultado',
-          referenceRange: it.referenceRange,
-          interpretation: it.interpretation,
-          observations: it.observations,
-        }))
+      ? linkedOrder.items.map(it => {
+          const evalRes = evaluateExamResult(it.examCode, it.resultValue)
+          return {
+            examCode: it.examCode,
+            examName: it.examName,
+            category: it.category,
+            date: it.completedAt ?? linkedOrder.scheduledDate,
+            resultValue: it.resultValue || 'Pendiente de resultado',
+            referenceRange: it.referenceRange,
+            interpretation: it.interpretation,
+            alertLevel: it.alertLevel ?? evalRes.alertLevel,
+            alertMessage: it.alertMessage ?? evalRes.alertMessage,
+            suggestedCie10: it.suggestedCie10 ?? evalRes.suggestedCie10,
+            entryMode: it.entryMode,
+            observations: it.observations,
+          }
+        })
       : []
 
   const [evaluationType, setEvaluationType] = useState<EvaluationType>(
@@ -476,43 +486,116 @@ export function FemoFormModal({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {resultadosExamenes.map((ex, i) => (
-                      <div
-                        key={`${ex.examCode}-${i}`}
-                        className="rounded-xl border p-3 text-xs space-y-1"
-                        style={{
-                          background: 'var(--background)',
-                          borderColor:
-                            ex.interpretation === 'ALTERADO' ? '#f59e0b' : 'var(--border)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold">
-                            <span className="mono text-[10px] mr-1.5" style={{ color: 'var(--primary)' }}>
-                              {ex.examCode}
+                    {resultadosExamenes.map((ex, i) => {
+                      const evalRes = evaluateExamResult(ex.examCode, ex.resultValue)
+                      const level = ex.alertLevel ?? evalRes.alertLevel
+                      const meta = ALERT_LEVEL_META[level]
+                      const hasAlert = level === 'BAJO' || level === 'MEDIO' || level === 'ALTO'
+                      const suggestedCodes =
+                        ex.suggestedCie10 && ex.suggestedCie10.length > 0
+                          ? ex.suggestedCie10
+                          : evalRes.suggestedCie10
+
+                      return (
+                        <div
+                          key={`${ex.examCode}-${i}`}
+                          className="rounded-xl border p-3 text-xs space-y-1.5"
+                          style={{
+                            background: hasAlert ? meta.softBg : 'var(--background)',
+                            borderColor: hasAlert ? meta.borderColor : 'var(--border)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold flex items-center gap-1.5 flex-wrap">
+                              <span className="mono text-[10px]" style={{ color: 'var(--primary)' }}>
+                                {ex.examCode}
+                              </span>
+                              <span>{ex.examName}</span>
+                              {ex.entryMode === 'OCR_FOTO' && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded badge-pendiente inline-flex items-center gap-0.5">
+                                  <Camera className="w-2.5 h-2.5" />
+                                  OCR
+                                </span>
+                              )}
                             </span>
-                            {ex.examName}
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              ex.interpretation === 'ALTERADO'
-                                ? 'badge-observacion'
-                                : ex.interpretation === 'NORMAL'
-                                  ? 'badge-apto'
-                                  : 'badge-neutro'
-                            }`}
-                          >
-                            {ex.interpretation}
-                          </span>
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${meta.badgeClass}`}
+                            >
+                              {meta.short}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-[12px]">{ex.resultValue}</p>
+                          {hasAlert && (
+                            <div className="text-[11px] flex items-start gap-1.5 font-medium" style={{ color: meta.accentColor }}>
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{ex.alertMessage || evalRes.alertMessage}</span>
+                            </div>
+                          )}
+                          {suggestedCodes.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {suggestedCodes.map(code => {
+                                const catalogEntry = CIE10_CATALOG.find(c => c.code === code)
+                                if (!catalogEntry) return null
+                                const alreadyAdded = diagnosticos.some(d => d.code === code)
+                                return (
+                                  <button
+                                    key={code}
+                                    type="button"
+                                    disabled={alreadyAdded}
+                                    onClick={() => addCieDiagnosis(catalogEntry)}
+                                    className="text-[10px] font-bold px-2 py-0.5 rounded-md border cursor-pointer disabled:opacity-50"
+                                    style={{
+                                      background: 'var(--card)',
+                                      borderColor: 'var(--primary)',
+                                      color: 'var(--primary)',
+                                    }}
+                                  >
+                                    {alreadyAdded ? `✓ ${code} agregado` : `+ Agregar CIE-10 ${code}`}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                          {ex.observations && (
+                            <p className="text-[11px] text-amber-600 font-medium">
+                              Obs: {ex.observations}
+                            </p>
+                          )}
                         </div>
-                        <p className="font-semibold text-[12px]">{ex.resultValue}</p>
-                        {ex.observations && (
-                          <p className="text-[11px] text-amber-600 font-medium">
-                            Obs: {ex.observations}
-                          </p>
-                        )}
+                      )
+                    })}
+
+                    {/* Scanned Lab Photos attached to the Order */}
+                    {linkedOrder?.scannedPhotos && linkedOrder.scannedPhotos.length > 0 && (
+                      <div
+                        className="rounded-xl border p-3 space-y-2"
+                        style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
+                          <Camera className="w-3.5 h-3.5" />
+                          Fotos de laboratorio escaneadas ({linkedOrder.scannedPhotos.length})
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {linkedOrder.scannedPhotos.map(photo => (
+                            <a
+                              key={photo.id}
+                              href={photo.dataUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-2 p-1.5 rounded-lg border text-[11px] font-semibold hover:border-[#00529b]"
+                              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                            >
+                              <img
+                                src={photo.dataUrl}
+                                alt={photo.fileName}
+                                className="w-9 h-9 rounded object-cover"
+                              />
+                              <span className="truncate max-w-[140px]">{photo.fileName}</span>
+                            </a>
+                          ))}
+                        </div>
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
 

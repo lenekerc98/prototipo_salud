@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckCircle2, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
-import { ROLE_META } from '@/domain/catalogs'
+import { getCompanyDisplayName, ROLE_META } from '@/domain/catalogs'
 import type { UserAccount, UserRole } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
 
@@ -33,7 +33,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
             ? []
             : db.companies.map(c => c.id),
       companyName:
-        form.role === 'admin_empresa' ? selectedCompany?.nombreComercial : undefined,
+        form.role === 'admin_empresa' ? getCompanyDisplayName(selectedCompany) : undefined,
       specialty: form.role === 'medico' ? form.specialty || 'Medicina Ocupacional' : undefined,
       mspRegistration: form.role === 'medico' ? form.mspRegistration || 'MSP-2026-9901' : undefined,
       active: true,
@@ -161,7 +161,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                         ? 'Global · Todas las empresas'
                         : u.role === 'admin_empresa'
                           ? u.companyName ||
-                            db.companies.find(c => c.id === u.companyIds[0])?.nombreComercial ||
+                            getCompanyDisplayName(db.companies.find(c => c.id === u.companyIds[0])) ||
                             'Empresa asignada'
                           : `${u.companyIds.length || db.companies.length} empresas asignadas`}
                     </td>
@@ -281,7 +281,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                   >
                     {db.companies.map(c => (
                       <option key={c.id} value={c.id}>
-                        {c.nombreComercial} (RUC {c.ruc})
+                        {getCompanyDisplayName(c)} (RUC {c.ruc})
                       </option>
                     ))}
                   </select>

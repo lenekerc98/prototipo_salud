@@ -153,6 +153,21 @@ h4,
   color: #475569;
   border: 1px solid #cbd5e1;
 }
+.badge-bajo {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+.badge-medio {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+.badge-alto {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
 
 [data-theme='dark'] .badge-apto {
   background: rgba(16, 185, 129, 0.16);
@@ -188,6 +203,21 @@ h4,
   background: rgba(148, 163, 184, 0.14);
   color: #cbd5e1;
   border: 1px solid rgba(148, 163, 184, 0.3);
+}
+[data-theme='dark'] .badge-bajo {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+[data-theme='dark'] .badge-medio {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+[data-theme='dark'] .badge-alto {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.45);
 }
 
 /* Impresión limpia de Certificado de Aptitud y Ficha FEMO MSP */

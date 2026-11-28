@@ -16,7 +16,12 @@ import {
   X,
   AlertTriangle,
 } from 'lucide-react'
-import { APTITUDE_META, calculateAge, EVALUATION_TYPE_META } from '@/domain/catalogs'
+import {
+  APTITUDE_META,
+  calculateAge,
+  EVALUATION_TYPE_META,
+  getCompanyDisplayName,
+} from '@/domain/catalogs'
 import type {
   AptitudeCertificate,
   Collaborator,
@@ -224,7 +229,7 @@ export function PayrollView({
           >
             {allowedCompanies.map(c => (
               <option key={c.id} value={c.id}>
-                {c.nombreComercial} (RUC {c.ruc})
+                {getCompanyDisplayName(c)} (RUC {c.ruc})
               </option>
             ))}
           </select>
@@ -269,7 +274,7 @@ export function PayrollView({
         >
           <Lock className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--primary)' }} />
           <p style={{ color: 'var(--foreground)' }}>
-            <strong>Acceso Empresa ({activeCompany?.nombreComercial}):</strong> Puedes subir tu
+            <strong>Acceso Empresa ({getCompanyDisplayName(activeCompany)}):</strong> Puedes subir tu
             nómina, solicitar baterías de exámenes y descargar los{' '}
             <strong>Certificados de Aptitud MSP</strong>. El contenido clínico detallado de las
             fichas FEMO está protegido por reserva médica (LOPDP).
@@ -523,7 +528,7 @@ export function PayrollView({
             <p className="text-sm font-bold">No hay colaboradores en esta nómina</p>
             <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--muted-foreground)' }}>
               Sube un archivo Excel (.xlsx) o CSV con la nómina de{' '}
-              <strong>{activeCompany?.nombreComercial}</strong> o registra un colaborador
+              <strong>{getCompanyDisplayName(activeCompany)}</strong> o registra un colaborador
               manualmente.
             </p>
             {canUpload && (
@@ -554,7 +559,7 @@ export function PayrollView({
             >
               <div>
                 <h2 className="font-display text-lg font-bold">
-                  Subir Nómina · {activeCompany.nombreComercial}
+                  Subir Nómina · {getCompanyDisplayName(activeCompany)}
                 </h2>
                 <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
                   Soporta archivos Excel (.xlsx) y CSV/TSV exportados desde tu sistema de RRHH.
@@ -614,7 +619,7 @@ export function PayrollView({
                     type="button"
                     onClick={() =>
                       downloadPayrollCsvTemplate(
-                        activeCompany.nombreComercial.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+                        getCompanyDisplayName(activeCompany).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
                       )
                     }
                     className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -827,7 +832,7 @@ export function PayrollView({
               style={{ borderColor: 'var(--border)' }}
             >
               <h2 className="font-display text-lg font-bold">
-                Nuevo Colaborador · {activeCompany.nombreComercial}
+                Nuevo Colaborador · {getCompanyDisplayName(activeCompany)}
               </h2>
               <button
                 type="button"

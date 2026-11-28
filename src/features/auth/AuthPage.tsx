@@ -12,7 +12,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl } from '@/components/BrandMark'
-import { MSP_AGREEMENT_LABEL, ROLE_META } from '@/domain/catalogs'
+import { getCompanyDisplayName, MSP_AGREEMENT_LABEL, ROLE_META } from '@/domain/catalogs'
 import type { UserRole } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
 
@@ -436,7 +436,7 @@ export function AuthPage() {
                             {c.nombres} {c.apellidos}
                           </p>
                           <p className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                            CI {c.cedula} · {comp?.nombreComercial}
+                            CI {c.cedula} · {getCompanyDisplayName(comp)}
                           </p>
                         </div>
                         <span className="text-[10px] font-bold text-[#00a3a6]">Ver portal →</span>
