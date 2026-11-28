@@ -1,7 +1,7 @@
 import { createSeedDatabase } from '@/domain/seedData'
 import type { AppDatabase } from '@/domain/types'
 
-export const DB_STORAGE_KEY = 'salud123.db.v2'
+export const DB_STORAGE_KEY = 'salud123.db.v3'
 export const SESSION_STORAGE_KEY = 'salud123.session.v1'
 export const BOOT_ID_KEY = 'salud123.dev_boot_id'
 export const AUTO_RESET_PREF_KEY = 'salud123.auto_reset_on_boot'

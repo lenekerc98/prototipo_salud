@@ -190,7 +190,7 @@ export async function parsePayrollFile(file: File): Promise<ParsedPayrollRow[]> 
 
 export function downloadPayrollCsvTemplate(companySlug = 'empresa') {
   const header =
-    'Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;PuestoTrabajo;CIUO;FechaIngreso;TipoSangre;Alergias;EstadoLaboral'
+    'Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;TipoSangre;Alergias;EstadoLaboral'
   const sampleRows = [
     '1316789012;Andres Mauricio;Solorzano Mera;1991-06-12;M;0991122334;asolorza@empresa.ec;Produccion;Operador de Planta;8160;2026-12-01;O+;Ninguna conocida;EN_INGRESO',
     '1317456123;Veronica Paola;Cedeño Velez;1995-03-25;F;0987766554;vcedeno@empresa.ec;Control de Calidad;Analista de Calidad;3141;2026-12-01;A+;Ninguna conocida;EN_INGRESO',

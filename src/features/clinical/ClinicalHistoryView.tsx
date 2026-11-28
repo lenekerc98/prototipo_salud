@@ -475,7 +475,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                             </div>
                             <p className="text-xs mt-1 flex items-center gap-1.5" style={{ color: 'var(--muted-foreground)' }}>
                               <Calendar className="w-3.5 h-3.5" />
-                              Fecha: {ev.evaluationDate} · Puesto: {ev.puestoEvaluado} ·{' '}
+                              Fecha: {ev.evaluationDate} · Cargo: {ev.puestoEvaluado} ·{' '}
                               {ev.medicoNombre}
                             </p>
                           </div>

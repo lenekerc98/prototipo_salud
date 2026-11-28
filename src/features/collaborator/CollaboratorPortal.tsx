@@ -95,7 +95,7 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
               Hola, {collaborator.nombres} {collaborator.apellidos}
             </h1>
             <p className="text-xs text-sky-100 mt-1">
-              CI <span className="mono font-bold">{collaborator.cedula}</span> · Puesto:{' '}
+              CI <span className="mono font-bold">{collaborator.cedula}</span> · Cargo:{' '}
               {collaborator.puestoTrabajo} · Tipo de sangre: {collaborator.tipoSangre}
             </p>
           </div>

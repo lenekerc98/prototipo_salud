@@ -776,7 +776,7 @@ export function FemoFormModal({
             <div className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Puesto de Trabajo Evaluado</label>
+                  <label className="block font-bold mb-1">Cargo Evaluado</label>
                   <input
                     value={puestoEvaluado}
                     onChange={e => setPuestoEvaluado(e.target.value)}

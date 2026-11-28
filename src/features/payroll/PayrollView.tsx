@@ -293,7 +293,7 @@ export function PayrollView({
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar colaborador por nombre, cédula, puesto o área..."
+            placeholder="Buscar colaborador por nombre, cédula, cargo o área..."
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-[#00529b]/25"
             style={{
               background: 'var(--card)',
@@ -344,7 +344,7 @@ export function PayrollView({
                 }}
               >
                 <th className="py-3 px-4">Colaborador / Cédula</th>
-                <th className="py-3 px-3">Puesto y Área</th>
+                <th className="py-3 px-3">Cargo y Área</th>
                 <th className="py-3 px-3">Estado Laboral</th>
                 <th className="py-3 px-3">Última Aptitud MSP</th>
                 <th className="py-3 px-3">Exámenes</th>
@@ -602,7 +602,7 @@ export function PayrollView({
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
                     Columnas recomendadas: Cédula, Nombres, Apellidos, FechaNacimiento, Sexo, Área,
-                    PuestoTrabajo, Teléfono, Email
+                    Cargo, Teléfono, Email
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -670,7 +670,14 @@ export function PayrollView({
                       </label>
                       <select
                         value={autoPackageId}
-                        onChange={e => setAutoPackageId(e.target.value)}
+                        onChange={e => {
+                          const id = e.target.value
+                          setAutoPackageId(id)
+                          const chosen = companyPackages.find(p => p.id === id)
+                          if (chosen?.evaluationTypes[0]) {
+                            setAutoEvalType(chosen.evaluationTypes[0])
+                          }
+                        }}
                         className="w-full px-2.5 py-2 rounded-lg border text-xs"
                         style={{
                           background: 'var(--card)',
@@ -753,7 +760,7 @@ export function PayrollView({
                         >
                           <th className="py-2 px-3">Cédula</th>
                           <th className="py-2 px-3">Colaborador</th>
-                          <th className="py-2 px-3">Área / Puesto</th>
+                          <th className="py-2 px-3">Área / Cargo</th>
                           <th className="py-2 px-3">Estado</th>
                           <th className="py-2 px-3">Validación</th>
                         </tr>
@@ -989,7 +996,7 @@ export function PayrollView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Puesto de Trabajo *</label>
+                  <label className="block text-xs font-semibold mb-1">Cargo *</label>
                   <input
                     required
                     value={manualForm.puestoTrabajo}

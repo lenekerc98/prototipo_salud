@@ -64,7 +64,7 @@ interface AppContextValue {
   // Exam catalog & packages
   addExamToCatalog: (item: Omit<ExamCatalogItem, 'id'>) => void
   addExamPackage: (pkg: Omit<CompanyExamPackage, 'id'>) => void
-  updateExamPackage: (pkg: CompanyExamPackage) => void
+  updateExamPackage: (pkg: CompanyExamPackage, syncPendingOrders?: boolean) => void
   deleteExamPackage: (pkgId: string) => void
   // Collaborators (Nómina)
   addCollaborator: (col: Omit<Collaborator, 'id' | 'createdAt'>) => Collaborator
@@ -86,7 +86,11 @@ interface AppContextValue {
     scheduledDate: string
     branch: string
     notes?: string
-  }) => ExamOrder
+  }) => { order: ExamOrder; created: boolean }
+  updateExamOrder: (
+    orderId: string,
+    patch: { scheduledDate: string; branch: string; notes?: string },
+  ) => void
   updateExamOrderLab: (
     orderId: string,
     items: ExamOrderItem[],
@@ -356,27 +360,99 @@ export function AppProvider({
     notify('success', 'Batería de exámenes creada', pkg.name)
   }
 
-  function updateExamPackage(pkg: CompanyExamPackage) {
-    setDb(prev => ({
-      ...prev,
-      examPackages: prev.examPackages.map(p => (p.id === pkg.id ? pkg : p)),
-      auditLogs: appendAudit(prev, {
-        companyId: pkg.companyId,
-        module: 'EXAMENES_EMPRESA',
-        action: 'PAQUETE_ACTUALIZADO',
-        detail: `Actualizada batería "${pkg.name}" (${pkg.examIds.length} exámenes).`,
-        severity: 'INFO',
-      }),
-    }))
-    notify('success', 'Batería actualizada', pkg.name)
+  function updateExamPackage(pkg: CompanyExamPackage, syncPendingOrders = false) {
+    let syncedOrdersCount = 0
+    setDb(prev => {
+      const nextOrders = syncPendingOrders
+        ? prev.examOrders.map(o => {
+            if (
+              o.packageId !== pkg.id ||
+              (o.status !== 'PROGRAMADO' && o.status !== 'EN_LABORATORIO')
+            ) {
+              return o
+            }
+            syncedOrdersCount++
+            // Conserva resultados ya completados; sincroniza los exámenes pendientes con el plan actualizado
+            const existingById = new Map(o.items.map(it => [it.examId, it]))
+            const nextItems: ExamOrderItem[] = []
+
+            for (const eid of pkg.examIds) {
+              const found = existingById.get(eid)
+              if (found) {
+                nextItems.push(found)
+              } else {
+                const ex = prev.examCatalog.find(e => e.id === eid)
+                if (ex) {
+                  nextItems.push({
+                    examId: ex.id,
+                    examCode: ex.code,
+                    examName: ex.name,
+                    category: ex.category,
+                    status: 'PENDIENTE',
+                    resultValue: '',
+                    unit: ex.unit,
+                    referenceRange: ex.referenceRange,
+                    interpretation: 'PENDIENTE',
+                  })
+                }
+              }
+            }
+
+            // Mantener cualquier examen ya completado aunque se haya quitado del plan
+            for (const oldItem of o.items) {
+              if (oldItem.status === 'COMPLETADO' && !nextItems.some(x => x.examId === oldItem.examId)) {
+                nextItems.push(oldItem)
+              }
+            }
+
+            return {
+              ...o,
+              packageName: pkg.name,
+              evaluationType: pkg.evaluationTypes[0] ?? o.evaluationType,
+              items: nextItems,
+            }
+          })
+        : prev.examOrders
+
+      return {
+        ...prev,
+        examPackages: prev.examPackages.map(p => (p.id === pkg.id ? pkg : p)),
+        examOrders: nextOrders,
+        auditLogs: appendAudit(prev, {
+          companyId: pkg.companyId,
+          module: 'EXAMENES_EMPRESA',
+          action: 'PAQUETE_ACTUALIZADO',
+          detail: `Actualizado plan "${pkg.name}" (${pkg.examIds.length} exámenes)${
+            syncedOrdersCount > 0 ? ` · sincronizadas ${syncedOrdersCount} orden(es) pendientes` : ''
+          }.`,
+          severity: 'INFO',
+        }),
+      }
+    })
+    notify(
+      'success',
+      'Plan de exámenes actualizado',
+      syncPendingOrders
+        ? `${pkg.name} actualizado y sincronizado en órdenes pendientes en laboratorio.`
+        : pkg.name,
+    )
   }
 
   function deleteExamPackage(pkgId: string) {
+    const hasOrders = db.examOrders.some(o => o.packageId === pkgId)
+    if (hasOrders) {
+      notify(
+        'warn',
+        'No se puede eliminar este plan',
+        'Ya existen órdenes asignadas a colaboradores con este plan. Puedes editarlo sin eliminar el historial.',
+      )
+      return
+    }
     setDb(prev => ({
       ...prev,
       examPackages: prev.examPackages.filter(p => p.id !== pkgId),
     }))
-    notify('warn', 'Batería eliminada')
+    notify('warn', 'Plan eliminado')
   }
 
   // ─── Collaborators (Nómina) ────────────────────────────────────────────────
@@ -553,7 +629,23 @@ export function AppProvider({
     scheduledDate: string
     branch: string
     notes?: string
-  }): ExamOrder {
+  }): { order: ExamOrder; created: boolean } {
+    const col = db.collaborators.find(c => c.id === input.collaboratorId)
+    const existingDuplicate = input.packageId
+      ? db.examOrders.find(
+          o => o.collaboratorId === input.collaboratorId && o.packageId === input.packageId,
+        )
+      : undefined
+
+    if (existingDuplicate) {
+      notify(
+        'warn',
+        'Plan ya asignado a este colaborador',
+        `${col ? `${col.nombres} ${col.apellidos}` : 'El colaborador'} ya tiene asignado "${input.packageName}" (${existingDuplicate.folio}). No se puede asignar el mismo plan dos veces.`,
+      )
+      return { order: existingDuplicate, created: false }
+    }
+
     const seq = db.examOrders.length + 101
     const items: ExamOrderItem[] = input.examIds
       .map(id => db.examCatalog.find(e => e.id === id))
@@ -587,7 +679,6 @@ export function AppProvider({
       createdBy: actorMeta().userName,
     }
 
-    const col = db.collaborators.find(c => c.id === input.collaboratorId)
     setDb(prev => ({
       ...prev,
       examOrders: [order, ...prev.examOrders],
@@ -602,7 +693,39 @@ export function AppProvider({
       }),
     }))
     notify('success', `Orden ${order.folio} generada`, `${items.length} exámenes enviados a laboratorio.`)
-    return order
+    return { order, created: true }
+  }
+
+  function updateExamOrder(
+    orderId: string,
+    patch: { scheduledDate: string; branch: string; notes?: string },
+  ) {
+    const target = db.examOrders.find(o => o.id === orderId)
+    if (!target || target.status === 'EVALUADO_CON_CERTIFICADO') {
+      notify('warn', 'Orden cerrada', 'No se puede modificar una orden que ya tiene certificado emitido.')
+      return
+    }
+    setDb(prev => ({
+      ...prev,
+      examOrders: prev.examOrders.map(o =>
+        o.id === orderId
+          ? {
+              ...o,
+              scheduledDate: patch.scheduledDate,
+              branch: patch.branch,
+              notes: patch.notes,
+            }
+          : o,
+      ),
+      auditLogs: appendAudit(prev, {
+        companyId: target.companyId,
+        module: 'EXAMENES_EMPRESA',
+        action: 'ORDEN_REPROGRAMADA',
+        detail: `Actualizada orden ${target.folio}: fecha ${patch.scheduledDate} · ${patch.branch}.`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', `Orden ${target.folio} actualizada`, `${patch.scheduledDate} · ${patch.branch}`)
   }
 
   function updateExamOrderLab(
@@ -880,6 +1003,7 @@ export function AppProvider({
       updateCollaborator,
       deleteCollaborator,
       createExamOrder,
+      updateExamOrder,
       updateExamOrderLab,
       deleteExamOrder,
       saveFemoEvaluation,

@@ -141,7 +141,7 @@ export function CertificateModal({ certificate, onClose }: Props) {
               </div>
               <div className="col-span-2">
                 <p className="text-[10px] uppercase text-slate-500 font-semibold">
-                  Puesto de Trabajo Evaluado
+                  Cargo Evaluado
                 </p>
                 <p className="font-semibold text-slate-800 mt-0.5">{certificate.puestoTrabajo}</p>
               </div>
