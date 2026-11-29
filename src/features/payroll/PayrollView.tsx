@@ -31,6 +31,7 @@ import type {
 } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import {
+  COLLABORATOR_STATUS_META,
   downloadPayrollCsvTemplate,
   getDemoBulkPayrollSample,
   parsePayrollFile,
@@ -417,10 +418,10 @@ export function PayrollView({
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: 'ALL', label: 'Todos' },
-            { id: 'ACTIVO', label: 'Activos' },
-            { id: 'EN_INGRESO', label: 'En Ingreso' },
-            { id: 'REINTEGRO', label: 'Reintegro' },
-            { id: 'RETIRADO', label: 'Retirados' },
+            { id: 'ACTIVO', label: 'Activos (A)' },
+            { id: 'EN_INGRESO', label: 'En Ingreso (I)' },
+            { id: 'REINTEGRO', label: 'Reintegro · Vacaciones (R)' },
+            { id: 'RETIRADO', label: 'Retiro / Salida (RT)' },
           ].map(tab => (
             <button
               key={tab.id}
@@ -503,8 +504,9 @@ export function PayrollView({
                                 ? 'badge-observacion'
                                 : 'badge-neutro'
                         }`}
+                        title={COLLABORATOR_STATUS_META[col.estadoLaboral].desc}
                       >
-                        {col.estadoLaboral.replace('_', ' ')}
+                        {COLLABORATOR_STATUS_META[col.estadoLaboral].shortLabel}
                       </span>
                     </td>
                     <td className="py-3 px-3">
@@ -725,8 +727,25 @@ export function PayrollView({
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
                     Columnas recomendadas: Cédula, Nombres, Apellidos, FechaNacimiento, Sexo, Área,
-                    Cargo, Teléfono, Email
+                    Cargo, Teléfono, Email, EstadoLaboral
                   </p>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2 text-[10px]">
+                    <span className="font-bold" style={{ color: 'var(--muted-foreground)' }}>
+                      Parámetro EstadoLaboral por iniciales:
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full font-bold badge-pendiente">
+                      I = En Ingreso
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full font-bold badge-apto">
+                      A = Activo
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full font-bold badge-observacion">
+                      R (o RV) = Reintegro (Vacaciones)
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full font-bold badge-neutro">
+                      RT (o S) = Retiro / Salida
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
@@ -902,7 +921,24 @@ export function PayrollView({
                             <td className="py-2 px-3">
                               {row.puestoTrabajo} ({row.area})
                             </td>
-                            <td className="py-2 px-3">{row.estadoLaboral}</td>
+                            <td className="py-2 px-3">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  row.estadoLaboral === 'ACTIVO'
+                                    ? 'badge-apto'
+                                    : row.estadoLaboral === 'EN_INGRESO'
+                                      ? 'badge-pendiente'
+                                      : row.estadoLaboral === 'REINTEGRO'
+                                        ? 'badge-observacion'
+                                        : 'badge-neutro'
+                                }`}
+                              >
+                                {row.estadoInputRaw && row.estadoInputRaw.length <= 3 ? (
+                                  <span className="mono">{row.estadoInputRaw} →</span>
+                                ) : null}
+                                <span>{COLLABORATOR_STATUS_META[row.estadoLaboral].shortLabel}</span>
+                              </span>
+                            </td>
                             <td className="py-2 px-3">
                               {row.valid ? (
                                 <span className="badge-apto px-2 py-0.5 rounded-full text-[10px] font-bold">
@@ -1096,10 +1132,10 @@ export function PayrollView({
                       color: 'var(--foreground)',
                     }}
                   >
-                    <option value="EN_INGRESO">En Ingreso</option>
-                    <option value="ACTIVO">Activo</option>
-                    <option value="REINTEGRO">Reintegro</option>
-                    <option value="RETIRADO">Retirado</option>
+                    <option value="EN_INGRESO">En Ingreso (I)</option>
+                    <option value="ACTIVO">Activo (A)</option>
+                    <option value="REINTEGRO">Reintegro · Vacaciones (R)</option>
+                    <option value="RETIRADO">Retiro / Salida (RT)</option>
                   </select>
                 </div>
               </div>

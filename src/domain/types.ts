@@ -7,6 +7,13 @@ export type UserRole =
 
 export type EvaluationType = 'INGRESO' | 'PERIODICO' | 'REINTEGRO' | 'RETIRO'
 
+export type PackagePeriodicity =
+  | 'UNICA_VEZ'
+  | 'ANUAL'
+  | 'SEMESTRAL'
+  | 'TRIMESTRAL'
+  | 'POR_EVENTO'
+
 export type AptitudeStatus =
   | 'APTO'
   | 'APTO_OBSERVACION'
@@ -87,6 +94,7 @@ export interface CompanyExamPackage {
   description: string
   targetRoles: string[]
   evaluationTypes: EvaluationType[]
+  periodicity?: PackagePeriodicity
   examIds: string[]
   active: boolean
 }
@@ -161,6 +169,8 @@ export interface ExamOrder {
   evaluationType: EvaluationType
   packageId?: string
   packageName: string
+  periodKey?: string
+  periodLabel?: string
   scheduledDate: string
   branch: string
   status:

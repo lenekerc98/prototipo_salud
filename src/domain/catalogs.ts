@@ -2,6 +2,7 @@ import type {
   AptitudeStatus,
   EvaluationType,
   ExamCatalogItem,
+  PackagePeriodicity,
   PhysicalRegionEntry,
   PhysicalRegionKey,
   UserRole,
@@ -108,6 +109,100 @@ export const EVALUATION_TYPE_META: Record<
     desc: 'Constancia médica del estado de salud al finalizar la relación laboral',
     badgeClass: 'badge-neutro',
   },
+}
+
+export const PERIODICITY_META: Record<
+  PackagePeriodicity,
+  { label: string; short: string; desc: string }
+> = {
+  UNICA_VEZ: {
+    label: 'Única vez (Vínculo laboral)',
+    short: 'Única vez',
+    desc: 'Se realiza 1 sola vez por colaborador (Ingreso o Retiro)',
+  },
+  ANUAL: {
+    label: 'Anual (Cada 12 meses)',
+    short: 'Anual',
+    desc: 'Reutilizable por año calendario (2026, 2027, 2028...)',
+  },
+  SEMESTRAL: {
+    label: 'Semestral (Cada 6 meses)',
+    short: 'Semestral',
+    desc: 'Dos periodos al año (Semestre 1 y Semestre 2)',
+  },
+  TRIMESTRAL: {
+    label: 'Trimestral (Cada 3 meses)',
+    short: 'Trimestral',
+    desc: 'Cuatro controles al año (T1, T2, T3 y T4)',
+  },
+  POR_EVENTO: {
+    label: 'Por Evento / Retorno',
+    short: 'Por evento',
+    desc: 'Según evento de reintegro por vacaciones o ausencia médica',
+  },
+}
+
+export function resolvePackagePeriodicity(
+  pkg?: { evaluationTypes?: EvaluationType[]; periodicity?: PackagePeriodicity } | null,
+): PackagePeriodicity {
+  if (pkg?.periodicity) return pkg.periodicity
+  const evalType = pkg?.evaluationTypes?.[0] ?? 'INGRESO'
+  if (evalType === 'PERIODICO') return 'ANUAL'
+  if (evalType === 'REINTEGRO') return 'POR_EVENTO'
+  return 'UNICA_VEZ'
+}
+
+export function getPeriodOptionsForPackage(
+  periodicity: PackagePeriodicity,
+  baseYear = new Date().getFullYear(),
+): { key: string; label: string }[] {
+  const years = [baseYear, baseYear + 1, baseYear + 2, baseYear - 1]
+  switch (periodicity) {
+    case 'UNICA_VEZ':
+      return [{ key: 'UNICO', label: 'Única vez (Vínculo actual)' }]
+    case 'ANUAL':
+      return years.map(y => ({ key: String(y), label: `Año ${y} (Anual)` }))
+    case 'SEMESTRAL':
+      return [baseYear, baseYear + 1].flatMap(y => [
+        { key: `${y}-S1`, label: `${y} · Semestre 1 (Ene–Jun)` },
+        { key: `${y}-S2`, label: `${y} · Semestre 2 (Jul–Dic)` },
+      ])
+    case 'TRIMESTRAL':
+      return [baseYear, baseYear + 1].flatMap(y => [
+        { key: `${y}-T1`, label: `${y} · Trimestre 1` },
+        { key: `${y}-T2`, label: `${y} · Trimestre 2` },
+        { key: `${y}-T3`, label: `${y} · Trimestre 3` },
+        { key: `${y}-T4`, label: `${y} · Trimestre 4` },
+      ])
+    case 'POR_EVENTO':
+      return [baseYear, baseYear + 1].flatMap(y => [
+        { key: `${y}-R1`, label: `${y} · Reintegro 1` },
+        { key: `${y}-R2`, label: `${y} · Reintegro 2` },
+        { key: `${y}-R3`, label: `${y} · Reintegro 3` },
+      ])
+  }
+}
+
+export function resolveOrderPeriodKey(
+  order: { periodKey?: string; evaluationType: EvaluationType; scheduledDate: string },
+  pkg?: { evaluationTypes?: EvaluationType[]; periodicity?: PackagePeriodicity } | null,
+): string {
+  if (order.periodKey) return order.periodKey
+  const periodicity = resolvePackagePeriodicity(pkg ?? { evaluationTypes: [order.evaluationType] })
+  if (periodicity === 'UNICA_VEZ') return 'UNICO'
+  const year = order.scheduledDate?.slice(0, 4) || String(new Date().getFullYear())
+  const month = parseInt(order.scheduledDate?.slice(5, 7) || '1', 10)
+  if (periodicity === 'SEMESTRAL') {
+    return `${year}-${month <= 6 ? 'S1' : 'S2'}`
+  }
+  if (periodicity === 'TRIMESTRAL') {
+    const q = Math.min(4, Math.max(1, Math.ceil(month / 3)))
+    return `${year}-T${q}`
+  }
+  if (periodicity === 'POR_EVENTO') {
+    return `${year}-R1`
+  }
+  return year
 }
 
 export const APTITUDE_META: Record<

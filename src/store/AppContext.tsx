@@ -1,5 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { addMonthsIso, getCompanyDisplayName, ROLE_META } from '@/domain/catalogs'
+import {
+  addMonthsIso,
+  getCompanyDisplayName,
+  getPeriodOptionsForPackage,
+  resolveOrderPeriodKey,
+  resolvePackagePeriodicity,
+  ROLE_META,
+} from '@/domain/catalogs'
 import type {
   AppDatabase,
   AptitudeCertificate,
@@ -84,6 +91,8 @@ interface AppContextValue {
     evaluationType: EvaluationType
     packageId?: string
     packageName: string
+    periodKey?: string
+    periodLabel?: string
     examIds: string[]
     scheduledDate: string
     branch: string
@@ -562,6 +571,8 @@ export function AppProvider({
       })
 
       if (pkg && autoOrderConfig) {
+        const pkgPeriodicity = resolvePackagePeriodicity(pkg)
+        const defaultPeriod = getPeriodOptionsForPackage(pkgPeriodicity)[0]
         const items: ExamOrderItem[] = pkg.examIds
           .map(eid => db.examCatalog.find(e => e.id === eid))
           .filter((e): e is ExamCatalogItem => Boolean(e))
@@ -585,6 +596,8 @@ export function AppProvider({
           evaluationType: autoOrderConfig.evaluationType,
           packageId: pkg.id,
           packageName: pkg.name,
+          periodKey: defaultPeriod?.key,
+          periodLabel: defaultPeriod?.label,
           scheduledDate: autoOrderConfig.scheduledDate,
           branch: company?.sucursalVeris ?? 'Central Guayaquil · Kennedy Norte',
           status: 'EN_LABORATORIO',
@@ -660,23 +673,39 @@ export function AppProvider({
     evaluationType: EvaluationType
     packageId?: string
     packageName: string
+    periodKey?: string
+    periodLabel?: string
     examIds: string[]
     scheduledDate: string
     branch: string
     notes?: string
   }): { order: ExamOrder; created: boolean } {
     const col = db.collaborators.find(c => c.id === input.collaboratorId)
+    const pkg = input.packageId ? db.examPackages.find(p => p.id === input.packageId) : undefined
+    const targetPeriodKey =
+      input.periodKey ||
+      resolveOrderPeriodKey(
+        {
+          evaluationType: input.evaluationType,
+          scheduledDate: input.scheduledDate,
+        },
+        pkg,
+      )
+
     const existingDuplicate = input.packageId
       ? db.examOrders.find(
-          o => o.collaboratorId === input.collaboratorId && o.packageId === input.packageId,
+          o =>
+            o.collaboratorId === input.collaboratorId &&
+            o.packageId === input.packageId &&
+            resolveOrderPeriodKey(o, pkg) === targetPeriodKey,
         )
       : undefined
 
     if (existingDuplicate) {
       notify(
         'warn',
-        'Plan ya asignado a este colaborador',
-        `${col ? `${col.nombres} ${col.apellidos}` : 'El colaborador'} ya tiene asignado "${input.packageName}" (${existingDuplicate.folio}). No se puede asignar el mismo plan dos veces.`,
+        'Plan ya asignado en este periodo',
+        `${col ? `${col.nombres} ${col.apellidos}` : 'El colaborador'} ya tiene asignado "${input.packageName}" en ${input.periodLabel ?? targetPeriodKey} (${existingDuplicate.folio}). Selecciona otro año/periodo si corresponde a un nuevo control.`,
       )
       return { order: existingDuplicate, created: false }
     }
@@ -705,6 +734,8 @@ export function AppProvider({
       evaluationType: input.evaluationType,
       packageId: input.packageId,
       packageName: input.packageName,
+      periodKey: targetPeriodKey,
+      periodLabel: input.periodLabel ?? targetPeriodKey,
       scheduledDate: input.scheduledDate,
       branch: input.branch,
       status: 'EN_LABORATORIO',
@@ -716,6 +747,16 @@ export function AppProvider({
 
     setDb(prev => ({
       ...prev,
+      collaborators: prev.collaborators.map(c => {
+        if (c.id !== input.collaboratorId) return c
+        if (input.evaluationType === 'INGRESO') {
+          return { ...c, estadoLaboral: 'EN_INGRESO' as const }
+        }
+        if (input.evaluationType === 'REINTEGRO') {
+          return { ...c, estadoLaboral: 'REINTEGRO' as const }
+        }
+        return c
+      }),
       examOrders: [order, ...prev.examOrders],
       auditLogs: appendAudit(prev, {
         companyId: input.companyId,

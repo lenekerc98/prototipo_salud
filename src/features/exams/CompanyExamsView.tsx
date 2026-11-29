@@ -15,13 +15,22 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { EVALUATION_TYPE_META, getCompanyDisplayName, VERIS_BRANCHES } from '@/domain/catalogs'
+import {
+  EVALUATION_TYPE_META,
+  getCompanyDisplayName,
+  getPeriodOptionsForPackage,
+  PERIODICITY_META,
+  resolveOrderPeriodKey,
+  resolvePackagePeriodicity,
+  VERIS_BRANCHES,
+} from '@/domain/catalogs'
 import type {
   CompanyExamPackage,
   EvaluationType,
   ExamCatalogItem,
   ExamCategory,
   ExamOrder,
+  PackagePeriodicity,
   UserAccount,
 } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
@@ -105,6 +114,7 @@ export function CompanyExamsView({
   // Order assignment modal
   const [orderModalOpen, setOrderModalOpen] = useState(Boolean(preselectedCollaboratorId))
   const [orderPackageId, setOrderPackageId] = useState<string>(packages[0]?.id ?? '')
+  const [orderPeriodKey, setOrderPeriodKey] = useState<string>('2026')
   const [selectedColIds, setSelectedColIds] = useState<string[]>(
     preselectedCollaboratorId ? [preselectedCollaboratorId] : [],
   )
@@ -127,6 +137,7 @@ export function CompanyExamsView({
   const [pkgDesc, setPkgDesc] = useState('')
   const [pkgRoles, setPkgRoles] = useState('')
   const [pkgEvalType, setPkgEvalType] = useState<EvaluationType>('INGRESO')
+  const [pkgPeriodicity, setPkgPeriodicity] = useState<PackagePeriodicity>('UNICA_VEZ')
   const [pkgExamIds, setPkgExamIds] = useState<string[]>(['ex-bio', 'ex-glu', 'ex-opt'])
   const [pkgExamSearch, setPkgExamSearch] = useState('')
   const [syncPendingOrders, setSyncPendingOrders] = useState(true)
@@ -155,6 +166,25 @@ export function CompanyExamsView({
   }, [packages, orderPackageId])
 
   const selectedPlan = packages.find(p => p.id === orderPackageId) ?? packages[0] ?? null
+  const selectedPlanPeriodicity = useMemo(
+    () => (selectedPlan ? resolvePackagePeriodicity(selectedPlan) : 'UNICA_VEZ'),
+    [selectedPlan],
+  )
+  const periodOptions = useMemo(
+    () => getPeriodOptionsForPackage(selectedPlanPeriodicity, 2026),
+    [selectedPlanPeriodicity],
+  )
+  const activePeriod = useMemo(
+    () => periodOptions.find(p => p.key === orderPeriodKey) ?? periodOptions[0] ?? { key: 'UNICO', label: 'Única vez' },
+    [periodOptions, orderPeriodKey],
+  )
+
+  useEffect(() => {
+    if (periodOptions.length > 0 && !periodOptions.some(p => p.key === orderPeriodKey)) {
+      setOrderPeriodKey(periodOptions[0].key)
+    }
+  }, [periodOptions, orderPeriodKey])
+
   const selectedPlanExams = useMemo(() => {
     if (!selectedPlan) return []
     return selectedPlan.examIds
@@ -162,19 +192,22 @@ export function CompanyExamsView({
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
   }, [selectedPlan, db.examCatalog])
 
-  // Map collaboratorId -> existing order for the currently selected plan (prevents duplicate assignments!)
+  // Map collaboratorId -> existing order for the currently selected plan AND period (prevents duplicate assignments in the same period!)
   const existingOrderByColForPlan = useMemo(() => {
     const map = new Map<string, ExamOrder>()
     if (!selectedPlan) return map
     for (const o of orders) {
-      if (o.packageId === selectedPlan.id) {
+      if (
+        o.packageId === selectedPlan.id &&
+        resolveOrderPeriodKey(o, selectedPlan) === activePeriod.key
+      ) {
         map.set(o.collaboratorId, o)
       }
     }
     return map
-  }, [orders, selectedPlan])
+  }, [orders, selectedPlan, activePeriod.key])
 
-  // Auto-remove any already-assigned collaborator from selection when switching plan
+  // Auto-remove any already-assigned collaborator from selection when switching plan or period
   useEffect(() => {
     if (!selectedPlan) return
     setSelectedColIds(prev => prev.filter(id => !existingOrderByColForPlan.has(id)))
@@ -234,8 +267,13 @@ export function CompanyExamsView({
     setColSearch('')
     setOrderBranch(activeCompany?.sucursalVeris ?? VERIS_BRANCHES[0])
     if (chosen) {
+      const opts = getPeriodOptionsForPackage(resolvePackagePeriodicity(chosen), 2026)
+      const firstPeriodKey = opts[0]?.key ?? 'UNICO'
+      setOrderPeriodKey(firstPeriodKey)
       const assignedIds = new Set(
-        orders.filter(o => o.packageId === chosen.id).map(o => o.collaboratorId),
+        orders
+          .filter(o => o.packageId === chosen.id && resolveOrderPeriodKey(o, chosen) === firstPeriodKey)
+          .map(o => o.collaboratorId),
       )
       setSelectedColIds(prev => prev.filter(id => !assignedIds.has(id)))
     }
@@ -248,6 +286,7 @@ export function CompanyExamsView({
     setPkgDesc('')
     setPkgRoles('')
     setPkgEvalType('INGRESO')
+    setPkgPeriodicity('UNICA_VEZ')
     setPkgExamIds(['ex-bio', 'ex-glu', 'ex-opt'])
     setPkgExamSearch('')
     setSyncPendingOrders(true)
@@ -260,6 +299,7 @@ export function CompanyExamsView({
     setPkgDesc(pkg.description)
     setPkgRoles(pkg.targetRoles.join(', '))
     setPkgEvalType(pkg.evaluationTypes[0] ?? 'INGRESO')
+    setPkgPeriodicity(resolvePackagePeriodicity(pkg))
     setPkgExamIds([...pkg.examIds])
     setPkgExamSearch('')
     setSyncPendingOrders(true)
@@ -290,6 +330,8 @@ export function CompanyExamsView({
         examIds: selectedPlan.examIds,
         scheduledDate: orderDate,
         branch: orderBranch,
+        periodKey: activePeriod.key,
+        periodLabel: activePeriod.label,
       })
       if (res.created) createdAny = true
     }
@@ -314,6 +356,7 @@ export function CompanyExamsView({
         .map(s => s.trim())
         .filter(Boolean),
       evaluationTypes: [pkgEvalType],
+      periodicity: pkgPeriodicity,
       examIds: pkgExamIds,
       active: true,
     }
@@ -539,12 +582,22 @@ export function CompanyExamsView({
                       </span>
                     </div>
 
-                    {/* Evaluation type + assigned count + fasting */}
+                    {/* Evaluation type + periodicity + assigned count + fasting */}
                     <div className="flex flex-wrap gap-1.5">
                       <span
                         className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${EVALUATION_TYPE_META[primaryEval].badgeClass}`}
                       >
                         Evaluación: {EVALUATION_TYPE_META[primaryEval].short}
+                      </span>
+                      <span
+                        className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border"
+                        style={{
+                          background: 'var(--muted)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        Periodicidad: {PERIODICITY_META[resolvePackagePeriodicity(pkg)].short}
                       </span>
                       {assignedCount > 0 ? (
                         <button
@@ -767,13 +820,29 @@ export function CompanyExamsView({
                         </td>
                         <td className="py-3 px-3">
                           <p className="font-semibold">{o.packageName}</p>
-                          <span
-                            className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              EVALUATION_TYPE_META[o.evaluationType].badgeClass
-                            }`}
-                          >
-                            {EVALUATION_TYPE_META[o.evaluationType].short}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <span
+                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                EVALUATION_TYPE_META[o.evaluationType].badgeClass
+                              }`}
+                            >
+                              {EVALUATION_TYPE_META[o.evaluationType].short}
+                            </span>
+                            <span
+                              className="inline-block mono text-[10px] font-bold px-2 py-0.5 rounded-full border"
+                              style={{
+                                background: 'var(--muted)',
+                                borderColor: 'var(--border)',
+                                color: 'var(--foreground)',
+                              }}
+                            >
+                              {o.periodLabel ||
+                                resolveOrderPeriodKey(
+                                  o,
+                                  packages.find(p => p.id === o.packageId),
+                                )}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
@@ -1008,7 +1077,7 @@ export function CompanyExamsView({
               </div>
             ) : (
               <form onSubmit={handleCreateOrdersSubmit} className="p-5 space-y-4 overflow-y-auto">
-                {/* Step 1: Plan Selection & Schedule */}
+                {/* Step 1: Plan Selection, Period/Year & Schedule */}
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-2">
@@ -1028,23 +1097,33 @@ export function CompanyExamsView({
                         {packages.map(p => (
                           <option key={p.id} value={p.id}>
                             {p.name} ({EVALUATION_TYPE_META[p.evaluationTypes[0] ?? 'INGRESO'].short}{' '}
-                            · {p.examIds.length} ex.)
+                            · {PERIODICITY_META[resolvePackagePeriodicity(p)].short} ·{' '}
+                            {p.examIds.length} ex.)
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-bold mb-1">Tipo MSP del Plan</label>
-                      <div
-                        className="px-3 py-2 rounded-xl border text-xs font-bold text-center"
+                      <label className="block text-xs font-bold mb-1">
+                        Año / Periodo a Evaluar *
+                      </label>
+                      <select
+                        value={activePeriod.key}
+                        onChange={e => setOrderPeriodKey(e.target.value)}
+                        disabled={periodOptions.length <= 1}
+                        className="w-full px-3 py-2 rounded-xl border text-xs font-bold"
                         style={{
-                          background: 'var(--muted)',
-                          borderColor: 'var(--border)',
+                          background: 'var(--background)',
+                          borderColor: 'var(--primary)',
                           color: 'var(--primary)',
                         }}
                       >
-                        {EVALUATION_TYPE_META[selectedPlan?.evaluationTypes[0] ?? 'INGRESO'].short}
-                      </div>
+                        {periodOptions.map(opt => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
@@ -1126,9 +1205,10 @@ export function CompanyExamsView({
                         2. Buscar y Seleccionar Colaborador(es) ({selectedColIds.length} seleccionados)
                       </label>
                       <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                        {availableFilteredCols.length} disponible(s) ·{' '}
+                        {availableFilteredCols.length} disponible(s) en{' '}
+                        <strong>{activePeriod.label}</strong> ·{' '}
                         {filteredModalCollaborators.length - availableFilteredCols.length} ya
-                        tiene(n) este plan asignado
+                        tiene(n) este plan asignado en ese periodo
                       </p>
                     </div>
                     {availableFilteredCols.length > 0 && (
@@ -1188,9 +1268,11 @@ export function CompanyExamsView({
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span>
                         Este colaborador ya tiene asignado el plan{' '}
-                        <strong>{selectedPlan?.name}</strong> (
+                        <strong>{selectedPlan?.name}</strong> en el periodo{' '}
+                        <strong>{activePeriod.label}</strong> (
                         {existingOrderByColForPlan.get(preselectedCollaboratorId!)?.folio}). Elige
-                        otro plan diferente si deseas asignarle una nueva evaluación.
+                        el siguiente año/periodo o un plan diferente si deseas asignarle una nueva
+                        evaluación.
                       </span>
                     </div>
                   )}
@@ -1240,7 +1322,7 @@ export function CompanyExamsView({
                             </p>
                             {alreadyAssigned && existingOrd && (
                               <span className="inline-block mt-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded badge-observacion">
-                                Ya asignado · {existingOrd.folio}
+                                Ya asignado en {activePeriod.key} · {existingOrd.folio}
                               </span>
                             )}
                           </div>
@@ -1391,7 +1473,16 @@ export function CompanyExamsView({
                       <button
                         key={t}
                         type="button"
-                        onClick={() => setPkgEvalType(t)}
+                        onClick={() => {
+                          setPkgEvalType(t)
+                          if (t === 'PERIODICO') {
+                            setPkgPeriodicity('ANUAL')
+                          } else if (t === 'REINTEGRO') {
+                            setPkgPeriodicity('POR_EVENTO')
+                          } else {
+                            setPkgPeriodicity('UNICA_VEZ')
+                          }
+                        }}
                         className="px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all"
                         style={{
                           background: active ? 'var(--primary)' : 'var(--background)',
@@ -1404,6 +1495,54 @@ export function CompanyExamsView({
                     )
                   })}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">
+                  Periodicidad del Plan *{' '}
+                  <span className="font-normal opacity-75">
+                    (define cada cuánto se puede volver a asignar el mismo plan al colaborador)
+                  </span>
+                </label>
+                {pkgEvalType === 'PERIODICO' ? (
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['ANUAL', 'SEMESTRAL', 'TRIMESTRAL'] as const).map(per => {
+                      const active = pkgPeriodicity === per
+                      return (
+                        <button
+                          key={per}
+                          type="button"
+                          onClick={() => setPkgPeriodicity(per)}
+                          className="px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all"
+                          style={{
+                            background: active ? 'var(--accent)' : 'var(--background)',
+                            color: active ? '#fff' : 'var(--foreground)',
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                          }}
+                        >
+                          {PERIODICITY_META[per].label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between"
+                    style={{
+                      background: 'var(--muted)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  >
+                    <span>{PERIODICITY_META[pkgPeriodicity].label}</span>
+                    <span
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                      style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                    >
+                      Automático según {EVALUATION_TYPE_META[pkgEvalType].short}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">

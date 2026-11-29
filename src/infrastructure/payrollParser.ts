@@ -16,8 +16,43 @@ export interface ParsedPayrollRow {
   tipoSangre: string
   alergias: string
   estadoLaboral: Collaborator['estadoLaboral']
+  estadoInputRaw?: string
   valid: boolean
   error?: string
+}
+
+export const COLLABORATOR_STATUS_META: Record<
+  Collaborator['estadoLaboral'],
+  { code: string; altCodes: string; label: string; shortLabel: string; desc: string }
+> = {
+  EN_INGRESO: {
+    code: 'I',
+    altCodes: 'I / EI / IN',
+    label: 'En Ingreso',
+    shortLabel: 'En Ingreso (I)',
+    desc: 'Pre-ingreso o etapa inicial de vinculación',
+  },
+  ACTIVO: {
+    code: 'A',
+    altCodes: 'A / AC',
+    label: 'Activo',
+    shortLabel: 'Activo (A)',
+    desc: 'Ya superó la etapa de ingreso y labora normalmente',
+  },
+  REINTEGRO: {
+    code: 'R',
+    altCodes: 'R / RV / RE',
+    label: 'Reintegro (Vacaciones / Ausencia)',
+    shortLabel: 'Reintegro (R)',
+    desc: 'Retorno de vacaciones, permiso o ausencia médica',
+  },
+  RETIRADO: {
+    code: 'RT',
+    altCodes: 'RT / S / X',
+    label: 'Retiro / Salida',
+    shortLabel: 'Retiro (RT)',
+    desc: 'Apartado o desvinculado de la empresa',
+  },
 }
 
 function normalizeHeader(value: string): string {
@@ -52,13 +87,32 @@ function normalizeSex(val: unknown): 'M' | 'F' {
   return 'M'
 }
 
-function normalizeStatus(val: unknown): Collaborator['estadoLaboral'] {
+export function normalizeStatus(val: unknown): Collaborator['estadoLaboral'] {
   const s = String(val ?? '')
     .trim()
     .toUpperCase()
-  if (s.includes('INGRESO') || s.includes('NUEVO')) return 'EN_INGRESO'
-  if (s.includes('REINTEGRO')) return 'REINTEGRO'
-  if (s.includes('RETIR') || s.includes('SALIDA')) return 'RETIRADO'
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+
+  // Por defecto todo nuevo colaborador que ingresa sin estado explícito entra como EN_INGRESO
+  if (!s) return 'EN_INGRESO'
+
+  // Iniciales exactas (1 a 3 letras) en la plantilla
+  if (s === 'I' || s === 'EI' || s === 'IN' || s === 'ING') return 'EN_INGRESO'
+  if (s === 'A' || s === 'AC' || s === 'ACT') return 'ACTIVO'
+  if (s === 'R' || s === 'RV' || s === 'RE' || s === 'REI' || s === 'V' || s === 'VAC') {
+    return 'REINTEGRO'
+  }
+  if (s === 'RT' || s === 'RET' || s === 'S' || s === 'SA' || s === 'SAL' || s === 'X' || s === 'B') {
+    return 'RETIRADO'
+  }
+
+  // Palabras completas o parciales
+  if (s.includes('INGRESO') || s.includes('NUEVO') || s.includes('PREEMPLEO')) return 'EN_INGRESO'
+  if (s.includes('REINTEGRO') || s.includes('VACACION')) return 'REINTEGRO'
+  if (s.includes('RETIR') || s.includes('SALIDA') || s.includes('APARTADO') || s.includes('BAJA')) {
+    return 'RETIRADO'
+  }
   return 'ACTIVO'
 }
 
@@ -162,6 +216,7 @@ function mapRawMatrixToRows(matrix: unknown[][]): ParsedPayrollRow[] {
       tipoSangre: String(get(idxSangre) ?? '').trim() || 'O+',
       alergias: String(get(idxAlergias) ?? '').trim() || 'Ninguna conocida',
       estadoLaboral: normalizeStatus(get(idxEstado)),
+      estadoInputRaw: String(get(idxEstado) ?? '').trim().toUpperCase() || 'I',
       valid: errors.length === 0,
       error: errors.join(' · ') || undefined,
     })
@@ -196,10 +251,12 @@ export async function parsePayrollFile(file: File): Promise<ParsedPayrollRow[]> 
 export function downloadPayrollCsvTemplate(companySlug = 'empresa') {
   const header =
     'Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;TipoSangre;Alergias;EstadoLaboral'
+  // EstadoLaboral acepta iniciales: I = En Ingreso, A = Activo, R (o RV) = Reintegro (Vacaciones), RT (o S) = Retiro / Salida
   const sampleRows = [
-    '1316789012;Andres Mauricio;Solorzano Mera;1991-06-12;M;0991122334;asolorza@empresa.ec;Produccion;Operador de Planta;8160;2026-12-01;O+;Ninguna conocida;EN_INGRESO',
-    '1317456123;Veronica Paola;Cedeño Velez;1995-03-25;F;0987766554;vcedeno@empresa.ec;Control de Calidad;Analista de Calidad;3141;2026-12-01;A+;Ninguna conocida;EN_INGRESO',
-    '1318234567;Bryan Alexander;Palacios Loor;1989-10-08;M;0994455667;bpalacios@empresa.ec;Logistica;Bodeguero Frio;9333;2026-12-01;O+;Mariscos;ACTIVO',
+    '0926789012;Andres Mauricio;Solorzano Mera;1991-06-12;M;0991122334;asolorza@empresa.ec;Produccion;Operador de Planta;8160;2026-12-01;O+;Ninguna conocida;I',
+    '0927456123;Veronica Paola;Cedeño Velez;1995-03-25;F;0987766554;vcedeno@empresa.ec;Control de Calidad;Analista de Calidad;3141;2025-03-10;A+;Ninguna conocida;A',
+    '0928234567;Bryan Alexander;Palacios Loor;1989-10-08;M;0994455667;bpalacios@empresa.ec;Logistica;Bodeguero Frio;9333;2024-07-15;O+;Mariscos;R',
+    '0919345678;Carlos Alberto;Zambrano Vera;1986-02-20;M;0993344556;czambrano@empresa.ec;Mantenimiento;Tecnico Mecanico;7233;2022-05-01;O+;Ninguna conocida;RT',
   ]
   const csv = '\uFEFF' + [header, ...sampleRows].join('\r\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
