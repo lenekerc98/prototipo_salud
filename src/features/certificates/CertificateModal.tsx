@@ -242,6 +242,11 @@ export function CertificateModal({ certificate, onClose }: Props) {
               medicoMsp={certificate.medicoMsp}
               documentFolio={certificate.folio}
               issueDate={certificate.issueDate}
+              collaboratorName={certificate.collaboratorFullName}
+              collaboratorCedula={certificate.collaboratorCedula}
+              companyName={certificate.companyName}
+              aptitudLabel={apt.label}
+              verificationCode={certificate.verificationCode}
             />
             <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[155px]">
               <div className="flex-1 flex items-end justify-center pb-2">

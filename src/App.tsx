@@ -22,6 +22,7 @@ import { UsersRolesView } from '@/features/admin/UsersRolesView'
 import { AuditComplianceView } from '@/features/audit/AuditComplianceView'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { CertificatesListView } from '@/features/certificates/CertificatesListView'
+import { SignatureVerificationPage } from '@/features/certificates/SignatureVerificationPage'
 import { ClinicalHistoryView } from '@/features/clinical/ClinicalHistoryView'
 import { CollaboratorPortal } from '@/features/collaborator/CollaboratorPortal'
 import { CompaniesView } from '@/features/companies/CompaniesView'
@@ -54,6 +55,13 @@ export default function App() {
   const { db, session, theme, toggleTheme, loginStaff, logout } = useApp()
   const [activeView, setActiveView] = useState<NavView>('dashboard')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [showQrVerifier, setShowQrVerifier] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('verificar') === 'firmaec'
+    } catch {
+      return false
+    }
+  })
 
   // Deep-link context between views
   const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
@@ -133,6 +141,17 @@ export default function App() {
     if (!currentUser) return []
     return all.filter(item => item.roles.includes(currentUser.role))
   }, [currentUser, pendingLabCount, readyDoctorCount])
+
+  if (showQrVerifier) {
+    return (
+      <SignatureVerificationPage
+        onClose={() => {
+          window.history.replaceState({}, '', window.location.pathname)
+          setShowQrVerifier(false)
+        }}
+      />
+    )
+  }
 
   // Render Auth or Collaborator Portal when not staff
   if (!session) {

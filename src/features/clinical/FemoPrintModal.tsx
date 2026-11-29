@@ -380,6 +380,10 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
               medicoMsp={evaluation.medicoMsp}
               documentFolio={evaluation.folio}
               issueDate={evaluation.evaluationDate}
+              collaboratorName={`${collaborator.nombres} ${collaborator.apellidos}`}
+              collaboratorCedula={collaborator.cedula}
+              companyName={company.razonSocial}
+              aptitudLabel={apt.label}
             />
             <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[155px]">
               <div className="flex-1 flex items-end justify-center pb-2">
