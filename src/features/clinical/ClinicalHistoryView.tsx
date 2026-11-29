@@ -60,6 +60,23 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
     [db.examOrders, companyFilter],
   )
 
+  const reintegroDirectQueue = useMemo(
+    () =>
+      db.collaborators
+        .filter(c => c.estadoLaboral === 'REINTEGRO')
+        .filter(c => (companyFilter === 'ALL' ? true : c.companyId === companyFilter))
+        .filter(
+          c =>
+            !db.examOrders.some(
+              o =>
+                o.collaboratorId === c.id &&
+                o.evaluationType === 'REINTEGRO' &&
+                o.status !== 'EVALUADO_CON_CERTIFICADO',
+            ),
+        ),
+    [db.collaborators, db.examOrders, companyFilter],
+  )
+
   const collaborators = useMemo(() => {
     return db.collaborators
       .filter(c => (companyFilter === 'ALL' ? true : c.companyId === companyFilter))
@@ -132,8 +149,8 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
         </select>
       </div>
 
-      {/* Priority Queue: Ready from Lab */}
-      {readyQueue.length > 0 && (
+      {/* Priority Queue: Ready from Lab OR Direct Reintegro Interview */}
+      {(readyQueue.length > 0 || reintegroDirectQueue.length > 0) && (
         <div
           className="rounded-2xl border p-4 space-y-3"
           style={{
@@ -145,12 +162,64 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4" style={{ color: 'var(--primary)' }} />
               <h2 className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
-                Cola de Atención Médica · Exámenes Listos para Valoración FEMO ({readyQueue.length})
+                Cola de Atención Médica · Exámenes Listos y Reintegros por Entrevista (
+                {readyQueue.length + reintegroDirectQueue.length})
               </h2>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {reintegroDirectQueue.map(col => {
+              const comp = db.companies.find(c => c.id === col.companyId)
+              return (
+                <div
+                  key={`reintegro-${col.id}`}
+                  className="rounded-xl border p-3.5 flex flex-col justify-between gap-2.5"
+                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="mono text-[10px] font-bold" style={{ color: 'var(--accent)' }}>
+                        PASE DIRECTO · SIN LAB
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${EVALUATION_TYPE_META.REINTEGRO.badgeClass}`}
+                      >
+                        {EVALUATION_TYPE_META.REINTEGRO.short}
+                      </span>
+                    </div>
+                    <p className="font-bold text-sm mt-1">
+                      {col.nombres} {col.apellidos}
+                    </p>
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      {getCompanyDisplayName(comp)} · {col.puestoTrabajo}
+                    </p>
+                    <div className="flex items-center gap-2 mt-1.5 text-[11px]">
+                      <span className="text-sky-600 font-semibold flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Entrevista clínica de reintegro (preguntas)
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedColId(col.id)
+                      setFemoModalState({
+                        collaboratorId: col.id,
+                        evalType: 'REINTEGRO',
+                      })
+                    }}
+                    className="w-full py-2 rounded-lg text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+                  >
+                    <Stethoscope className="w-3.5 h-3.5" />
+                    Abrir Entrevista FEMO de Reintegro
+                  </button>
+                </div>
+              )
+            })}
             {readyQueue.map(order => {
               const col = db.collaborators.find(c => c.id === order.collaboratorId)
               const comp = db.companies.find(c => c.id === order.companyId)
@@ -337,43 +406,65 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
                   </div>
                 </div>
 
-                {/* Quick New MSP Evaluation Buttons (All 4 moments!) */}
-                <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
-                  <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
-                    Llenar Ficha Ocupacional MSP (FEMO) — Datos precargados automáticamente
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(['INGRESO', 'PERIODICO', 'REINTEGRO', 'RETIRO'] as const).map(type => {
-                      const readyOrderForType = colOrders.find(
-                        o => o.evaluationType === type && o.status === 'LISTO_PARA_MEDICO',
-                      )
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() =>
-                            setFemoModalState({
-                              collaboratorId: selectedCol.id,
-                              evalType: type,
-                              linkedOrder:
-                                readyOrderForType ??
-                                colOrders.find(o => o.status === 'LISTO_PARA_MEDICO'),
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:border-[#00529b]"
-                          style={{
-                            background: readyOrderForType ? 'var(--primary)' : 'var(--background)',
-                            color: readyOrderForType ? '#fff' : 'var(--foreground)',
-                            borderColor: readyOrderForType ? 'var(--primary)' : 'var(--border)',
-                          }}
-                        >
-                          <FilePlus2 className="w-3.5 h-3.5" />
-                          + {EVALUATION_TYPE_META[type].short}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
+                {/* Quick New MSP Evaluation Buttons (Filtered to matching active order or collaborator status) */}
+                {(() => {
+                  const openOrders = colOrders.filter(o => o.status !== 'EVALUADO_CON_CERTIFICADO')
+                  const openOrderTypes = Array.from(
+                    new Set(openOrders.map(o => o.evaluationType)),
+                  )
+                  const inferredTypeFromStatus: EvaluationType =
+                    selectedCol.estadoLaboral === 'EN_INGRESO'
+                      ? 'INGRESO'
+                      : selectedCol.estadoLaboral === 'REINTEGRO'
+                        ? 'REINTEGRO'
+                        : selectedCol.estadoLaboral === 'RETIRADO'
+                          ? 'RETIRO'
+                          : 'PERIODICO'
+                  const allowedEvalTypes: EvaluationType[] =
+                    openOrderTypes.length > 0 ? openOrderTypes : [inferredTypeFromStatus]
+
+                  return (
+                    <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wider"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        Llenar Ficha Ocupacional MSP (FEMO) — Tipo definido por el plan / estado del colaborador
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {allowedEvalTypes.map(type => {
+                          const matchingOrder =
+                            openOrders.find(
+                              o => o.evaluationType === type && o.status === 'LISTO_PARA_MEDICO',
+                            ) ?? openOrders.find(o => o.evaluationType === type)
+                          return (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() =>
+                                setFemoModalState({
+                                  collaboratorId: selectedCol.id,
+                                  evalType: type,
+                                  linkedOrder: matchingOrder,
+                                })
+                              }
+                              className="px-4 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:opacity-95"
+                              style={{
+                                background: 'var(--primary)',
+                                color: '#fff',
+                                borderColor: 'var(--primary)',
+                              }}
+                            >
+                              <FilePlus2 className="w-3.5 h-3.5" />
+                              Abrir Ficha FEMO de {EVALUATION_TYPE_META[type].short}
+                              {matchingOrder ? ` (${matchingOrder.folio})` : ''}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
 
               {/* Active Lab Orders for this Collaborator */}

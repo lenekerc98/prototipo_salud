@@ -9,6 +9,7 @@ import {
 } from '@/domain/catalogs'
 import { ALERT_LEVEL_META, evaluateExamResult } from '@/domain/examEvaluator'
 import type { Collaborator, Company, FemoEvaluation } from '@/domain/types'
+import { DoctorSignatureBox } from '@/features/certificates/DoctorSignatureBox'
 
 interface Props {
   evaluation: FemoEvaluation
@@ -372,26 +373,31 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
           </div>
 
           {/* Signatures */}
-          <div className="print-avoid-break grid grid-cols-2 gap-4 pt-2">
-            <div className="rounded-xl border border-slate-200 p-3 text-center">
-              <div className="pt-6 border-b border-slate-400 mx-6 mb-1.5" />
-              <p className="font-bold text-slate-900">{evaluation.medicoNombre}</p>
-              <p className="text-[10px] text-slate-600">{evaluation.medicoEspecialidad}</p>
-              <p className="mono text-[10px] font-bold text-[#00529b]">
-                Reg. MSP: {evaluation.medicoMsp}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3 text-center">
-              <div className="pt-6 border-b border-slate-400 mx-6 mb-1.5" />
-              <p className="font-bold text-slate-900">
-                {collaborator.nombres} {collaborator.apellidos}
-              </p>
-              <p className="text-[10px] text-slate-600">
-                Consentimiento Informado Titular · CI: {collaborator.cedula}
-              </p>
-              <p className="text-[9px] text-slate-500">
-                Autorización y Acuerdo de Confidencialidad firmados
-              </p>
+          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <DoctorSignatureBox
+              medicoNombre={evaluation.medicoNombre}
+              medicoEspecialidad={evaluation.medicoEspecialidad}
+              medicoMsp={evaluation.medicoMsp}
+              documentFolio={evaluation.folio}
+              issueDate={evaluation.evaluationDate}
+            />
+            <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[155px]">
+              <div className="flex-1 flex items-end justify-center pb-2">
+                <span className="text-[10px] italic text-slate-400">
+                  Firma del colaborador / Huella dactilar
+                </span>
+              </div>
+              <div className="pt-1.5 border-t border-slate-400 mx-4">
+                <p className="font-bold text-slate-900">
+                  {collaborator.nombres} {collaborator.apellidos}
+                </p>
+                <p className="text-[10px] text-slate-600">
+                  Consentimiento Informado Titular · CI: {collaborator.cedula}
+                </p>
+                <p className="text-[9px] text-slate-500">
+                  Autorización y Acuerdo de Confidencialidad firmados
+                </p>
+              </div>
             </div>
           </div>
 

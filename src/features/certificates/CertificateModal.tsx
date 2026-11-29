@@ -6,6 +6,7 @@ import {
   MSP_AGREEMENT_LABEL,
 } from '@/domain/catalogs'
 import type { AptitudeCertificate } from '@/domain/types'
+import { DoctorSignatureBox } from '@/features/certificates/DoctorSignatureBox'
 
 interface Props {
   certificate: AptitudeCertificate
@@ -233,21 +234,22 @@ export function CertificateModal({ certificate, onClose }: Props) {
             </div>
           </div>
 
-          {/* Section D: Firma del Profesional y Confidencialidad */}
+          {/* Section D: Firma del Profesional (FirmaEC / Imagen) y Confidencialidad */}
           <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
-            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[120px]">
-              <div className="pt-6 border-b border-slate-400 mx-6 mb-2" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">{certificate.medicoNombre}</p>
-                <p className="text-[10px] text-slate-600">{certificate.medicoEspecialidad}</p>
-                <p className="mono text-[10px] font-semibold text-[#00529b] mt-0.5">
-                  Reg. MSP: {certificate.medicoMsp}
-                </p>
+            <DoctorSignatureBox
+              medicoNombre={certificate.medicoNombre}
+              medicoEspecialidad={certificate.medicoEspecialidad}
+              medicoMsp={certificate.medicoMsp}
+              documentFolio={certificate.folio}
+              issueDate={certificate.issueDate}
+            />
+            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[155px]">
+              <div className="flex-1 flex items-end justify-center pb-2">
+                <span className="text-[10px] italic text-slate-400">
+                  Firma del colaborador / Huella dactilar
+                </span>
               </div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[120px]">
-              <div className="pt-6 border-b border-slate-400 mx-6 mb-2" />
-              <div>
+              <div className="pt-1.5 border-t border-slate-400 mx-4">
                 <p className="text-xs font-bold text-slate-900">{certificate.collaboratorFullName}</p>
                 <p className="text-[10px] text-slate-600">
                   Recibí conforme · CI: {certificate.collaboratorCedula}

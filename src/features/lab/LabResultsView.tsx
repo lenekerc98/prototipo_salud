@@ -96,9 +96,10 @@ function enrichItemWithEvaluation(item: ExamOrderItem): ExamOrderItem {
   const evalRes = evaluateExamResult(item.examCode, item.resultValue)
   return {
     ...item,
-    alertLevel: item.alertLevel && item.resultValue.trim() ? item.alertLevel : evalRes.alertLevel,
-    alertMessage: item.alertMessage ?? evalRes.alertMessage,
-    suggestedCie10: item.suggestedCie10 ?? evalRes.suggestedCie10,
+    alertLevel: evalRes.alertLevel,
+    alertMessage: evalRes.alertMessage,
+    suggestedCie10: evalRes.suggestedCie10,
+    interpretation: evalRes.interpretation,
   }
 }
 
@@ -189,22 +190,6 @@ export function LabResultsView({ currentUser }: Props) {
           entryMode: 'MANUAL',
           completedAt: val.trim() ? today : undefined,
           completedBy: val.trim() ? currentUser.name : undefined,
-        }
-      }),
-    )
-  }
-
-  function handleOverrideAlertLevel(idx: number, level: ExamAlertLevel) {
-    setDraftItems(prev =>
-      prev.map((x, i) => {
-        if (i !== idx) return x
-        const interpretation: ExamOrderItem['interpretation'] =
-          level === 'PENDIENTE' ? 'PENDIENTE' : level === 'NORMAL' ? 'NORMAL' : 'ALTERADO'
-        return {
-          ...x,
-          alertLevel: level,
-          interpretation,
-          status: level === 'PENDIENTE' ? 'PENDIENTE' : 'COMPLETADO',
         }
       }),
     )
@@ -342,18 +327,14 @@ export function LabResultsView({ currentUser }: Props) {
         (markReadyForDoctor ? getDemoNormalValue(item.examCode) : '')
       if (!val) return item
       const evalRes = evaluateExamResult(item.examCode, val)
-      const finalLevel =
-        item.alertLevel && item.alertLevel !== 'PENDIENTE'
-          ? item.alertLevel
-          : evalRes.alertLevel
       return {
         ...item,
         status: 'COMPLETADO',
         resultValue: val,
-        alertLevel: finalLevel,
-        alertMessage: item.alertMessage || evalRes.alertMessage,
-        suggestedCie10: item.suggestedCie10 ?? evalRes.suggestedCie10,
-        interpretation: finalLevel === 'NORMAL' ? 'NORMAL' : 'ALTERADO',
+        alertLevel: evalRes.alertLevel,
+        alertMessage: evalRes.alertMessage,
+        suggestedCie10: evalRes.suggestedCie10,
+        interpretation: evalRes.interpretation,
         completedAt: item.completedAt ?? today,
         completedBy: item.completedBy ?? currentUser.name,
       }
@@ -1083,7 +1064,7 @@ export function LabResultsView({ currentUser }: Props) {
 
                 {draftItems.map((item, idx) => {
                   const evalRes = evaluateExamResult(item.examCode, item.resultValue)
-                  const level: ExamAlertLevel = item.alertLevel ?? evalRes.alertLevel
+                  const level: ExamAlertLevel = evalRes.alertLevel
                   const levelMeta = ALERT_LEVEL_META[level]
                   const hasAlert = level === 'BAJO' || level === 'MEDIO' || level === 'ALTO'
 
@@ -1170,19 +1151,20 @@ export function LabResultsView({ currentUser }: Props) {
                           />
                         </div>
 
-                        {/* 4-Level Severity Selector / Gauge */}
+                        {/* 4-Level Automatic Severity Gauge (Read-only, auto-calculated from exam result) */}
                         <div className="md:col-span-3 space-y-1.5">
-                          <div className="grid grid-cols-4 gap-1">
+                          <div
+                            className="grid grid-cols-4 gap-1 select-none"
+                            title="Calculado automáticamente según el valor del examen"
+                          >
                             {(['BAJO', 'NORMAL', 'MEDIO', 'ALTO'] as const).map(lvl => {
                               const active = level === lvl
                               const m = ALERT_LEVEL_META[lvl]
                               return (
-                                <button
+                                <span
                                   key={lvl}
-                                  type="button"
-                                  onClick={() => handleOverrideAlertLevel(idx, lvl)}
-                                  className={`py-1.5 rounded-md text-[9px] font-extrabold cursor-pointer transition-all border ${
-                                    active ? m.badgeClass : ''
+                                  className={`py-1.5 rounded-md text-[9px] font-extrabold text-center transition-all border ${
+                                    active ? m.badgeClass : 'opacity-45'
                                   }`}
                                   style={
                                     active
@@ -1193,10 +1175,9 @@ export function LabResultsView({ currentUser }: Props) {
                                           color: 'var(--muted-foreground)',
                                         }
                                   }
-                                  title={`Marcar como ${lvl}`}
                                 >
                                   {lvl}
-                                </button>
+                                </span>
                               )
                             })}
                           </div>
@@ -1204,7 +1185,7 @@ export function LabResultsView({ currentUser }: Props) {
                             className="text-[10px] font-bold text-center"
                             style={{ color: levelMeta.accentColor }}
                           >
-                            {levelMeta.label}
+                            {levelMeta.label} (Auto)
                           </p>
                         </div>
                       </div>

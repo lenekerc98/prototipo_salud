@@ -118,9 +118,8 @@ export function FemoFormModal({
         })
       : []
 
-  const [evaluationType, setEvaluationType] = useState<EvaluationType>(
-    existingFemo?.evaluationType ?? linkedOrder?.evaluationType ?? initialEvaluationType,
-  )
+  const evaluationType: EvaluationType =
+    existingFemo?.evaluationType ?? linkedOrder?.evaluationType ?? initialEvaluationType
   const [evaluationDate, setEvaluationDate] = useState(
     existingFemo?.evaluationDate ?? new Date().toISOString().slice(0, 10),
   )
@@ -229,8 +228,21 @@ export function FemoFormModal({
   // UI helpers
   const [cieQuery, setCieQuery] = useState('')
   const [activeSection, setActiveSection] = useState<
-    'antecedentes' | 'riesgos' | 'fisico' | 'examenes_dx' | 'aptitud'
+    'examenes_dx' | 'antecedentes' | 'riesgos' | 'fisico' | 'aptitud'
   >('examenes_dx')
+
+  // Cuestionario específico para Evaluación de REINTEGRO (sin laboratorio obligatorio)
+  const [reintegroMotivo, setReintegroMotivo] = useState<
+    'VACACIONES' | 'REPOSO_MEDICO' | 'MATERNIDAD_LICENCIA' | 'OTRO'
+  >('VACACIONES')
+  const [reintegroEstadoSalud, setReintegroEstadoSalud] = useState<'ASINTOMATICO' | 'CON_MOLESTIAS'>(
+    'ASINTOMATICO',
+  )
+  const [reintegroEnfermedadAusencia, setReintegroEnfermedadAusencia] = useState<'NO' | 'SI'>('NO')
+  const [reintegroDetalleAusencia, setReintegroDetalleAusencia] = useState(
+    'Refiere buen estado general al retorno de vacaciones; niega fiebre, síntomas respiratorios, gastrointestinales, cirugías u hospitalizaciones durante el periodo fuera de la empresa.',
+  )
+  const [reintegroMedicacionActual, setReintegroMedicacionActual] = useState<'NO' | 'SI'>('NO')
   const [newManualExam, setNewManualExam] = useState({
     examName: '',
     resultValue: '',
@@ -420,26 +432,17 @@ export function FemoFormModal({
             </p>
           </div>
           <div className="md:col-span-3 flex flex-col gap-1">
-            <select
-              value={evaluationType}
-              onChange={e => {
-                const nextType = e.target.value as EvaluationType
-                setEvaluationType(nextType)
-                setMotivoConsulta(EVALUATION_TYPE_META[nextType].label)
-              }}
-              className="px-2.5 py-1.5 rounded-lg border text-xs font-bold"
+            <div
+              className="px-2.5 py-1.5 rounded-lg border text-xs font-extrabold text-center select-none"
               style={{
                 background: 'var(--card)',
                 borderColor: 'var(--primary)',
                 color: 'var(--primary)',
               }}
+              title="Tipo de ficha definido por el plan de exámenes o estado del colaborador"
             >
-              {(['INGRESO', 'PERIODICO', 'REINTEGRO', 'RETIRO'] as const).map(t => (
-                <option key={t} value={t}>
-                  Ficha: {EVALUATION_TYPE_META[t].short.toUpperCase()}
-                </option>
-              ))}
-            </select>
+              Ficha: {EVALUATION_TYPE_META[evaluationType].short.toUpperCase()}
+            </div>
             <input
               type="date"
               value={evaluationDate}
@@ -462,7 +465,10 @@ export function FemoFormModal({
           {[
             {
               id: 'examenes_dx',
-              label: `1. Exámenes (${resultadosExamenes.length}) y Diagnóstico CIE-10 (${diagnosticos.length})`,
+              label:
+                evaluationType === 'REINTEGRO'
+                  ? `1. Entrevista de Reintegro y Diagnóstico CIE-10 (${diagnosticos.length})`
+                  : `1. Exámenes (${resultadosExamenes.length}) y Diagnóstico CIE-10 (${diagnosticos.length})`,
               alert: alteredExamsCount > 0,
             },
             { id: 'antecedentes', label: '2. Puesto y Antecedentes' },
@@ -493,12 +499,14 @@ export function FemoFormModal({
           {/* SECTION 1: EXAM RESULTS + CIE-10 DIAGNOSES (Core request from audio!) */}
           {activeSection === 'examenes_dx' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Left: Linked Lab Exam Results */}
+              {/* Left: Linked Lab Exam Results OR Reintegro Medical Interview */}
               <div className="lg:col-span-6 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--primary)' }}>
                     <FlaskConical className="w-4 h-4" />
-                    F. Resultados de Exámenes Complementarios
+                    {evaluationType === 'REINTEGRO'
+                      ? 'F. Entrevista Médica de Reintegro (Sin Laboratorio Obligatorio)'
+                      : 'F. Resultados de Exámenes Complementarios'}
                   </h3>
                   {linkedOrder && (
                     <span className="mono text-[10px] font-bold px-2 py-0.5 rounded badge-apto">
@@ -507,7 +515,122 @@ export function FemoFormModal({
                   )}
                 </div>
 
-                {resultadosExamenes.length === 0 ? (
+                {evaluationType === 'REINTEGRO' && resultadosExamenes.length === 0 && (
+                  <div
+                    className="rounded-xl border p-4 space-y-3 text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  >
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      En la evaluación de <strong>Reintegro</strong> no se exigen muestras de
+                      laboratorio; se realiza el interrogatorio clínico sobre el estado de salud del
+                      colaborador al retornar a su puesto.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          1. Motivo de ausencia previa
+                        </label>
+                        <select
+                          value={reintegroMotivo}
+                          onChange={e => {
+                            const val = e.target.value as typeof reintegroMotivo
+                            setReintegroMotivo(val)
+                            setMotivoConsulta(
+                              val === 'VACACIONES'
+                                ? 'Evaluación médica ocupacional de reintegro post-vacaciones'
+                                : val === 'REPOSO_MEDICO'
+                                  ? 'Evaluación médica ocupacional de reintegro post-reposo médico'
+                                  : 'Evaluación médica ocupacional de reintegro laboral',
+                            )
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <option value="VACACIONES">Retorno de Vacaciones</option>
+                          <option value="REPOSO_MEDICO">Retorno de Reposo / Permiso Médico</option>
+                          <option value="MATERNIDAD_LICENCIA">Retorno de Licencia / Maternidad</option>
+                          <option value="OTRO">Otro motivo de ausencia</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          2. ¿Cómo se siente de salud hoy?
+                        </label>
+                        <select
+                          value={reintegroEstadoSalud}
+                          onChange={e => {
+                            const val = e.target.value as typeof reintegroEstadoSalud
+                            setReintegroEstadoSalud(val)
+                            if (val === 'CON_MOLESTIAS') {
+                              setAptitud('APTO_OBSERVACION')
+                            } else {
+                              setAptitud('APTO')
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <option value="ASINTOMATICO">Asintomático / En buen estado</option>
+                          <option value="CON_MOLESTIAS">Presenta síntomas o molestias actuales</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          3. ¿Tuvo enfermedad, cirugía o accidente en su ausencia?
+                        </label>
+                        <select
+                          value={reintegroEnfermedadAusencia}
+                          onChange={e =>
+                            setReintegroEnfermedadAusencia(e.target.value as 'NO' | 'SI')
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <option value="NO">No · Sin novedad médica</option>
+                          <option value="SI">Sí · Presentó evento médico</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1">
+                          4. ¿Toma medicación o tiene reposo pendiente?
+                        </label>
+                        <select
+                          value={reintegroMedicacionActual}
+                          onChange={e =>
+                            setReintegroMedicacionActual(e.target.value as 'NO' | 'SI')
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <option value="NO">No · Sin tratamiento activo</option>
+                          <option value="SI">Sí · Con tratamiento / control</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold mb-1">
+                        Resumen del interrogatorio médico de reintegro (se guarda en Enfermedad Actual)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={reintegroDetalleAusencia}
+                        onChange={e => {
+                          setReintegroDetalleAusencia(e.target.value)
+                          setEnfermedadActual(e.target.value)
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border text-xs"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {resultadosExamenes.length === 0 && evaluationType !== 'REINTEGRO' ? (
                   <div
                     className="rounded-xl border p-4 text-xs"
                     style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
