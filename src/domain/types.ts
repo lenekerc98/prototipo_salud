@@ -264,6 +264,7 @@ export interface FemoEvaluation {
   medicoEspecialidad: string
   status: 'BORRADOR' | 'EMITIDO'
   certificateId?: string
+  signedAt?: string
   createdAt: string
   updatedAt: string
 }
@@ -285,6 +286,7 @@ export interface AptitudeCertificate {
   area: string
   evaluationType: EvaluationType
   issueDate: string
+  signedAt?: string
   validUntil: string
   aptitud: AptitudeStatus
   detalleLimitaciones: string

@@ -242,11 +242,34 @@ export function CertificateModal({ certificate, onClose }: Props) {
               medicoMsp={certificate.medicoMsp}
               documentFolio={certificate.folio}
               issueDate={certificate.issueDate}
+              signedAt={certificate.signedAt}
               collaboratorName={certificate.collaboratorFullName}
               collaboratorCedula={certificate.collaboratorCedula}
               companyName={certificate.companyName}
               aptitudLabel={apt.label}
               verificationCode={certificate.verificationCode}
+              signedPdfPayload={{
+                documentType: 'CERTIFICADO_APTITUD',
+                folio: certificate.folio,
+                verificationCode: certificate.verificationCode,
+                companyName: certificate.companyName,
+                companyRuc: certificate.companyRuc,
+                companyCiiu: certificate.companyCiiu,
+                sucursal: certificate.sucursal,
+                evaluationTypeLabel: evalMeta.short.toUpperCase(),
+                collaboratorFullName: certificate.collaboratorFullName,
+                collaboratorCedula: certificate.collaboratorCedula,
+                collaboratorSex: certificate.collaboratorSex === 'M' ? 'Masculino' : 'Femenino',
+                puestoTrabajo: certificate.puestoTrabajo,
+                area: certificate.area,
+                aptitudLabel: apt.label,
+                detalleLimitaciones: certificate.detalleLimitaciones,
+                recomendaciones: certificate.recomendacionesEmpresa,
+                eppList: certificate.eppRecomendado,
+                medicoNombre: certificate.medicoNombre,
+                medicoEspecialidad: certificate.medicoEspecialidad,
+                medicoMsp: certificate.medicoMsp,
+              }}
             />
             <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[155px]">
               <div className="flex-1 flex items-end justify-center pb-2">

@@ -135,6 +135,17 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+export function formatEcuadorIsoTimestamp(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const year = d.getFullYear()
+  const month = pad(d.getMonth() + 1)
+  const day = pad(d.getDate())
+  const hours = pad(d.getHours())
+  const minutes = pad(d.getMinutes())
+  const seconds = pad(d.getSeconds())
+  return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}-05:00`
+}
+
 function makeCode(prefix: string, seq: number): string {
   return `${prefix}-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`
 }
@@ -874,6 +885,7 @@ export function AppProvider({
 
     const company = db.companies.find(c => c.id === input.companyId)
     const collaborator = db.collaborators.find(c => c.id === input.collaboratorId)
+    const emissionTimestamp = formatEcuadorIsoTimestamp(new Date())
 
     let generatedCert: AptitudeCertificate | undefined
 
@@ -907,6 +919,7 @@ export function AppProvider({
         area: collaborator.area,
         evaluationType: input.evaluationType,
         issueDate: input.evaluationDate,
+        signedAt: emissionTimestamp,
         validUntil: addMonthsIso(input.evaluationDate, input.periodicidadControlMeses || 12),
         aptitud: input.aptitud,
         detalleLimitaciones:
@@ -929,6 +942,7 @@ export function AppProvider({
       id: femoId,
       folio,
       certificateId: generatedCert?.id ?? existing?.certificateId,
+      signedAt: input.status === 'EMITIDO' ? emissionTimestamp : existing?.signedAt,
       createdAt: existing?.createdAt ?? todayIso(),
       updatedAt: todayIso(),
     }

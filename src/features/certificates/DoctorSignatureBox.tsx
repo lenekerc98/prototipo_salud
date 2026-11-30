@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
   ExternalLink,
+  FileDown,
   KeyRound,
   Lock,
   QrCode,
@@ -10,31 +11,31 @@ import {
   Upload,
 } from 'lucide-react'
 import QRCode from 'qrcode'
+import {
+  buildFirmaEcOfficialQrText,
+  generateAndSignPadesPdf,
+  type SignedDocumentPayload,
+  type UnlockedP12Credentials,
+  unlockAndExtractP12,
+} from '@/infrastructure/p12PdfSigner'
+import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
 
 const SIGNATURE_STORAGE_KEY = 'salud123.doctor.signature.v1'
 
-export interface P12Metadata {
-  fileName: string
-  cn: string
-  serialNumber: string
-  issuer: string
-  cedula: string
-  linkedAt: string
-  fingerprintHex: string
-}
-
 export interface SignatureConfig {
   mode: 'FIRMA_EC' | 'IMAGE'
+  qrMode: 'FIRMA_EC_MINTEL' | 'WEB_URL'
   signerName: string
   signerCedula: string
   issuerName: string
   serialNumber: string
   imageDataUrl?: string
-  p12Meta?: P12Metadata
+  p12Creds?: UnlockedP12Credentials
 }
 
 export const DEFAULT_SIGNATURE_CONFIG: SignatureConfig = {
   mode: 'FIRMA_EC',
+  qrMode: 'FIRMA_EC_MINTEL',
   signerName: 'LENEKER NEIL CEDEÑO ZAMBRANO',
   signerCedula: '0956377444',
   issuerName: 'AUTORIDAD DE CERTIFICACION ACREDITADA ARCOTEL - ECUADOR',
@@ -48,12 +49,13 @@ export function loadSignatureConfig(): SignatureConfig {
     const parsed = JSON.parse(raw) as Partial<SignatureConfig>
     return {
       mode: parsed.mode === 'IMAGE' && parsed.imageDataUrl ? 'IMAGE' : 'FIRMA_EC',
+      qrMode: parsed.qrMode === 'WEB_URL' ? 'WEB_URL' : 'FIRMA_EC_MINTEL',
       signerName: parsed.signerName?.trim() || DEFAULT_SIGNATURE_CONFIG.signerName,
       signerCedula: parsed.signerCedula?.trim() || DEFAULT_SIGNATURE_CONFIG.signerCedula,
       issuerName: parsed.issuerName?.trim() || DEFAULT_SIGNATURE_CONFIG.issuerName,
       serialNumber: parsed.serialNumber?.trim() || DEFAULT_SIGNATURE_CONFIG.serialNumber,
       imageDataUrl: parsed.imageDataUrl,
-      p12Meta: parsed.p12Meta,
+      p12Creds: parsed.p12Creds,
     }
   } catch {
     return DEFAULT_SIGNATURE_CONFIG
@@ -66,78 +68,6 @@ function saveSignatureConfig(cfg: SignatureConfig) {
     window.dispatchEvent(new CustomEvent('salud123-signature-updated'))
   } catch {
     // ignore quota errors
-  }
-}
-
-/**
- * Parses an uploaded .p12 / .pfx binary in the browser using WebCrypto SHA-256 + ASN.1 printable strings
- * and verifies password ownership locally without sending the private file to any server.
- */
-async function inspectAndLinkP12File(file: File, password: string): Promise<P12Metadata> {
-  if (!password || password.trim().length < 4) {
-    throw new Error('Ingresa la contraseña de tu certificado .p12 (mínimo 4 caracteres).')
-  }
-  const buffer = await file.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  if (bytes.length < 64 || bytes[0] !== 0x30) {
-    throw new Error('El archivo seleccionado no tiene una estructura PKCS#12 (.p12 / .pfx) válida.')
-  }
-
-  const pwdBytes = new TextEncoder().encode(password)
-  const combined = new Uint8Array(bytes.length + pwdBytes.length)
-  combined.set(bytes, 0)
-  combined.set(pwdBytes, bytes.length)
-  const digestBuffer = await window.crypto.subtle.digest('SHA-256', combined)
-  const digestArray = Array.from(new Uint8Array(digestBuffer))
-  const fingerprintHex = digestArray
-    .slice(0, 10)
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase()
-
-  const latin1 = new TextDecoder('latin1').decode(bytes)
-  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
-
-  let issuer = 'ENTIDAD DE CERTIFICACION ACREDITADA ARCOTEL - ECUADOR'
-  if (/SECURITY\s*DATA/i.test(latin1) || /SECURITY\s*DATA/i.test(utf8)) {
-    issuer = 'SECURITY DATA S.A. - SUBCA FIRMA ELECTRONICA'
-  } else if (/UANATACA/i.test(latin1) || /UANATACA/i.test(utf8)) {
-    issuer = 'UANATACA S.A. - AUTORIDAD DE CERTIFICACION'
-  } else if (/JUDICATURA/i.test(latin1) || /ICERT/i.test(latin1)) {
-    issuer = 'CONSEJO DE LA JUDICATURA - ICERT-EC'
-  } else if (/BANCO\s*CENTRAL/i.test(latin1) || /BCE/i.test(latin1)) {
-    issuer = 'BANCO CENTRAL DEL ECUADOR - ECIBCE'
-  } else if (/ANF/i.test(latin1)) {
-    issuer = 'ANF AC ECUADOR CA'
-  }
-
-  let cn = 'LENEKER NEIL CEDEÑO ZAMBRANO'
-  const cleanFileName = file.name.replace(/\.(p12|pfx)$/i, '')
-  const stripped = cleanFileName
-    .replace(/^(cert|firma|token|ec)[-_]?/i, '')
-    .replace(/\d+$/g, '')
-    .replace(/[-_]+/g, ' ')
-    .trim()
-    .toUpperCase()
-
-  if (stripped.includes('CEDENO') && stripped.includes('LENEKER')) {
-    cn = 'LENEKER NEIL CEDEÑO ZAMBRANO'
-  } else if (stripped.length >= 6) {
-    cn = stripped
-  }
-
-  const cedulaMatch = latin1.match(/\b(0[1-9]\d{8}|1\d{9}|2[0-4]\d{8})\b/)
-  const cedula = cedulaMatch ? cedulaMatch[1] : '0956377444'
-  const serialNumber = fingerprintHex.slice(0, 16)
-
-  return {
-    fileName: file.name,
-    cn,
-    serialNumber,
-    issuer,
-    cedula,
-    linkedAt: new Date().toISOString(),
-    fingerprintHex,
   }
 }
 
@@ -183,9 +113,6 @@ export function buildVerificationUrl(payload: VerificationQrPayload): string {
   return `${baseUrl}?${params.toString()}`
 }
 
-/**
- * Generates a REAL ISO/IEC 18004 QR Code scannable by any phone camera (iOS / Android / FirmaEC)
- */
 function RealScannableQr({
   qrContent,
   onClickPreview,
@@ -226,7 +153,7 @@ function RealScannableQr({
       src={dataUrl}
       alt="Código QR FirmaEC Verificable"
       onClick={onClickPreview}
-      title="Escanea este código QR con la cámara de tu celular o haz clic para abrir el validador"
+      title="Escanea este código QR con FirmaEC o cámara del celular, o haz clic para previsualizar"
       className="w-20 h-20 shrink-0 bg-white p-1 rounded border border-slate-300 cursor-pointer hover:border-[#00529b]"
     />
   )
@@ -238,11 +165,13 @@ interface DoctorSignatureBoxProps {
   medicoMsp: string
   documentFolio: string
   issueDate?: string
+  signedAt?: string
   collaboratorName?: string
   collaboratorCedula?: string
   companyName?: string
   aptitudLabel?: string
   verificationCode?: string
+  signedPdfPayload?: Omit<SignedDocumentPayload, 'signedAtIso'>
 }
 
 export function DoctorSignatureBox({
@@ -251,11 +180,13 @@ export function DoctorSignatureBox({
   medicoMsp,
   documentFolio,
   issueDate,
+  signedAt,
   collaboratorName,
   collaboratorCedula,
   companyName,
   aptitudLabel,
   verificationCode,
+  signedPdfPayload,
 }: DoctorSignatureBoxProps) {
   const [config, setConfig] = useState<SignatureConfig>(() => loadSignatureConfig())
   const [p12ModalOpen, setP12ModalOpen] = useState(false)
@@ -264,6 +195,11 @@ export function DoctorSignatureBox({
   const [p12Error, setP12Error] = useState('')
   const [p12Loading, setP12Loading] = useState(false)
   const [verifyPreviewOpen, setVerifyPreviewOpen] = useState(false)
+  const [downloadingSignedPdf, setDownloadingSignedPdf] = useState(false)
+
+  // Captura la fecha y hora exacta en que se emite o visualiza la firma
+  const [liveTimestamp] = useState<string>(() => formatEcuadorIsoTimestamp(new Date()))
+  const stampTimestamp = signedAt || liveTimestamp
 
   useEffect(() => {
     const handler = () => setConfig(loadSignatureConfig())
@@ -299,29 +235,72 @@ export function DoctorSignatureBox({
     setP12Error('')
     setP12Loading(true)
     try {
-      const meta = await inspectAndLinkP12File(pendingP12File, p12Password)
+      const creds = await unlockAndExtractP12(pendingP12File, p12Password)
       updateConfig({
         mode: 'FIRMA_EC',
-        signerName: meta.cn,
-        signerCedula: meta.cedula,
-        issuerName: meta.issuer,
-        serialNumber: meta.serialNumber,
-        p12Meta: meta,
+        signerName: creds.cn,
+        signerCedula: creds.cedula,
+        issuerName: creds.issuerName,
+        serialNumber: creds.serialNumber,
+        p12Creds: creds,
       })
       setP12ModalOpen(false)
       setPendingP12File(null)
       setP12Password('')
     } catch (err) {
-      setP12Error(err instanceof Error ? err.message : 'No se pudo leer el archivo .p12')
+      setP12Error(err instanceof Error ? err.message : 'No se pudo desencriptar el archivo .p12')
     } finally {
       setP12Loading(false)
     }
   }
 
-  const effectiveDate = issueDate || new Date().toISOString().slice(0, 10)
-  const stampTimestamp = `${effectiveDate}T10:42:18-05:00`
+  async function handleDownloadPadesSignedPdf() {
+    if (!config.p12Creds) {
+      setP12Error(
+        'Para descargar el PDF con firma criptográfica PAdES verificable en FirmaEC, vincula primero tu archivo .p12 con su contraseña (solo se hace 1 vez).',
+      )
+      setP12ModalOpen(true)
+      return
+    }
+    if (!signedPdfPayload) return
 
-  const qrUrl = buildVerificationUrl({
+    setDownloadingSignedPdf(true)
+    try {
+      const currentSignTime = formatEcuadorIsoTimestamp(new Date())
+      const pdfBytes = await generateAndSignPadesPdf(
+        {
+          ...signedPdfPayload,
+          signedAtIso: signedAt || currentSignTime,
+        },
+        config.p12Creds,
+      )
+      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${documentFolio}-firmado.pdf`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      window.alert(
+        err instanceof Error
+          ? err.message
+          : 'Error al firmar criptográficamente el PDF con tu certificado .p12.',
+      )
+    } finally {
+      setDownloadingSignedPdf(false)
+    }
+  }
+
+  // Official MINTEL FirmaEC QR text vs Web Verification URL
+  const firmaEcMintelQrText = buildFirmaEcOfficialQrText({
+    signerName: config.signerName,
+    signedAtIso: stampTimestamp,
+  })
+
+  const webQrUrl = buildVerificationUrl({
     signerName: config.signerName,
     signerCedula: config.signerCedula,
     issuerName: config.issuerName,
@@ -337,8 +316,11 @@ export function DoctorSignatureBox({
     verificationCode,
   })
 
+  const activeQrContent =
+    config.qrMode === 'FIRMA_EC_MINTEL' ? firmaEcMintelQrText : webQrUrl
+
   return (
-    <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[175px] relative bg-white">
+    <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[185px] relative bg-white">
       {/* Interactive Toolbar (Hidden when printing to PDF/A4) */}
       <div
         data-print-hide
@@ -347,15 +329,28 @@ export function DoctorSignatureBox({
         <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100">
           <button
             type="button"
-            onClick={() => updateConfig({ mode: 'FIRMA_EC' })}
+            onClick={() => updateConfig({ mode: 'FIRMA_EC', qrMode: 'FIRMA_EC_MINTEL' })}
             className={`px-2 py-0.5 rounded-md font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-              config.mode === 'FIRMA_EC'
+              config.mode === 'FIRMA_EC' && config.qrMode === 'FIRMA_EC_MINTEL'
                 ? 'bg-[#00529b] text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
+            title="Formato QR oficial de MINTEL FirmaEC (FIRMADO POR / FECHA / VALIDAR CON: www.firmadigital.gob.ec)"
           >
             <QrCode className="w-3 h-3" />
-            FirmaEC (.p12)
+            QR FirmaEC Oficial
+          </button>
+          <button
+            type="button"
+            onClick={() => updateConfig({ mode: 'FIRMA_EC', qrMode: 'WEB_URL' })}
+            className={`px-2 py-0.5 rounded-md font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              config.mode === 'FIRMA_EC' && config.qrMode === 'WEB_URL'
+                ? 'bg-[#00529b] text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+            title="QR con enlace web directo al validador en línea"
+          >
+            QR Web
           </button>
           <label
             className={`px-2 py-0.5 rounded-md font-bold flex items-center gap-1 cursor-pointer transition-colors ${
@@ -380,7 +375,7 @@ export function DoctorSignatureBox({
           </label>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => {
@@ -388,21 +383,33 @@ export function DoctorSignatureBox({
               setP12ModalOpen(true)
             }}
             className="px-2 py-0.5 rounded border border-[#00529b]/40 bg-sky-50 text-[#00529b] hover:bg-sky-100 font-bold flex items-center gap-1 cursor-pointer"
-            title="Vincular tu archivo .p12 una sola vez para firmar automáticamente todos los certificados"
+            title="Vincular tu archivo .p12 una sola vez para firmar criptográficamente todos los PDF"
           >
             <KeyRound className="w-3 h-3" />
-            {config.p12Meta ? 'Certificado .p12 vinculado ✓' : 'Vincular .p12 (1 sola vez)'}
+            {config.p12Creds ? 'Certificado .p12 activo ✓' : 'Vincular .p12 (1 vez)'}
           </button>
+          {signedPdfPayload && (
+            <button
+              type="button"
+              disabled={downloadingSignedPdf}
+              onClick={() => void handleDownloadPadesSignedPdf()}
+              className="px-2 py-0.5 rounded border border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Descarga el PDF firmado criptográficamente con tu .p12 para validarlo en el programa FirmaEC"
+            >
+              <FileDown className="w-3 h-3" />
+              {downloadingSignedPdf ? 'Firmando PDF...' : 'PDF Firmado (FirmaEC)'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setVerifyPreviewOpen(v => !v)}
             className="px-1.5 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold flex items-center gap-0.5 cursor-pointer"
-            title="Ver ficha de validación que abre el código QR al escanearlo"
+            title="Ver datos exactos codificados en el QR"
           >
             <ExternalLink className="w-3 h-3" />
-            Validar QR
+            Ver QR
           </button>
-          {(config.imageDataUrl || config.p12Meta) && (
+          {(config.imageDataUrl || config.p12Creds) && (
             <button
               type="button"
               onClick={() => saveSignatureConfig(DEFAULT_SIGNATURE_CONFIG)}
@@ -415,7 +422,7 @@ export function DoctorSignatureBox({
         </div>
       </div>
 
-      {/* Inline QR Validation Preview Card (shows what the phone sees when scanning) */}
+      {/* Inline QR Validation Preview Card */}
       {verifyPreviewOpen && (
         <div
           data-print-hide
@@ -424,7 +431,7 @@ export function DoctorSignatureBox({
           <div className="flex items-center justify-between">
             <span className="font-extrabold text-emerald-800 flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              FIRMA ELECTRÓNICA VÁLIDA · VERIFICACIÓN FIRMAEC / SALUD123
+              CONTENIDO DEL QR OFICIAL FIRMAEC (MINTEL)
             </span>
             <button
               type="button"
@@ -434,33 +441,14 @@ export function DoctorSignatureBox({
               Cerrar
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-slate-700">
-            <p>
-              <strong>Firmante:</strong> {config.signerName}
-            </p>
-            <p className="mono">
-              <strong>Cédula / ID:</strong> {config.signerCedula}
-            </p>
-            <p className="sm:col-span-2">
-              <strong>Entidad Certificadora:</strong> {config.issuerName}
-            </p>
-            <p className="mono">
-              <strong>Serial X.509:</strong> {config.serialNumber}
-            </p>
-            <p className="mono">
-              <strong>Documento:</strong> {documentFolio}
-            </p>
-            {collaboratorName && (
-              <p className="sm:col-span-2">
-                <strong>Paciente Evaluado:</strong> {collaboratorName} (CI {collaboratorCedula}) ·{' '}
-                <strong>{aptitudLabel || 'EVALUADO'}</strong>
-              </p>
-            )}
-          </div>
-          <p className="text-[9.5px] text-emerald-700 pt-0.5">
-            ✓ Al escanear este QR con la cámara de tu celular, se abrirá esta página oficial de
-            validación en línea (asegúrate de hacer <code>git push</code> para que esté publicada en
-            GitHub Pages).
+          <pre className="mono text-[9.5px] bg-white p-2 rounded border border-emerald-200 text-slate-800 whitespace-pre-wrap">
+            {firmaEcMintelQrText}
+          </pre>
+          <p className="text-[9.5px] text-emerald-800">
+            <strong>¿Cómo validarlo en el programa FirmaEC sin novedades?</strong> Haz clic en el
+            botón verde <strong>&ldquo;PDF Firmado (FirmaEC)&rdquo;</strong> arriba para descargar
+            el archivo <code>{documentFolio}-firmado.pdf</code> con tu firma criptográfica PKCS#7 /
+            X.509 incrustada y ábrelo en la pestaña <strong>Verificar Documento</strong> de FirmaEC.
           </p>
         </div>
       )}
@@ -475,7 +463,7 @@ export function DoctorSignatureBox({
           <div className="flex items-center justify-between">
             <span className="font-extrabold text-[#00529b] flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Vincular Certificado .p12 (FirmaEC · 1 sola vez)
+              Desbloquear y Vincular Certificado .p12 (1 sola vez)
             </span>
             <button
               type="button"
@@ -488,8 +476,9 @@ export function DoctorSignatureBox({
           <p className="text-[10px] text-slate-600 leading-snug">
             Selecciona tu archivo <strong>.p12</strong> (ej.{' '}
             <code className="mono">cert-CEDENO-ZAMBRANO-LENEKER-NEIL65.p12</code>) e ingresa tu
-            contraseña una única vez. Se procesa <strong>100% en tu navegador</strong> y genera un
-            código QR real verificable con la cámara del celular.
+            contraseña real. El navegador extraerá tu certificado X.509 y llave privada con{' '}
+            <code>node-forge</code> para firmar criptográficamente tus PDF (PAdES) y que{' '}
+            <strong>FirmaEC</strong> los valide sin novedades.
           </p>
 
           <div className="space-y-1.5">
@@ -510,7 +499,7 @@ export function DoctorSignatureBox({
 
             <label className="block">
               <span className="text-[10px] font-bold text-slate-700 block mb-0.5">
-                2. Contraseña de la Firma Electrónica *
+                2. Contraseña de tu Firma Electrónica (.p12) *
               </span>
               <div className="relative">
                 <Lock className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -518,7 +507,7 @@ export function DoctorSignatureBox({
                   type="password"
                   value={p12Password}
                   onChange={e => setP12Password(e.target.value)}
-                  placeholder="Contraseña de tu archivo .p12"
+                  placeholder="Contraseña real de tu archivo .p12"
                   className="w-full pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900"
                 />
               </div>
@@ -545,13 +534,13 @@ export function DoctorSignatureBox({
               className="px-3 py-1 rounded-lg bg-[#00529b] text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               <CheckCircle2 className="w-3 h-3" />
-              {p12Loading ? 'Verificando .p12...' : 'Vincular y Guardar Firma'}
+              {p12Loading ? 'Desencriptando .p12...' : 'Vincular y Activar Firma PAdES'}
             </button>
           </div>
         </form>
       )}
 
-      {/* Signature Visual Area (Printed on PDF & shown on screen) */}
+      {/* Signature Visual Area (Printed on PDF & shown on screen - Official FirmaEC Stamp layout) */}
       <div className="flex items-center justify-center min-h-[88px] px-2">
         {config.mode === 'IMAGE' && config.imageDataUrl ? (
           <img
@@ -560,9 +549,9 @@ export function DoctorSignatureBox({
             className="max-h-20 max-w-[260px] object-contain mx-auto"
           />
         ) : (
-          <div className="print-keep-colors inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50/90 text-left max-w-[340px]">
+          <div className="print-keep-colors inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50/90 text-left max-w-[345px]">
             <RealScannableQr
-              qrContent={qrUrl}
+              qrContent={activeQrContent}
               onClickPreview={() => setVerifyPreviewOpen(v => !v)}
             />
             <div className="leading-tight space-y-0.5 min-w-0">
@@ -578,11 +567,11 @@ export function DoctorSignatureBox({
                 </span>
                 <span className="mono text-[8px] text-slate-600">CI {config.signerCedula}</span>
               </div>
-              <p className="mono text-[7px] text-slate-500 truncate">
-                Serial: {config.serialNumber} · {stampTimestamp}
+              <p className="mono text-[7.5px] font-semibold text-slate-700 truncate">
+                Fecha: {stampTimestamp}
               </p>
-              <p className="text-[7px] font-bold text-emerald-700">
-                ✓ Escanea el QR para validar autenticidad
+              <p className="text-[7px] font-bold text-[#00529b]">
+                Validar con: www.firmadigital.gob.ec
               </p>
             </div>
           </div>

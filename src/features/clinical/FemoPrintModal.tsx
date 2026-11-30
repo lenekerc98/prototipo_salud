@@ -380,10 +380,34 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
               medicoMsp={evaluation.medicoMsp}
               documentFolio={evaluation.folio}
               issueDate={evaluation.evaluationDate}
+              signedAt={evaluation.signedAt}
               collaboratorName={`${collaborator.nombres} ${collaborator.apellidos}`}
               collaboratorCedula={collaborator.cedula}
               companyName={company.razonSocial}
               aptitudLabel={apt.label}
+              signedPdfPayload={{
+                documentType: 'FICHA_FEMO',
+                folio: evaluation.folio,
+                verificationCode: evaluation.folio,
+                companyName: company.razonSocial,
+                companyRuc: company.ruc,
+                companyCiiu: company.ciiu,
+                sucursal: company.sucursalVeris,
+                evaluationTypeLabel: evalMeta.short.toUpperCase(),
+                collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
+                collaboratorCedula: collaborator.cedula,
+                collaboratorSex: collaborator.sexo === 'M' ? 'Masculino' : 'Femenino',
+                puestoTrabajo: evaluation.puestoEvaluado,
+                area: collaborator.area,
+                aptitudLabel: apt.label,
+                detalleLimitaciones:
+                  evaluation.detalleLimitaciones || 'Sin restricciones especificas.',
+                recomendaciones: evaluation.recomendaciones,
+                eppList: evaluation.eppRecomendado,
+                medicoNombre: evaluation.medicoNombre,
+                medicoEspecialidad: evaluation.medicoEspecialidad,
+                medicoMsp: evaluation.medicoMsp,
+              }}
             />
             <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[155px]">
               <div className="flex-1 flex items-end justify-center pb-2">
