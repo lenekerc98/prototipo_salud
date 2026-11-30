@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Printer, ShieldCheck, X, CheckCircle2, FileText } from 'lucide-react'
 import {
   APTITUDE_META,
@@ -25,7 +26,7 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
     ([, list]) => list.length > 0,
   )
 
-  return (
+  return createPortal(
     <div className="print-document-overlay fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-slate-950/65 backdrop-blur-xs overflow-y-auto">
       <div className="print-document-sheet w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden bg-white text-slate-900 border-slate-200 my-auto">
         {/* Top Action Bar (Hidden on print) */}
@@ -440,6 +441,7 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

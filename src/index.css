@@ -237,11 +237,12 @@ h4,
     overflow: visible !important;
   }
 
-  body:has(.print-document-overlay) #root > *:not(.print-document-overlay) {
+  /* When a certificate or FEMO print modal is mounted directly on document.body via createPortal, hide #root */
+  body:has(> .print-document-overlay) > #root {
     display: none !important;
   }
 
-  body:has(.print-document-overlay) [data-print-hide] {
+  body:has(> .print-document-overlay) [data-print-hide] {
     display: none !important;
   }
 
@@ -251,6 +252,7 @@ h4,
     display: block !important;
     width: 100% !important;
     height: auto !important;
+    min-height: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
