@@ -203,8 +203,18 @@ export function DoctorSignatureBox({
 
   useEffect(() => {
     const handler = () => setConfig(loadSignatureConfig())
+    const openLinkHandler = () => {
+      setP12Error(
+        'Para descargar el PDF firmado criptográficamente (PAdES) y validarlo en FirmaEC 5.3.0, selecciona tu archivo .p12 e ingresa tu contraseña una sola vez.',
+      )
+      setP12ModalOpen(true)
+    }
     window.addEventListener('salud123-signature-updated', handler)
-    return () => window.removeEventListener('salud123-signature-updated', handler)
+    window.addEventListener('salud123-open-p12-modal', openLinkHandler)
+    return () => {
+      window.removeEventListener('salud123-signature-updated', handler)
+      window.removeEventListener('salud123-open-p12-modal', openLinkHandler)
+    }
   }, [])
 
   function updateConfig(partial: Partial<SignatureConfig>) {

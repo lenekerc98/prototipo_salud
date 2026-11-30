@@ -12,12 +12,11 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl } from '@/components/BrandMark'
-import { getCompanyDisplayName, MSP_AGREEMENT_LABEL, ROLE_META } from '@/domain/catalogs'
-import type { UserRole } from '@/domain/types'
+import { getCompanyDisplayName, getRoleMeta, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
 import { useApp } from '@/store/AppContext'
 
 export function AuthPage() {
-  const { db, theme, toggleTheme, loginStaff, loginCollaborator } = useApp()
+  const { db, rolesCatalog, theme, toggleTheme, loginStaff, loginCollaborator } = useApp()
   const [tab, setTab] = useState<'staff' | 'collaborator'>('staff')
 
   // Staff form
@@ -258,23 +257,20 @@ export function AuthPage() {
 
                 {/* Role Pills Preview */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                  {(Object.keys(ROLE_META) as UserRole[]).map(roleKey => {
-                    const meta = ROLE_META[roleKey]
-                    return (
-                      <div
-                        key={roleKey}
-                        className="rounded-lg px-2 py-1.5 border text-center"
-                        style={{ background: meta.bg, borderColor: meta.border }}
+                  {rolesCatalog.map(meta => (
+                    <div
+                      key={meta.id}
+                      className="rounded-lg px-2 py-1.5 border text-center"
+                      style={{ background: meta.bg, borderColor: meta.border }}
+                    >
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wide truncate"
+                        style={{ color: meta.color }}
                       >
-                        <p
-                          className="text-[10px] font-bold uppercase tracking-wide truncate"
-                          style={{ color: meta.color }}
-                        >
-                          {meta.shortLabel}
-                        </p>
-                      </div>
-                    )
-                  })}
+                        {meta.shortLabel}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Credentials Form */}
@@ -336,7 +332,7 @@ export function AuthPage() {
                     {db.users
                       .filter(u => u.active)
                       .map(u => {
-                        const meta = ROLE_META[u.role]
+                        const meta = getRoleMeta(u.role, rolesCatalog)
                         return (
                           <button
                             key={u.id}

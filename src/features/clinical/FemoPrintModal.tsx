@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, ShieldCheck, X, CheckCircle2, FileText } from 'lucide-react'
+import { Printer, ShieldCheck, X, CheckCircle2, FileText, FileDown } from 'lucide-react'
 import {
   APTITUDE_META,
   BRAND_NAME,
@@ -10,7 +11,15 @@ import {
 } from '@/domain/catalogs'
 import { ALERT_LEVEL_META, evaluateExamResult } from '@/domain/examEvaluator'
 import type { Collaborator, Company, FemoEvaluation } from '@/domain/types'
-import { DoctorSignatureBox } from '@/features/certificates/DoctorSignatureBox'
+import {
+  DoctorSignatureBox,
+  loadSignatureConfig,
+} from '@/features/certificates/DoctorSignatureBox'
+import {
+  generateAndSignPadesPdf,
+  type SignedDocumentPayload,
+} from '@/infrastructure/p12PdfSigner'
+import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
 
 interface Props {
   evaluation: FemoEvaluation
@@ -25,6 +34,62 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
   const allRiskEntries = Object.entries(evaluation.factoresRiesgo).filter(
     ([, list]) => list.length > 0,
   )
+  const [signingTop, setSigningTop] = useState(false)
+
+  const signedPdfPayload: Omit<SignedDocumentPayload, 'signedAtIso'> = {
+    documentType: 'FICHA_FEMO',
+    folio: evaluation.folio,
+    verificationCode: evaluation.folio,
+    companyName: company.razonSocial,
+    companyRuc: company.ruc,
+    companyCiiu: company.ciiu,
+    sucursal: company.sucursalVeris,
+    evaluationTypeLabel: evalMeta.short.toUpperCase(),
+    collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
+    collaboratorCedula: collaborator.cedula,
+    collaboratorSex: collaborator.sexo === 'M' ? 'Masculino' : 'Femenino',
+    puestoTrabajo: evaluation.puestoEvaluado,
+    area: collaborator.area,
+    aptitudLabel: apt.label,
+    detalleLimitaciones:
+      evaluation.detalleLimitaciones || 'Sin restricciones especificas.',
+    recomendaciones: evaluation.recomendaciones,
+    eppList: evaluation.eppRecomendado,
+    medicoNombre: evaluation.medicoNombre,
+    medicoEspecialidad: evaluation.medicoEspecialidad,
+    medicoMsp: evaluation.medicoMsp,
+  }
+
+  async function handleTopDownloadSignedPdf() {
+    const cfg = loadSignatureConfig()
+    if (!cfg.p12Creds) {
+      window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
+      return
+    }
+    setSigningTop(true)
+    try {
+      const pdfBytes = await generateAndSignPadesPdf(
+        {
+          ...signedPdfPayload,
+          signedAtIso: evaluation.signedAt || formatEcuadorIsoTimestamp(new Date()),
+        },
+        cfg.p12Creds,
+      )
+      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${evaluation.folio}-firmado.pdf`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Error al generar PDF firmado.')
+    } finally {
+      setSigningTop(false)
+    }
+  }
 
   return createPortal(
     <div className="print-document-overlay fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-slate-950/65 backdrop-blur-xs overflow-y-auto">
@@ -40,14 +105,24 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
               Ficha Oficial FEMO MSP · {evaluation.folio} ({evalMeta.short})
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={signingTop}
+              onClick={() => void handleTopDownloadSignedPdf()}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              title="Descarga el PDF firmado criptográficamente con tu archivo .p12 (PAdES) para validarlo en FirmaEC 5.3.0"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              {signingTop ? 'Firmando PDF...' : 'Descargar PDF Firmado (.p12 FirmaEC)'}
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00529b] hover:bg-[#003e78] flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#00529b] border border-[#00529b]/30 bg-white hover:bg-sky-50 flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              Imprimir Ficha FEMO Completa (A4 / PDF)
+              Imprimir Papel
             </button>
             <button
               type="button"

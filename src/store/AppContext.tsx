@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import {
   addMonthsIso,
+  DEFAULT_ROLES,
   getCompanyDisplayName,
   getPeriodOptionsForPackage,
+  getRoleMeta,
   resolveOrderPeriodKey,
   resolvePackagePeriodicity,
-  ROLE_META,
+  VERIS_BRANCHES,
 } from '@/domain/catalogs'
 import type {
   AppDatabase,
@@ -19,6 +21,7 @@ import type {
   ExamOrder,
   ExamOrderItem,
   FemoEvaluation,
+  RoleDefinition,
   ScannedLabPhoto,
   UserAccount,
   VitalSigns,
@@ -64,7 +67,11 @@ interface AppContextValue {
   // Data lifecycle
   resetToSeed: () => void
   clearOperations: () => void
-  // Companies
+  // Companies & Clinic Branches
+  clinicBranches: string[]
+  addClinicBranch: (branchName: string) => void
+  updateClinicBranch: (oldName: string, newName: string) => void
+  deleteClinicBranch: (branchName: string) => void
   addCompany: (company: Omit<Company, 'id' | 'createdAt'>) => Company
   updateCompany: (company: Company) => void
   deleteCompany: (companyId: string) => void
@@ -118,9 +125,13 @@ interface AppContextValue {
     },
   ) => { femo: FemoEvaluation; certificate?: AptitudeCertificate }
   // Users & roles
+  rolesCatalog: RoleDefinition[]
   addUser: (user: Omit<UserAccount, 'id'>) => void
   updateUser: (user: UserAccount) => void
   deleteUser: (userId: string) => void
+  addRole: (role: RoleDefinition) => void
+  updateRole: (role: RoleDefinition) => void
+  deleteRole: (roleId: string) => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -202,11 +213,88 @@ export function AppProvider({
     setToasts(prev => prev.filter(t => t.id !== id))
   }
 
+  const clinicBranches = useMemo<string[]>(() => {
+    return db.clinicBranches && db.clinicBranches.length > 0
+      ? db.clinicBranches
+      : [...VERIS_BRANCHES]
+  }, [db.clinicBranches])
+
+  function addClinicBranch(branchName: string) {
+    const clean = branchName.trim()
+    if (!clean) return
+    setDb(prev => {
+      const current =
+        prev.clinicBranches && prev.clinicBranches.length > 0
+          ? prev.clinicBranches
+          : [...VERIS_BRANCHES]
+      if (current.some(b => b.toLowerCase() === clean.toLowerCase())) return prev
+      return {
+        ...prev,
+        clinicBranches: [...current, clean],
+      }
+    })
+    notify('success', 'Central / Sede agregada', clean)
+  }
+
+  function updateClinicBranch(oldName: string, newName: string) {
+    const clean = newName.trim()
+    if (!clean || clean === oldName) return
+    setDb(prev => {
+      const current =
+        prev.clinicBranches && prev.clinicBranches.length > 0
+          ? prev.clinicBranches
+          : [...VERIS_BRANCHES]
+      return {
+        ...prev,
+        clinicBranches: current.map(b => (b === oldName ? clean : b)),
+        companies: prev.companies.map(c =>
+          c.sucursalVeris === oldName ? { ...c, sucursalVeris: clean } : c,
+        ),
+        examOrders: prev.examOrders.map(o =>
+          o.branch === oldName ? { ...o, branch: clean } : o,
+        ),
+      }
+    })
+    notify('success', 'Central / Sede actualizada', `${oldName} → ${clean}`)
+  }
+
+  function deleteClinicBranch(branchName: string) {
+    if (clinicBranches.length <= 1) {
+      notify('warn', 'Debe existir al menos 1 sede/central activa en la clínica')
+      return
+    }
+    setDb(prev => {
+      const current =
+        prev.clinicBranches && prev.clinicBranches.length > 0
+          ? prev.clinicBranches
+          : [...VERIS_BRANCHES]
+      return {
+        ...prev,
+        clinicBranches: current.filter(b => b !== branchName),
+      }
+    })
+    notify('warn', 'Central / Sede eliminada', branchName)
+  }
+
+  const rolesCatalog = useMemo<RoleDefinition[]>(() => {
+    const saved = db.roles ?? []
+    const merged: RoleDefinition[] = DEFAULT_ROLES.map(def => {
+      const override = saved.find(r => r.id === def.id)
+      return override ? { ...def, ...override, isSystem: true } : def
+    })
+    for (const custom of saved) {
+      if (!merged.some(m => m.id === custom.id)) {
+        merged.push(custom)
+      }
+    }
+    return merged
+  }, [db.roles])
+
   function actorMeta() {
     if (session?.mode === 'staff' && session.user) {
       return {
         userName: session.user.name,
-        userRole: ROLE_META[session.user.role].label,
+        userRole: getRoleMeta(session.user.role, rolesCatalog).label,
       }
     }
     return { userName: 'Sistema', userRole: 'Plataforma' }
@@ -245,6 +333,7 @@ export function AppProvider({
 
   function loginStaff(user: UserAccount) {
     setSession({ mode: 'staff', user })
+    const rMeta = getRoleMeta(user.role, rolesCatalog)
     setDb(prev => ({
       ...prev,
       auditLogs: [
@@ -252,11 +341,11 @@ export function AppProvider({
           id: `aud-login-${Date.now()}`,
           timestamp: nowStamp(),
           userName: user.name,
-          userRole: ROLE_META[user.role].label,
+          userRole: rMeta.label,
           companyId: user.companyIds[0],
           module: 'AUTH',
           action: 'INICIO_SESION',
-          detail: `Acceso al sistema con perfil ${ROLE_META[user.role].label} (${user.email}).`,
+          detail: `Acceso al sistema con perfil ${rMeta.label} (${user.email}).`,
           severity: 'INFO' as const,
         },
         ...prev.auditLogs,
@@ -1020,6 +1109,7 @@ export function AppProvider({
 
   function addUser(input: Omit<UserAccount, 'id'>) {
     const user: UserAccount = { ...input, id: `usr-${Date.now()}` }
+    const rMeta = getRoleMeta(user.role, rolesCatalog)
     setDb(prev => ({
       ...prev,
       users: [user, ...prev.users],
@@ -1027,14 +1117,15 @@ export function AppProvider({
         companyId: user.companyIds[0],
         module: 'USUARIOS',
         action: 'USUARIO_CREADO',
-        detail: `Creado usuario ${user.name} (${user.email}) con rol ${ROLE_META[user.role].label}.`,
+        detail: `Creado usuario ${user.name} (${user.email}) con rol ${rMeta.label}.`,
         severity: 'SUCCESS',
       }),
     }))
-    notify('success', 'Usuario creado', `${user.name} · ${ROLE_META[user.role].shortLabel}`)
+    notify('success', 'Usuario creado', `${user.name} · ${rMeta.shortLabel}`)
   }
 
   function updateUser(user: UserAccount) {
+    const rMeta = getRoleMeta(user.role, rolesCatalog)
     setDb(prev => ({
       ...prev,
       users: prev.users.map(u => (u.id === user.id ? user : u)),
@@ -1042,7 +1133,7 @@ export function AppProvider({
         companyId: user.companyIds[0],
         module: 'USUARIOS',
         action: 'USUARIO_ACTUALIZADO',
-        detail: `Actualizados permisos/estado de ${user.name} (${ROLE_META[user.role].label}).`,
+        detail: `Actualizados permisos/estado de ${user.name} (${rMeta.label}).`,
         severity: 'INFO',
       }),
     }))
@@ -1064,6 +1155,76 @@ export function AppProvider({
     notify('warn', 'Usuario eliminado')
   }
 
+  function addRole(role: RoleDefinition) {
+    setDb(prev => {
+      const current = prev.roles ?? [...DEFAULT_ROLES]
+      const exists = current.some(r => r.id === role.id)
+      const nextRoles = exists
+        ? current.map(r => (r.id === role.id ? role : r))
+        : [...current, role]
+      return {
+        ...prev,
+        roles: nextRoles,
+        auditLogs: appendAudit(prev, {
+          module: 'USUARIOS',
+          action: 'ROL_CREADO',
+          detail: `Creado rol "${role.label}" (${role.modules.length} módulos habilitados).`,
+          severity: 'SUCCESS',
+        }),
+      }
+    })
+    notify('success', 'Rol creado', `${role.label} (${role.modules.length} módulos)`)
+  }
+
+  function updateRole(role: RoleDefinition) {
+    setDb(prev => {
+      const current = prev.roles ?? [...DEFAULT_ROLES]
+      const exists = current.some(r => r.id === role.id)
+      const nextRoles = exists
+        ? current.map(r => (r.id === role.id ? role : r))
+        : [...current, role]
+      return {
+        ...prev,
+        roles: nextRoles,
+        auditLogs: appendAudit(prev, {
+          module: 'USUARIOS',
+          action: 'ROL_MODIFICADO',
+          detail: `Modificado rol "${role.label}" (${role.modules.length} módulos habilitados).`,
+          severity: 'INFO',
+        }),
+      }
+    })
+    notify('success', 'Rol actualizado', `${role.label} · ${role.modules.length} módulos`)
+  }
+
+  function deleteRole(roleId: string) {
+    const target = rolesCatalog.find(r => r.id === roleId)
+    if (target?.isSystem) {
+      notify('warn', 'Los roles base del sistema solo pueden editarse, no eliminarse')
+      return
+    }
+    const inUse = db.users.some(u => u.role === roleId)
+    if (inUse) {
+      notify(
+        'warn',
+        'No se puede eliminar este rol',
+        'Hay usuarios asignados a este rol. Cámbiales de rol primero.',
+      )
+      return
+    }
+    setDb(prev => ({
+      ...prev,
+      roles: (prev.roles ?? []).filter(r => r.id !== roleId),
+      auditLogs: appendAudit(prev, {
+        module: 'USUARIOS',
+        action: 'ROL_ELIMINADO',
+        detail: `Eliminado rol personalizado "${target?.label ?? roleId}".`,
+        severity: 'WARN',
+      }),
+    }))
+    notify('warn', 'Rol eliminado')
+  }
+
   const value = useMemo<AppContextValue>(
     () => ({
       db,
@@ -1081,6 +1242,10 @@ export function AppProvider({
       logout,
       resetToSeed,
       clearOperations,
+      clinicBranches,
+      addClinicBranch,
+      updateClinicBranch,
+      deleteClinicBranch,
       addCompany,
       updateCompany,
       deleteCompany,
@@ -1099,12 +1264,16 @@ export function AppProvider({
       updateExamOrderLab,
       deleteExamOrder,
       saveFemoEvaluation,
+      rolesCatalog,
       addUser,
       updateUser,
       deleteUser,
+      addRole,
+      updateRole,
+      deleteRole,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [db, session, theme, autoResetOnBoot, bootWasReset, toasts],
+    [db, session, theme, autoResetOnBoot, bootWasReset, toasts, rolesCatalog, clinicBranches],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

@@ -16,8 +16,8 @@ import {
   X,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
-import { ROLE_META } from '@/domain/catalogs'
-import type { UserRole } from '@/domain/types'
+import { getRoleMeta } from '@/domain/catalogs'
+import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/admin/UsersRolesView'
 import { AuditComplianceView } from '@/features/audit/AuditComplianceView'
 import { AuthPage } from '@/features/auth/AuthPage'
@@ -32,27 +32,17 @@ import { LabResultsView } from '@/features/lab/LabResultsView'
 import { PayrollView } from '@/features/payroll/PayrollView'
 import { useApp } from '@/store/AppContext'
 
-type NavView =
-  | 'dashboard'
-  | 'companies'
-  | 'payroll'
-  | 'exams'
-  | 'lab'
-  | 'clinical'
-  | 'certificates'
-  | 'audit'
-  | 'users'
+type NavView = AppModuleId
 
 interface NavItem {
   id: NavView
   label: string
   icon: typeof LayoutDashboard
-  roles: UserRole[]
   badge?: number
 }
 
 export default function App() {
-  const { db, session, theme, toggleTheme, loginStaff, logout } = useApp()
+  const { db, rolesCatalog, session, theme, toggleTheme, loginStaff, logout } = useApp()
   const [activeView, setActiveView] = useState<NavView>('dashboard')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showQrVerifier, setShowQrVerifier] = useState(() => {
@@ -84,63 +74,55 @@ export default function App() {
         id: 'dashboard',
         label: 'Resumen General',
         icon: LayoutDashboard,
-        roles: ['superadmin', 'medico', 'laboratorio', 'admin_empresa', 'auditor'],
       },
       {
         id: 'companies',
         label: 'Empresas Convenio',
         icon: Building2,
-        roles: ['superadmin', 'medico', 'auditor'],
       },
       {
         id: 'payroll',
         label: 'Nómina por Empresa',
         icon: FileSpreadsheet,
-        roles: ['superadmin', 'admin_empresa', 'medico'],
       },
       {
         id: 'exams',
         label: 'Exámenes por Empresa',
         icon: FlaskConical,
-        roles: ['superadmin', 'admin_empresa'],
       },
       {
         id: 'lab',
         label: 'Laboratorio / Resultados',
         icon: Microscope,
-        roles: ['superadmin', 'laboratorio', 'medico'],
         badge: pendingLabCount || undefined,
       },
       {
         id: 'clinical',
         label: 'Historia Clínica · FEMO',
         icon: Stethoscope,
-        roles: ['superadmin', 'medico'],
         badge: readyDoctorCount || undefined,
       },
       {
         id: 'certificates',
         label: 'Certificados de Aptitud',
         icon: FileCheck2,
-        roles: ['superadmin', 'medico', 'admin_empresa', 'auditor'],
       },
       {
         id: 'audit',
         label: 'Cumplimiento y Auditoría',
         icon: BarChart3,
-        roles: ['superadmin', 'auditor'],
       },
       {
         id: 'users',
         label: 'Usuarios y Roles',
         icon: UserCog,
-        roles: ['superadmin'],
       },
     ]
 
     if (!currentUser) return []
-    return all.filter(item => item.roles.includes(currentUser.role))
-  }, [currentUser, pendingLabCount, readyDoctorCount])
+    const roleDef = getRoleMeta(currentUser.role, rolesCatalog)
+    return all.filter(item => roleDef.modules.includes(item.id))
+  }, [currentUser, pendingLabCount, readyDoctorCount, rolesCatalog])
 
   if (showQrVerifier) {
     return (
@@ -185,7 +167,7 @@ export default function App() {
     ? activeView
     : navItems[0]?.id ?? 'dashboard'
 
-  const roleMeta = ROLE_META[currentUser.role]
+  const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
 
   function handleQuickSwitchUser(userId: string) {
     const nextUser = db.users.find(u => u.id === userId)
@@ -314,7 +296,8 @@ export default function App() {
                 .filter(u => u.active)
                 .map(u => (
                   <option key={u.id} value={u.id}>
-                    {ROLE_META[u.role].shortLabel}: {u.companyName ?? u.name.split(' ')[0]}
+                    {getRoleMeta(u.role, rolesCatalog).shortLabel}:{' '}
+                    {u.companyName ?? u.name.split(' ')[0]}
                   </option>
                 ))}
             </select>

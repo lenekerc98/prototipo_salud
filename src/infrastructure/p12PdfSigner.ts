@@ -1,7 +1,6 @@
 import forge from 'node-forge'
 import {
   PDFArray,
-  PDFDict,
   PDFDocument,
   PDFHexString,
   PDFName,
@@ -172,6 +171,32 @@ function toPdfDate(d: Date): string {
   return `D:${year}${month}${day}${hours}${mins}${secs}-05'00'`
 }
 
+/**
+ * Replaces Unicode symbols outside the WinAnsi (Windows-1252) charset (like ≥, ≤, →, ✓)
+ * so pdf-lib's StandardFonts (Helvetica / Courier) never throw "WinAnsi cannot encode".
+ */
+function toWinAnsiSafe(text: string): string {
+  if (!text) return ''
+  return (
+    text
+      .replace(/≥/g, '>=')
+      .replace(/≤/g, '<=')
+      .replace(/≠/g, '!=')
+      .replace(/→|➔|➜/g, '->')
+      .replace(/←/g, '<-')
+      .replace(/✓|✔/g, 'OK')
+      .replace(/✗|✘/g, 'X')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\u2026/g, '...')
+      .replace(/[\r\n\t]+/g, ' ')
+      // Strip any remaining characters outside Latin-1 / WinAnsi printable range
+      // eslint-disable-next-line no-control-regex
+      .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+  )
+}
+
 export interface SignedDocumentPayload {
   documentType: 'CERTIFICADO_APTITUD' | 'FICHA_FEMO'
   folio: string
@@ -201,9 +226,33 @@ export interface SignedDocumentPayload {
  * signed with the user's real .p12 private key and certificate chain so FirmaEC & Adobe Acrobat validate it with zero errors.
  */
 export async function generateAndSignPadesPdf(
-  docData: SignedDocumentPayload,
+  rawDocData: SignedDocumentPayload,
   creds: UnlockedP12Credentials,
 ): Promise<Uint8Array> {
+  const docData: SignedDocumentPayload = {
+    ...rawDocData,
+    folio: toWinAnsiSafe(rawDocData.folio),
+    verificationCode: toWinAnsiSafe(rawDocData.verificationCode),
+    companyName: toWinAnsiSafe(rawDocData.companyName),
+    companyRuc: toWinAnsiSafe(rawDocData.companyRuc),
+    companyCiiu: toWinAnsiSafe(rawDocData.companyCiiu),
+    sucursal: toWinAnsiSafe(rawDocData.sucursal),
+    evaluationTypeLabel: toWinAnsiSafe(rawDocData.evaluationTypeLabel),
+    collaboratorFullName: toWinAnsiSafe(rawDocData.collaboratorFullName),
+    collaboratorCedula: toWinAnsiSafe(rawDocData.collaboratorCedula),
+    collaboratorSex: toWinAnsiSafe(rawDocData.collaboratorSex),
+    puestoTrabajo: toWinAnsiSafe(rawDocData.puestoTrabajo),
+    area: toWinAnsiSafe(rawDocData.area),
+    aptitudLabel: toWinAnsiSafe(rawDocData.aptitudLabel),
+    detalleLimitaciones: toWinAnsiSafe(rawDocData.detalleLimitaciones),
+    recomendaciones: toWinAnsiSafe(rawDocData.recomendaciones),
+    eppList: rawDocData.eppList.map(toWinAnsiSafe),
+    medicoNombre: toWinAnsiSafe(rawDocData.medicoNombre),
+    medicoEspecialidad: toWinAnsiSafe(rawDocData.medicoEspecialidad),
+    medicoMsp: toWinAnsiSafe(rawDocData.medicoMsp),
+  }
+  const safeSignerCn = toWinAnsiSafe(creds.cn)
+
   const pdfDoc = await PDFDocument.create()
   const page = pdfDoc.addPage([595.28, 841.89]) // A4
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
@@ -494,7 +543,7 @@ export async function generateAndSignPadesPdf(
   })
 
   // Split signer name into 2 lines as FirmaEC does
-  const nameTokens = creds.cn.split(' ')
+  const nameTokens = safeSignerCn.split(' ')
   const firstLine = nameTokens.slice(0, 2).join(' ')
   const secondLine = nameTokens.slice(2).join(' ')
   page.drawText(firstLine, {
@@ -534,7 +583,7 @@ export async function generateAndSignPadesPdf(
     thickness: 0.7,
     color: mutedSlate,
   })
-  page.drawText(`Dr(a). ${creds.cn}`, {
+  page.drawText(`Dr(a). ${safeSignerCn}`, {
     x: 58,
     y: boxY + 22,
     size: 7.5,
@@ -595,30 +644,35 @@ export async function generateAndSignPadesPdf(
   )
 
   // ─── Embed AcroForm Signature Dictionary (/Type /Sig /SubFilter /adbe.pkcs7.detached) ───
-  const SIGNATURE_HEX_MAX_LEN = 16384 // 8 KB DER signature buffer
+  const SIGNATURE_HEX_MAX_LEN = 24576 // 12 KB DER signature buffer
+  const BYTE_RANGE_PLACEHOLDER_NUM = 1234567890
   const byteRangePlaceholder = PDFArray.withContext(pdfDoc.context)
   byteRangePlaceholder.push(PDFNumber.of(0))
-  byteRangePlaceholder.push(PDFNumber.of(9999999999))
-  byteRangePlaceholder.push(PDFNumber.of(9999999999))
-  byteRangePlaceholder.push(PDFNumber.of(9999999999))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
 
   const signingDate = new Date(docData.signedAtIso)
+  const validSigningDate = Number.isNaN(signingDate.getTime()) ? new Date() : signingDate
+
+  // IMPORTANT: Use PDFName.of(...) for Type, Filter, SubFilter, FT, Subtype so pdf-lib serializes /Sig instead of (Sig)!
   const sigDict = pdfDoc.context.obj({
-    Type: 'Sig',
-    Filter: 'Adobe.PPKLite',
-    SubFilter: 'adbe.pkcs7.detached',
+    Type: PDFName.of('Sig'),
+    Filter: PDFName.of('Adobe.PPKLite'),
+    SubFilter: PDFName.of('adbe.pkcs7.detached'),
     ByteRange: byteRangePlaceholder,
     Contents: PDFHexString.of('0'.repeat(SIGNATURE_HEX_MAX_LEN)),
+    Name: PDFString.of(safeSignerCn),
     Reason: PDFString.of('Certificado Medico Ocupacional MSP'),
     Location: PDFString.of('Guayaquil - Ecuador'),
-    M: PDFString.of(toPdfDate(Number.isNaN(signingDate.getTime()) ? new Date() : signingDate)),
+    M: PDFString.of(toPdfDate(validSigningDate)),
   })
   const sigDictRef = pdfDoc.context.register(sigDict)
 
   const widgetDict = pdfDoc.context.obj({
-    Type: 'Annot',
-    Subtype: 'Widget',
-    FT: 'Sig',
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('Widget'),
+    FT: PDFName.of('Sig'),
     Rect: [45, boxY, 290, boxY + 115],
     V: sigDictRef,
     T: PDFString.of('Signature1'),
@@ -646,14 +700,15 @@ export async function generateAndSignPadesPdf(
   const contentsTag = `<${'0'.repeat(SIGNATURE_HEX_MAX_LEN)}>`
   const contentsStart = pdfLatin1.indexOf(contentsTag)
   if (contentsStart === -1) {
-    return pdfBytes
+    throw new Error('No se encontró el marcador /Contents de firma dentro del PDF.')
   }
   const contentsEnd = contentsStart + contentsTag.length
 
-  const brRegex = /\/ByteRange\s*\[\s*0\s+9999999999\s+9999999999\s+9999999999\s*\]/
+  const brRegex =
+    /\/ByteRange\s*\[\s*0\s+1234567890\s+1234567890\s+1234567890\s*\]/
   const brMatch = brRegex.exec(pdfLatin1)
   if (!brMatch) {
-    return pdfBytes
+    throw new Error('No se encontró el marcador /ByteRange dentro del PDF.')
   }
 
   const brOriginal = brMatch[0]
@@ -662,13 +717,11 @@ export async function generateAndSignPadesPdf(
   const range2 = contentsEnd
   const range3 = pdfBytes.length - contentsEnd
   const brReplacementRaw = `/ByteRange [${range0} ${range1} ${range2} ${range3}]`
-  if (brReplacementRaw.length <= brOriginal.length) {
-    const paddedBr = brReplacementRaw.padEnd(brOriginal.length, ' ')
-    pdfLatin1 =
-      pdfLatin1.slice(0, brMatch.index) +
-      paddedBr +
-      pdfLatin1.slice(brMatch.index + brOriginal.length)
-  }
+  const paddedBr = brReplacementRaw.padEnd(brOriginal.length, ' ')
+  pdfLatin1 =
+    pdfLatin1.slice(0, brMatch.index) +
+    paddedBr +
+    pdfLatin1.slice(brMatch.index + brOriginal.length)
 
   // Extract the signed byte ranges (everything except the <000...000> hex placeholder)
   const signedDataBinary = pdfLatin1.slice(0, contentsStart) + pdfLatin1.slice(contentsEnd)
@@ -697,7 +750,7 @@ export async function generateAndSignPadesPdf(
       },
       {
         type: forge.pki.oids.signingTime,
-        value: (Number.isNaN(signingDate.getTime()) ? new Date() : signingDate) as unknown as string,
+        value: validSigningDate as unknown as string,
       },
     ],
   })
@@ -707,7 +760,7 @@ export async function generateAndSignPadesPdf(
   const hexSig = forge.util.bytesToHex(derBytes).toUpperCase()
 
   if (hexSig.length > SIGNATURE_HEX_MAX_LEN) {
-    return pdfBytes
+    throw new Error('La cadena de certificados excede el bloque reservado para la firma PAdES.')
   }
 
   const paddedHexSig = `<${hexSig.padEnd(SIGNATURE_HEX_MAX_LEN, '0')}>`

@@ -56,6 +56,7 @@ export function CompanyExamsView({
 }: Props) {
   const {
     db,
+    clinicBranches,
     addExamPackage,
     updateExamPackage,
     deleteExamPackage,
@@ -121,13 +122,13 @@ export function CompanyExamsView({
   const [colSearch, setColSearch] = useState('')
   const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10))
   const [orderBranch, setOrderBranch] = useState(
-    activeCompany?.sucursalVeris ?? VERIS_BRANCHES[0],
+    activeCompany?.sucursalVeris ?? clinicBranches[0] ?? VERIS_BRANCHES[0],
   )
 
   // Edit existing order modal (reschedule / change branch / notes)
   const [editingOrder, setEditingOrder] = useState<ExamOrder | null>(null)
   const [editOrderDate, setEditOrderDate] = useState('')
-  const [editOrderBranch, setEditOrderBranch] = useState(VERIS_BRANCHES[0])
+  const [editOrderBranch, setEditOrderBranch] = useState(clinicBranches[0] ?? VERIS_BRANCHES[0])
   const [editOrderNotes, setEditOrderNotes] = useState('')
 
   // Create / Edit Package modal
@@ -265,7 +266,7 @@ export function CompanyExamsView({
     const chosen = pkg ?? packages[0]
     setOrderPackageId(chosen?.id ?? '')
     setColSearch('')
-    setOrderBranch(activeCompany?.sucursalVeris ?? VERIS_BRANCHES[0])
+    setOrderBranch(activeCompany?.sucursalVeris ?? clinicBranches[0] ?? VERIS_BRANCHES[0])
     if (chosen) {
       const opts = getPeriodOptionsForPackage(resolvePackagePeriodicity(chosen), 2026)
       const firstPeriodKey = opts[0]?.key ?? 'UNICO'
@@ -1187,7 +1188,7 @@ export function CompanyExamsView({
                           color: 'var(--foreground)',
                         }}
                       >
-                        {VERIS_BRANCHES.map(b => (
+                        {clinicBranches.map(b => (
                           <option key={b} value={b}>
                             {b}
                           </option>
@@ -1749,7 +1750,7 @@ export function CompanyExamsView({
                     color: 'var(--foreground)',
                   }}
                 >
-                  {VERIS_BRANCHES.map(b => (
+                  {clinicBranches.map(b => (
                     <option key={b} value={b}>
                       {b}
                     </option>

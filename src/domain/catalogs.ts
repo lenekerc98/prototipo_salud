@@ -1,10 +1,12 @@
 import type {
+  AppModuleId,
   AptitudeStatus,
   EvaluationType,
   ExamCatalogItem,
   PackagePeriodicity,
   PhysicalRegionEntry,
   PhysicalRegionKey,
+  RoleDefinition,
   UserRole,
 } from './types'
 
@@ -28,8 +30,88 @@ export function getCompanyDisplayName(
   return company.nombreComercial?.trim() || company.razonSocial
 }
 
+export const APP_MODULES_CATALOG: { id: AppModuleId; label: string; desc: string }[] = [
+  { id: 'dashboard', label: 'Resumen General', desc: 'KPIs globales y accesos rápidos' },
+  { id: 'companies', label: 'Empresas Convenio', desc: 'Gestión de empresas cliente' },
+  { id: 'payroll', label: 'Nómina por Empresa', desc: 'Carga de colaboradores y estados laborales' },
+  { id: 'exams', label: 'Exámenes por Empresa', desc: 'Planes/baterías y órdenes de exámenes' },
+  { id: 'lab', label: 'Laboratorio / Resultados', desc: 'Signos vitales, OCR y resultados clínicos' },
+  { id: 'clinical', label: 'Historia Clínica · FEMO', desc: 'Evaluaciones médicas MSP y CIE-10' },
+  { id: 'certificates', label: 'Certificados de Aptitud', desc: 'Descarga e impresión de certificados' },
+  { id: 'audit', label: 'Cumplimiento y Auditoría', desc: 'Bitácora de acciones y métricas MSP' },
+  { id: 'users', label: 'Usuarios y Roles', desc: 'Administración de cuentas y permisos RBAC' },
+]
+
+export const DEFAULT_ROLES: RoleDefinition[] = [
+  {
+    id: 'superadmin',
+    label: 'Superadministrador',
+    shortLabel: 'Superadmin',
+    desc: 'Todas las empresas, catálogos, roles y auditoría global',
+    color: '#00529b',
+    bg: 'rgba(0, 82, 155, 0.10)',
+    border: 'rgba(0, 82, 155, 0.30)',
+    modules: [
+      'dashboard',
+      'companies',
+      'payroll',
+      'exams',
+      'lab',
+      'clinical',
+      'certificates',
+      'audit',
+      'users',
+    ],
+    isSystem: true,
+  },
+  {
+    id: 'medico',
+    label: 'Médico Ocupacional',
+    shortLabel: 'Médico MSP',
+    desc: 'Historia clínica, fichas FEMO, diagnósticos CIE-10 y aptitud',
+    color: '#0d9488',
+    bg: 'rgba(13, 148, 136, 0.10)',
+    border: 'rgba(13, 148, 136, 0.30)',
+    modules: ['dashboard', 'companies', 'payroll', 'lab', 'clinical', 'certificates'],
+    isSystem: true,
+  },
+  {
+    id: 'laboratorio',
+    label: 'Laboratorio y Enfermería',
+    shortLabel: 'Laboratorio',
+    desc: 'Toma de signos vitales, carga de resultados de exámenes',
+    color: '#7c3aed',
+    bg: 'rgba(124, 58, 237, 0.10)',
+    border: 'rgba(124, 58, 237, 0.30)',
+    modules: ['dashboard', 'lab'],
+    isSystem: true,
+  },
+  {
+    id: 'admin_empresa',
+    label: 'Admin de Empresa (RRHH/SSO)',
+    shortLabel: 'Admin Empresa',
+    desc: 'Sube nómina, solicita exámenes y descarga certificados de su empresa',
+    color: '#d97706',
+    bg: 'rgba(217, 119, 6, 0.10)',
+    border: 'rgba(217, 119, 6, 0.32)',
+    modules: ['dashboard', 'payroll', 'exams', 'certificates'],
+    isSystem: true,
+  },
+  {
+    id: 'auditor',
+    label: 'Auditor SSO / Cumplimiento',
+    shortLabel: 'Auditor SSO',
+    desc: 'Indicadores estadísticos MSP/MDT y bitácora de auditoría',
+    color: '#0284c7',
+    bg: 'rgba(2, 132, 199, 0.10)',
+    border: 'rgba(2, 132, 199, 0.30)',
+    modules: ['dashboard', 'companies', 'certificates', 'audit'],
+    isSystem: true,
+  },
+]
+
 export const ROLE_META: Record<
-  UserRole,
+  string,
   {
     label: string
     shortLabel: string
@@ -38,47 +120,37 @@ export const ROLE_META: Record<
     bg: string
     border: string
   }
-> = {
-  superadmin: {
-    label: 'Superadministrador',
-    shortLabel: 'Superadmin',
-    desc: 'Todas las empresas, catálogos, roles y auditoría global',
+> = Object.fromEntries(
+  DEFAULT_ROLES.map(r => [
+    r.id,
+    {
+      label: r.label,
+      shortLabel: r.shortLabel,
+      desc: r.desc,
+      color: r.color,
+      bg: r.bg,
+      border: r.border,
+    },
+  ]),
+)
+
+export function getRoleMeta(
+  roleId: UserRole,
+  customRoles?: RoleDefinition[],
+): RoleDefinition {
+  const found =
+    customRoles?.find(r => r.id === roleId) ?? DEFAULT_ROLES.find(r => r.id === roleId)
+  if (found) return found
+  return {
+    id: roleId,
+    label: String(roleId),
+    shortLabel: String(roleId),
+    desc: 'Rol personalizado del sistema',
     color: '#00529b',
     bg: 'rgba(0, 82, 155, 0.10)',
     border: 'rgba(0, 82, 155, 0.30)',
-  },
-  medico: {
-    label: 'Médico Ocupacional',
-    shortLabel: 'Médico MSP',
-    desc: 'Historia clínica, fichas FEMO, diagnósticos CIE-10 y aptitud',
-    color: '#0d9488',
-    bg: 'rgba(13, 148, 136, 0.10)',
-    border: 'rgba(13, 148, 136, 0.30)',
-  },
-  laboratorio: {
-    label: 'Laboratorio y Enfermería',
-    shortLabel: 'Laboratorio',
-    desc: 'Toma de signos vitales, carga de resultados de exámenes',
-    color: '#7c3aed',
-    bg: 'rgba(124, 58, 237, 0.10)',
-    border: 'rgba(124, 58, 237, 0.30)',
-  },
-  admin_empresa: {
-    label: 'Admin de Empresa (RRHH/SSO)',
-    shortLabel: 'Admin Empresa',
-    desc: 'Sube nómina, solicita exámenes y descarga certificados de su empresa',
-    color: '#d97706',
-    bg: 'rgba(217, 119, 6, 0.10)',
-    border: 'rgba(217, 119, 6, 0.32)',
-  },
-  auditor: {
-    label: 'Auditor SSO / Cumplimiento',
-    shortLabel: 'Auditor SSO',
-    desc: 'Indicadores estadísticos MSP/MDT y bitácora de auditoría',
-    color: '#0284c7',
-    bg: 'rgba(2, 132, 199, 0.10)',
-    border: 'rgba(2, 132, 199, 0.30)',
-  },
+    modules: ['dashboard'],
+  }
 }
 
 export const EVALUATION_TYPE_META: Record<

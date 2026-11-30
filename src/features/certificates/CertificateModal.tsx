@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, ShieldCheck, X, CheckCircle2, FileCheck2 } from 'lucide-react'
+import { Printer, ShieldCheck, X, CheckCircle2, FileCheck2, FileDown } from 'lucide-react'
 import {
   APTITUDE_META,
   BRAND_NAME,
@@ -7,7 +8,15 @@ import {
   MSP_AGREEMENT_LABEL,
 } from '@/domain/catalogs'
 import type { AptitudeCertificate } from '@/domain/types'
-import { DoctorSignatureBox } from '@/features/certificates/DoctorSignatureBox'
+import {
+  DoctorSignatureBox,
+  loadSignatureConfig,
+} from '@/features/certificates/DoctorSignatureBox'
+import {
+  generateAndSignPadesPdf,
+  type SignedDocumentPayload,
+} from '@/infrastructure/p12PdfSigner'
+import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
 
 interface Props {
   certificate: AptitudeCertificate
@@ -17,6 +26,61 @@ interface Props {
 export function CertificateModal({ certificate, onClose }: Props) {
   const apt = APTITUDE_META[certificate.aptitud]
   const evalMeta = EVALUATION_TYPE_META[certificate.evaluationType]
+  const [signingTop, setSigningTop] = useState(false)
+
+  const signedPdfPayload: Omit<SignedDocumentPayload, 'signedAtIso'> = {
+    documentType: 'CERTIFICADO_APTITUD',
+    folio: certificate.folio,
+    verificationCode: certificate.verificationCode,
+    companyName: certificate.companyName,
+    companyRuc: certificate.companyRuc,
+    companyCiiu: certificate.companyCiiu,
+    sucursal: certificate.sucursal,
+    evaluationTypeLabel: evalMeta.short.toUpperCase(),
+    collaboratorFullName: certificate.collaboratorFullName,
+    collaboratorCedula: certificate.collaboratorCedula,
+    collaboratorSex: certificate.collaboratorSex === 'M' ? 'Masculino' : 'Femenino',
+    puestoTrabajo: certificate.puestoTrabajo,
+    area: certificate.area,
+    aptitudLabel: apt.label,
+    detalleLimitaciones: certificate.detalleLimitaciones,
+    recomendaciones: certificate.recomendacionesEmpresa,
+    eppList: certificate.eppRecomendado,
+    medicoNombre: certificate.medicoNombre,
+    medicoEspecialidad: certificate.medicoEspecialidad,
+    medicoMsp: certificate.medicoMsp,
+  }
+
+  async function handleTopDownloadSignedPdf() {
+    const cfg = loadSignatureConfig()
+    if (!cfg.p12Creds) {
+      window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
+      return
+    }
+    setSigningTop(true)
+    try {
+      const pdfBytes = await generateAndSignPadesPdf(
+        {
+          ...signedPdfPayload,
+          signedAtIso: certificate.signedAt || formatEcuadorIsoTimestamp(new Date()),
+        },
+        cfg.p12Creds,
+      )
+      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${certificate.folio}-firmado.pdf`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Error al generar PDF firmado.')
+    } finally {
+      setSigningTop(false)
+    }
+  }
 
   return createPortal(
     <div className="print-document-overlay fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-slate-950/65 backdrop-blur-xs overflow-y-auto">
@@ -32,14 +96,25 @@ export function CertificateModal({ certificate, onClose }: Props) {
               Certificado Oficial Generado Automáticamente · {certificate.folio}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={signingTop}
+              onClick={() => void handleTopDownloadSignedPdf()}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              title="Descarga el PDF firmado criptográficamente con tu archivo .p12 (PAdES) para validarlo en FirmaEC 5.3.0"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              {signingTop ? 'Firmando PDF...' : 'Descargar PDF Firmado (.p12 FirmaEC)'}
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00529b] hover:bg-[#003e78] flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#00529b] border border-[#00529b]/30 bg-white hover:bg-sky-50 flex items-center gap-1.5 cursor-pointer"
+              title="Impresión en papel (nota: Guardar como PDF del navegador no incluye firma criptográfica .p12)"
             >
               <Printer className="w-3.5 h-3.5" />
-              Imprimir / Guardar PDF
+              Imprimir Papel
             </button>
             <button
               type="button"

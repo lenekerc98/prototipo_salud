@@ -1,9 +1,34 @@
-export type UserRole =
+export type BuiltinUserRole =
   | 'superadmin'
   | 'medico'
   | 'laboratorio'
   | 'admin_empresa'
   | 'auditor'
+
+export type UserRole = BuiltinUserRole | (string & {})
+
+export type AppModuleId =
+  | 'dashboard'
+  | 'companies'
+  | 'payroll'
+  | 'exams'
+  | 'lab'
+  | 'clinical'
+  | 'certificates'
+  | 'audit'
+  | 'users'
+
+export interface RoleDefinition {
+  id: UserRole
+  label: string
+  shortLabel: string
+  desc: string
+  color: string
+  bg: string
+  border: string
+  modules: AppModuleId[]
+  isSystem?: boolean
+}
 
 export type EvaluationType = 'INGRESO' | 'PERIODICO' | 'REINTEGRO' | 'RETIRO'
 
@@ -67,6 +92,11 @@ export interface Company {
   actividadEconomica: string
   ciudad: string
   direccion: string
+  responsableNombre?: string
+  responsableCargo?: string
+  responsableCedula?: string
+  responsableEmail?: string
+  responsableTelefono?: string
   contactoNombre: string
   contactoEmail: string
   telefono: string
@@ -312,6 +342,8 @@ export interface AuditLogEntry {
 
 export interface AppDatabase {
   users: UserAccount[]
+  roles?: RoleDefinition[]
+  clinicBranches?: string[]
   companies: Company[]
   examCatalog: ExamCatalogItem[]
   examPackages: CompanyExamPackage[]
