@@ -60,10 +60,10 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
           </div>
         </div>
 
-        {/* Printable Official FEMO Document */}
-        <div className="p-6 sm:p-8 space-y-4 max-h-[84vh] overflow-y-auto print:max-h-none print:overflow-visible text-xs">
+        {/* Printable Official FEMO Document (Compact 1-page A4 on print) */}
+        <div className="p-6 sm:p-8 print:p-2.5 space-y-4 print:space-y-2 max-h-[84vh] overflow-y-auto print:max-h-none print:overflow-visible text-xs">
           {/* Official Header */}
-          <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-3">
+          <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-3 print:pb-2">
             <div className="flex items-center gap-3">
               <div
                 className="print-keep-colors w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
@@ -374,7 +374,7 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
           </div>
 
           {/* Signatures */}
-          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 print:gap-2.5 pt-2 print:pt-1">
             <DoctorSignatureBox
               medicoNombre={evaluation.medicoNombre}
               medicoEspecialidad={evaluation.medicoEspecialidad}

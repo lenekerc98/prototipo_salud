@@ -52,10 +52,10 @@ export function CertificateModal({ certificate, onClose }: Props) {
           </div>
         </div>
 
-        {/* Printable Official Document */}
-        <div className="p-6 sm:p-8 space-y-5 max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible">
+        {/* Printable Official Document (Compact 1-page A4 on print) */}
+        <div className="p-6 sm:p-8 print:p-3 space-y-5 print:space-y-2.5 max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible">
           {/* Official Header */}
-          <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-4">
+          <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-4 print:pb-2.5">
             <div className="flex items-center gap-3">
               <div
                 className="print-keep-colors w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
@@ -236,7 +236,7 @@ export function CertificateModal({ certificate, onClose }: Props) {
           </div>
 
           {/* Section D: Firma del Profesional (FirmaEC / Imagen) y Confidencialidad */}
-          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
+          <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 print:gap-3 pt-3 print:pt-1">
             <DoctorSignatureBox
               medicoNombre={certificate.medicoNombre}
               medicoEspecialidad={certificate.medicoEspecialidad}
@@ -272,7 +272,7 @@ export function CertificateModal({ certificate, onClose }: Props) {
                 medicoMsp: certificate.medicoMsp,
               }}
             />
-            <div className="rounded-xl border border-slate-200 p-4 text-center flex flex-col justify-between min-h-[155px]">
+            <div className="rounded-xl border border-slate-200 p-4 print:p-2.5 text-center flex flex-col justify-between min-h-[155px] print:min-h-[125px]">
               <div className="flex-1 flex items-end justify-center pb-2">
                 <span className="text-[10px] italic text-slate-400">
                   Firma del colaborador / Huella dactilar

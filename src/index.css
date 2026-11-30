@@ -220,10 +220,10 @@ h4,
   border: 1px solid rgba(239, 68, 68, 0.45);
 }
 
-/* Impresión limpia de Certificado de Aptitud y Ficha FEMO MSP */
+/* Impresión limpia en 1 sola hoja A4 de Certificado de Aptitud y Ficha FEMO MSP */
 @page {
   size: A4 portrait;
-  margin: 10mm;
+  margin: 7mm 8mm;
 }
 
 @media print {

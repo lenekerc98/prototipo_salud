@@ -320,7 +320,7 @@ export function DoctorSignatureBox({
     config.qrMode === 'FIRMA_EC_MINTEL' ? firmaEcMintelQrText : webQrUrl
 
   return (
-    <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[185px] relative bg-white">
+    <div className="rounded-xl border border-slate-200 p-3.5 print:p-2.5 text-center flex flex-col justify-between min-h-[185px] print:min-h-[125px] relative bg-white">
       {/* Interactive Toolbar (Hidden when printing to PDF/A4) */}
       <div
         data-print-hide
