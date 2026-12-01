@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertTriangle,
+  Calendar,
   CheckCircle2,
   Download,
   Edit3,
@@ -13,9 +15,10 @@ import {
   Stethoscope,
   Trash2,
   Upload,
+  UserCheck,
+  UserMinus,
   UserPlus,
   X,
-  AlertTriangle,
 } from 'lucide-react'
 import {
   APTITUDE_META,
@@ -76,9 +79,18 @@ export function PayrollView({
       ? initialCompanyId
       : allowedCompanies[0]?.id ?? '',
   )
+  const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
+  const [yearFilter, setYearFilter] = useState<string>('ALL')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
+
+  // Keep synced with Sidebar global Company Selector
+  useEffect(() => {
+    if (initialCompanyId && allowedCompanies.some(c => c.id === initialCompanyId)) {
+      setSelectedCompanyId(initialCompanyId)
+    }
+  }, [initialCompanyId, allowedCompanies])
 
   // Bulk Upload Modal
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
@@ -107,6 +119,7 @@ export function PayrollView({
     puestoTrabajo: '',
     ciuo: '9329',
     fechaIngresoEmpresa: new Date().toISOString().slice(0, 10),
+    fechaSalidaEmpresa: '',
     grupoPrioritario: 'Ninguno',
     tipoSangre: 'O+',
     estadoLaboral: 'EN_INGRESO' as Collaborator['estadoLaboral'],
@@ -123,10 +136,53 @@ export function PayrollView({
   const canUpload = currentUser.role === 'superadmin' || currentUser.role === 'admin_empresa'
   const canViewClinical = currentUser.role === 'superadmin' || currentUser.role === 'medico'
 
+  const companyCollaborators = useMemo(
+    () => db.collaborators.filter(c => c.companyId === activeCompanyId),
+    [db.collaborators, activeCompanyId],
+  )
+
+  const activePayrollCount = useMemo(
+    () => companyCollaborators.filter(c => c.estadoLaboral !== 'RETIRADO').length,
+    [companyCollaborators],
+  )
+
+  const retiredPayrollCount = useMemo(
+    () => companyCollaborators.filter(c => c.estadoLaboral === 'RETIRADO').length,
+    [companyCollaborators],
+  )
+
+  const availableYears = useMemo(() => {
+    const years = new Set<string>()
+    for (const c of companyCollaborators) {
+      const targetDate =
+        payrollSection === 'RETIRADOS'
+          ? c.fechaSalidaEmpresa || c.fechaIngresoEmpresa
+          : c.fechaIngresoEmpresa
+      const yr = targetDate?.slice(0, 4)
+      if (yr && /^\d{4}$/.test(yr)) years.add(yr)
+    }
+    return Array.from(years).sort((a, b) => b.localeCompare(a))
+  }, [companyCollaborators, payrollSection])
+
   const collaborators = useMemo(() => {
-    return db.collaborators
-      .filter(c => c.companyId === activeCompanyId)
-      .filter(c => (statusFilter === 'ALL' ? true : c.estadoLaboral === statusFilter))
+    return companyCollaborators
+      .filter(c =>
+        payrollSection === 'RETIRADOS'
+          ? c.estadoLaboral === 'RETIRADO'
+          : c.estadoLaboral !== 'RETIRADO',
+      )
+      .filter(c => {
+        if (payrollSection === 'RETIRADOS') return true
+        return statusFilter === 'ALL' ? true : c.estadoLaboral === statusFilter
+      })
+      .filter(c => {
+        if (yearFilter === 'ALL') return true
+        const targetDate =
+          payrollSection === 'RETIRADOS'
+            ? c.fechaSalidaEmpresa || c.fechaIngresoEmpresa
+            : c.fechaIngresoEmpresa
+        return (targetDate || '').startsWith(yearFilter)
+      })
       .filter(c => {
         const q = search.toLowerCase().trim()
         if (!q) return true
@@ -137,7 +193,7 @@ export function PayrollView({
           c.area.toLowerCase().includes(q)
         )
       })
-  }, [db.collaborators, activeCompanyId, statusFilter, search])
+  }, [companyCollaborators, payrollSection, statusFilter, yearFilter, search])
 
   function openUploadModal() {
     setParsedRows([])
@@ -208,6 +264,7 @@ export function PayrollView({
       puestoTrabajo: '',
       ciuo: '9329',
       fechaIngresoEmpresa: new Date().toISOString().slice(0, 10),
+      fechaSalidaEmpresa: '',
       grupoPrioritario: 'Ninguno',
       tipoSangre: 'O+',
       estadoLaboral: 'EN_INGRESO',
@@ -229,7 +286,8 @@ export function PayrollView({
       area: col.area,
       puestoTrabajo: col.puestoTrabajo,
       ciuo: col.ciuo,
-      fechaIngresoEmpresa: col.fechaIngresoEmpresa,
+      fechaIngresoEmpresa: col.fechaIngresoEmpresa || new Date().toISOString().slice(0, 10),
+      fechaSalidaEmpresa: col.fechaSalidaEmpresa ?? '',
       grupoPrioritario: col.grupoPrioritario,
       tipoSangre: col.tipoSangre,
       estadoLaboral: col.estadoLaboral,
@@ -241,7 +299,7 @@ export function PayrollView({
   function handleExportPayrollCsv() {
     if (!activeCompany) return
     const header =
-      'RUC;Empresa;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;TipoSangre;Alergias;EstadoLaboral;UltimaAptitud;FolioCertificado;VigenciaCertificado'
+      'RUC;Empresa;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;FechaSalida;TipoSangre;Alergias;EstadoLaboral;UltimaAptitud;FolioCertificado;VigenciaCertificado'
     const rows = collaborators.map(col => {
       const cert = db.certificates.find(c => c.collaboratorId === col.id)
       return [
@@ -257,6 +315,8 @@ export function PayrollView({
         col.area,
         col.puestoTrabajo,
         col.ciuo,
+        col.fechaIngresoEmpresa,
+        col.fechaSalidaEmpresa ?? '',
         col.tipoSangre,
         col.alergias,
         col.estadoLaboral,
@@ -273,26 +333,41 @@ export function PayrollView({
     const link = document.createElement('a')
     link.href = url
     const slug = getCompanyDisplayName(activeCompany).toLowerCase().replace(/[^a-z0-9]+/g, '_')
-    link.download = `nomina_${slug}_${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `nomina_${payrollSection.toLowerCase()}_${slug}_${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
 
   function handleManualSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!activeCompanyId || !manualForm.cedula.trim() || !manualForm.nombres.trim()) return
+    if (
+      !activeCompanyId ||
+      !manualForm.cedula.trim() ||
+      !manualForm.nombres.trim() ||
+      !manualForm.fechaIngresoEmpresa.trim()
+    ) {
+      return
+    }
     const cleanCedula = manualForm.cedula.replace(/\D/g, '')
+    const computedSalida =
+      manualForm.estadoLaboral === 'RETIRADO'
+        ? manualForm.fechaSalidaEmpresa || new Date().toISOString().slice(0, 10)
+        : undefined
     if (editingCol) {
       updateCollaborator({
         ...editingCol,
         ...manualForm,
         cedula: cleanCedula,
+        fechaIngresoEmpresa: manualForm.fechaIngresoEmpresa,
+        fechaSalidaEmpresa: computedSalida,
       })
     } else {
       addCollaborator({
         ...manualForm,
         companyId: activeCompanyId,
         cedula: cleanCedula,
+        fechaIngresoEmpresa: manualForm.fechaIngresoEmpresa,
+        fechaSalidaEmpresa: computedSalida,
       })
     }
     setManualModalOpen(false)
@@ -304,32 +379,28 @@ export function PayrollView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">Nómina por Empresa</h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="font-display text-2xl font-extrabold">Nómina</h1>
+            {activeCompany && (
+              <span
+                className="text-xs font-bold px-2.5 py-1 rounded-full border"
+                style={{
+                  background: 'var(--primary-soft)',
+                  borderColor: 'rgba(0, 82, 155, 0.25)',
+                  color: 'var(--primary)',
+                }}
+              >
+                {getCompanyDisplayName(activeCompany)} · RUC {activeCompany.ruc}
+              </span>
+            )}
+          </div>
           <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Carga masiva en Excel (.xlsx) o CSV, registro individual y control de aptitud por colaborador.
+            Personal activo y personal retirado con fechas de ingreso/salida, filtro por año y carga
+            masiva en Excel (.xlsx) o CSV.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Company selector */}
-          <select
-            value={activeCompanyId}
-            onChange={e => setSelectedCompanyId(e.target.value)}
-            disabled={allowedCompanies.length <= 1}
-            className="px-3 py-2 rounded-xl border text-xs font-bold outline-none"
-            style={{
-              background: 'var(--card)',
-              borderColor: 'var(--border)',
-              color: 'var(--foreground)',
-            }}
-          >
-            {allowedCompanies.map(c => (
-              <option key={c.id} value={c.id}>
-                {getCompanyDisplayName(c)} (RUC {c.ruc})
-              </option>
-            ))}
-          </select>
-
           {collaborators.length > 0 && (
             <button
               type="button"
@@ -340,7 +411,7 @@ export function PayrollView({
                 borderColor: 'var(--border)',
                 color: 'var(--foreground)',
               }}
-              title="Descargar nómina actual con estados de aptitud en CSV/Excel"
+              title="Descargar listado actual con fechas de ingreso/salida y aptitud en CSV/Excel"
             >
               <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
               Exportar Excel
@@ -373,6 +444,71 @@ export function PayrollView({
               </button>
             </>
           )}
+        </div>
+      </div>
+
+      {/* Main Payroll Sections: Personal Activo vs Personal Retirado (Ex-colaboradores) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPayrollSection('ACTIVOS')
+              setYearFilter('ALL')
+              setStatusFilter('ALL')
+            }}
+            className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-all"
+            style={{
+              background: payrollSection === 'ACTIVOS' ? 'var(--primary)' : 'var(--card)',
+              color: payrollSection === 'ACTIVOS' ? '#ffffff' : 'var(--muted-foreground)',
+              border: `1px solid ${payrollSection === 'ACTIVOS' ? 'var(--primary)' : 'var(--border)'}`,
+            }}
+          >
+            <UserCheck className="w-4 h-4" />
+            Personal Activo ({activePayrollCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPayrollSection('RETIRADOS')
+              setYearFilter('ALL')
+              setStatusFilter('ALL')
+            }}
+            className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-all"
+            style={{
+              background: payrollSection === 'RETIRADOS' ? '#475569' : 'var(--card)',
+              color: payrollSection === 'RETIRADOS' ? '#ffffff' : 'var(--muted-foreground)',
+              border: `1px solid ${payrollSection === 'RETIRADOS' ? '#475569' : 'var(--border)'}`,
+            }}
+          >
+            <UserMinus className="w-4 h-4" />
+            Personal Retirado / Ex-Colaboradores ({retiredPayrollCount})
+          </button>
+        </div>
+
+        {/* Year Filter (Año de Ingreso / Año de Salida) */}
+        <div className="flex items-center gap-2">
+          <Calendar className="w-4 h-4" style={{ color: 'var(--primary)' }} />
+          <label className="text-xs font-bold" style={{ color: 'var(--muted-foreground)' }}>
+            {payrollSection === 'RETIRADOS' ? 'Año de Salida:' : 'Año de Ingreso:'}
+          </label>
+          <select
+            value={yearFilter}
+            onChange={e => setYearFilter(e.target.value)}
+            className="px-3 py-1.5 rounded-xl border text-xs font-bold"
+            style={{
+              background: 'var(--card)',
+              borderColor: 'var(--border)',
+              color: 'var(--foreground)',
+            }}
+          >
+            <option value="ALL">Todos los años</option>
+            {availableYears.map(yr => (
+              <option key={yr} value={yr}>
+                Año {yr}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -415,29 +551,30 @@ export function PayrollView({
             }}
           />
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: 'ALL', label: 'Todos' },
-            { id: 'ACTIVO', label: 'Activos (A)' },
-            { id: 'EN_INGRESO', label: 'En Ingreso (I)' },
-            { id: 'REINTEGRO', label: 'Reintegro · Vacaciones (R)' },
-            { id: 'RETIRADO', label: 'Retiro / Salida (RT)' },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
-              style={{
-                background: statusFilter === tab.id ? 'var(--primary)' : 'var(--card)',
-                borderColor: statusFilter === tab.id ? 'var(--primary)' : 'var(--border)',
-                color: statusFilter === tab.id ? '#ffffff' : 'var(--muted-foreground)',
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {payrollSection === 'ACTIVOS' && (
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'ALL', label: 'Todos Activos' },
+              { id: 'ACTIVO', label: 'Activos (A)' },
+              { id: 'EN_INGRESO', label: 'En Ingreso (I)' },
+              { id: 'REINTEGRO', label: 'Reintegro · Vacaciones (R)' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
+                style={{
+                  background: statusFilter === tab.id ? 'var(--primary)' : 'var(--card)',
+                  borderColor: statusFilter === tab.id ? 'var(--primary)' : 'var(--border)',
+                  color: statusFilter === tab.id ? '#ffffff' : 'var(--muted-foreground)',
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Collaborators Table */}
@@ -458,6 +595,9 @@ export function PayrollView({
               >
                 <th className="py-3 px-4">Colaborador / Cédula</th>
                 <th className="py-3 px-3">Cargo y Área</th>
+                <th className="py-3 px-3">
+                  {payrollSection === 'RETIRADOS' ? 'Ingreso / Salida' : 'Fecha Ingreso'}
+                </th>
                 <th className="py-3 px-3">Estado Laboral</th>
                 <th className="py-3 px-3">Última Aptitud MSP</th>
                 <th className="py-3 px-3">Exámenes</th>
@@ -492,6 +632,16 @@ export function PayrollView({
                       <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                         {col.area} · CIUO {col.ciuo}
                       </p>
+                    </td>
+                    <td className="py-3 px-3 mono text-[11px]">
+                      <p className="font-bold" style={{ color: 'var(--foreground)' }}>
+                        Ing: {col.fechaIngresoEmpresa || '—'}
+                      </p>
+                      {payrollSection === 'RETIRADOS' && (
+                        <p className="text-[10px] font-bold text-red-600">
+                          Sal: {col.fechaSalidaEmpresa || '—'}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-3">
                       <span
@@ -1176,6 +1326,55 @@ export function PayrollView({
                     value={manualForm.ciuo}
                     onChange={e => setManualForm({ ...manualForm, ciuo: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border text-sm mono"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Fecha de Ingreso a la Empresa *
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={manualForm.fechaIngresoEmpresa}
+                    onChange={e =>
+                      setManualForm({ ...manualForm, fechaIngresoEmpresa: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border text-sm mono"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    Fecha de Salida / Retiro{' '}
+                    <span className="font-normal opacity-70">
+                      ({manualForm.estadoLaboral === 'RETIRADO' ? 'requerida en retiro' : 'solo si se retira'})
+                    </span>
+                  </label>
+                  <input
+                    type="date"
+                    required={manualForm.estadoLaboral === 'RETIRADO'}
+                    disabled={manualForm.estadoLaboral !== 'RETIRADO'}
+                    value={
+                      manualForm.estadoLaboral === 'RETIRADO'
+                        ? manualForm.fechaSalidaEmpresa || new Date().toISOString().slice(0, 10)
+                        : ''
+                    }
+                    onChange={e =>
+                      setManualForm({ ...manualForm, fechaSalidaEmpresa: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border text-sm mono disabled:opacity-45"
                     style={{
                       background: 'var(--background)',
                       borderColor: 'var(--border)',

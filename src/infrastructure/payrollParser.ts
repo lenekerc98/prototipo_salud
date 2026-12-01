@@ -13,6 +13,7 @@ export interface ParsedPayrollRow {
   puestoTrabajo: string
   ciuo: string
   fechaIngresoEmpresa: string
+  fechaSalidaEmpresa?: string
   tipoSangre: string
   alergias: string
   estadoLaboral: Collaborator['estadoLaboral']
@@ -164,6 +165,7 @@ function mapRawMatrixToRows(matrix: unknown[][]): ParsedPayrollRow[] {
   const idxPuesto = findCol('puesto', 'cargo', 'puestotrabajo', 'rol')
   const idxCiuo = findCol('ciuo', 'codigociuo')
   const idxIngreso = findCol('fechaingreso', 'ingreso', 'contratacion')
+  const idxSalida = findCol('fechasalida', 'fecharetiro', 'salida', 'retiro', 'egreso')
   const idxSangre = findCol('tiposangre', 'sangre', 'gruposanguineo')
   const idxAlergias = findCol('alergias', 'alergia')
   const idxEstado = findCol('estado', 'estadolaboral', 'tipo')
@@ -201,6 +203,14 @@ function mapRawMatrixToRows(matrix: unknown[][]): ParsedPayrollRow[] {
     if (!nombres) errors.push('Falta nombres')
     if (!apellidos) errors.push('Falta apellidos')
 
+    const parsedStatus = normalizeStatus(get(idxEstado))
+    const rawSalida = get(idxSalida)
+    const parsedSalida = rawSalida
+      ? normalizeDate(rawSalida, '')
+      : parsedStatus === 'RETIRADO'
+        ? today
+        : undefined
+
     rows.push({
       cedula,
       nombres,
@@ -213,9 +223,10 @@ function mapRawMatrixToRows(matrix: unknown[][]): ParsedPayrollRow[] {
       puestoTrabajo,
       ciuo: String(get(idxCiuo) ?? '').trim() || '9329',
       fechaIngresoEmpresa: normalizeDate(get(idxIngreso), today),
+      fechaSalidaEmpresa: parsedSalida || undefined,
       tipoSangre: String(get(idxSangre) ?? '').trim() || 'O+',
       alergias: String(get(idxAlergias) ?? '').trim() || 'Ninguna conocida',
-      estadoLaboral: normalizeStatus(get(idxEstado)),
+      estadoLaboral: parsedStatus,
       estadoInputRaw: String(get(idxEstado) ?? '').trim().toUpperCase() || 'I',
       valid: errors.length === 0,
       error: errors.join(' · ') || undefined,
@@ -250,13 +261,13 @@ export async function parsePayrollFile(file: File): Promise<ParsedPayrollRow[]> 
 
 export function downloadPayrollCsvTemplate(companySlug = 'empresa') {
   const header =
-    'Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;TipoSangre;Alergias;EstadoLaboral'
+    'Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;FechaSalida;TipoSangre;Alergias;EstadoLaboral'
   // EstadoLaboral acepta iniciales: I = En Ingreso, A = Activo, R (o RV) = Reintegro (Vacaciones), RT (o S) = Retiro / Salida
   const sampleRows = [
-    '0926789012;Andres Mauricio;Solorzano Mera;1991-06-12;M;0991122334;asolorza@empresa.ec;Produccion;Operador de Planta;8160;2026-12-01;O+;Ninguna conocida;I',
-    '0927456123;Veronica Paola;Cedeño Velez;1995-03-25;F;0987766554;vcedeno@empresa.ec;Control de Calidad;Analista de Calidad;3141;2025-03-10;A+;Ninguna conocida;A',
-    '0928234567;Bryan Alexander;Palacios Loor;1989-10-08;M;0994455667;bpalacios@empresa.ec;Logistica;Bodeguero Frio;9333;2024-07-15;O+;Mariscos;R',
-    '0919345678;Carlos Alberto;Zambrano Vera;1986-02-20;M;0993344556;czambrano@empresa.ec;Mantenimiento;Tecnico Mecanico;7233;2022-05-01;O+;Ninguna conocida;RT',
+    '0926789012;Andres Mauricio;Solorzano Mera;1991-06-12;M;0991122334;asolorza@empresa.ec;Produccion;Operador de Planta;8160;2026-12-01;;O+;Ninguna conocida;I',
+    '0927456123;Veronica Paola;Cedeño Velez;1995-03-25;F;0987766554;vcedeno@empresa.ec;Control de Calidad;Analista de Calidad;3141;2025-03-10;;A+;Ninguna conocida;A',
+    '0928234567;Bryan Alexander;Palacios Loor;1989-10-08;M;0994455667;bpalacios@empresa.ec;Logistica;Bodeguero Frio;9333;2024-07-15;;O+;Mariscos;R',
+    '0919345678;Carlos Alberto;Zambrano Vera;1986-02-20;M;0993344556;czambrano@empresa.ec;Mantenimiento;Tecnico Mecanico;7233;2022-05-01;2026-11-15;O+;Ninguna conocida;RT',
   ]
   const csv = '\uFEFF' + [header, ...sampleRows].join('\r\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })

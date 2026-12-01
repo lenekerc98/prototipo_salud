@@ -367,6 +367,32 @@ export function FemoFormModal({
   }
 
   const alteredExamsCount = resultadosExamenes.filter(r => r.interpretation === 'ALTERADO').length
+  const requiresAptitudeStep = evaluationType !== 'PERIODICO'
+
+  const sectionTabs: { id: typeof activeSection; label: string; alert?: boolean }[] = [
+    {
+      id: 'examenes_dx',
+      label:
+        evaluationType === 'REINTEGRO'
+          ? `1. Entrevista de Reintegro y Diagnóstico CIE-10 (${diagnosticos.length})`
+          : `1. Exámenes (${resultadosExamenes.length}) y Diagnóstico CIE-10 (${diagnosticos.length})`,
+      alert: alteredExamsCount > 0,
+    },
+    { id: 'antecedentes', label: '2. Puesto y Antecedentes' },
+    { id: 'riesgos', label: '3. Matriz de Riesgos' },
+    { id: 'fisico', label: '4. Signos Vitales y Examen Físico' },
+    ...(requiresAptitudeStep
+      ? [
+          {
+            id: 'aptitud' as const,
+            label:
+              evaluationType === 'RETIRO'
+                ? '5. Ficha de Aptitud y Certificado de Retiro'
+                : '5. Ficha de Aptitud y Certificado Automático',
+          },
+        ]
+      : []),
+  ]
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
@@ -462,20 +488,7 @@ export function FemoFormModal({
           className="px-5 py-2.5 border-b flex gap-1.5 overflow-x-auto"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          {[
-            {
-              id: 'examenes_dx',
-              label:
-                evaluationType === 'REINTEGRO'
-                  ? `1. Entrevista de Reintegro y Diagnóstico CIE-10 (${diagnosticos.length})`
-                  : `1. Exámenes (${resultadosExamenes.length}) y Diagnóstico CIE-10 (${diagnosticos.length})`,
-              alert: alteredExamsCount > 0,
-            },
-            { id: 'antecedentes', label: '2. Puesto y Antecedentes' },
-            { id: 'riesgos', label: '3. Matriz de Riesgos' },
-            { id: 'fisico', label: '4. Signos Vitales y Examen Físico' },
-            { id: 'aptitud', label: '5. Aptitud y Certificado Automático' },
-          ].map(tab => (
+          {sectionTabs.map(tab => (
             <button
               key={tab.id}
               type="button"
@@ -1399,16 +1412,33 @@ export function FemoFormModal({
             >
               Guardar Borrador
             </button>
-            <button
-              type="button"
-              disabled={!consentimientoTitular || !acuerdoConfidencialidad}
-              onClick={() => handleSubmit('EMITIDO')}
-              className="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-40"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
-            >
-              <FileCheck2 className="w-4 h-4" />
-              Guardar Ficha FEMO y Emitir Certificado de Aptitud
-            </button>
+
+            {requiresAptitudeStep && activeSection !== 'aptitud' ? (
+              <button
+                type="button"
+                onClick={() => setActiveSection('aptitud')}
+                className="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center gap-2 cursor-pointer shadow-sm"
+                style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                Continuar a Ficha de Aptitud y Certificado →
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={requiresAptitudeStep && (!consentimientoTitular || !acuerdoConfidencialidad)}
+                onClick={() => handleSubmit('EMITIDO')}
+                className="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-40"
+                style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              >
+                <FileCheck2 className="w-4 h-4" />
+                {requiresAptitudeStep
+                  ? evaluationType === 'RETIRO'
+                    ? 'Guardar Ficha de Retiro y Emitir Certificado'
+                    : 'Guardar Ficha de Aptitud y Emitir Certificado'
+                  : 'Guardar Ficha Periódica (Historia Clínica · Sin Certificado)'}
+              </button>
+            )}
           </div>
         </div>
       </div>

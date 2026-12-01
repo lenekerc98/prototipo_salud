@@ -37,6 +37,7 @@ interface Props {
 export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Props) {
   const { db } = useApp()
   const [companyFilter, setCompanyFilter] = useState('ALL')
+  const [directoryGroup, setDirectoryGroup] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [search, setSearch] = useState('')
   const [selectedColId, setSelectedColId] = useState<string>(
     initialCollaboratorId ?? db.collaborators[0]?.id ?? '',
@@ -80,6 +81,11 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
   const collaborators = useMemo(() => {
     return db.collaborators
       .filter(c => (companyFilter === 'ALL' ? true : c.companyId === companyFilter))
+      .filter(c =>
+        directoryGroup === 'RETIRADOS'
+          ? c.estadoLaboral === 'RETIRADO'
+          : c.estadoLaboral !== 'RETIRADO',
+      )
       .filter(c => {
         const q = search.toLowerCase().trim()
         if (!q) return true
@@ -89,7 +95,7 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
           c.puestoTrabajo.toLowerCase().includes(q)
         )
       })
-  }, [db.collaborators, companyFilter, search])
+  }, [db.collaborators, companyFilter, directoryGroup, search])
 
   const selectedCol =
     db.collaborators.find(c => c.id === selectedColId) ?? collaborators[0] ?? null
@@ -294,7 +300,33 @@ export function ClinicalHistoryView({ currentUser, initialCollaboratorId }: Prop
           className="lg:col-span-4 rounded-2xl border overflow-hidden"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div className="p-3 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div className="p-3 border-b space-y-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDirectoryGroup('ACTIVOS')}
+                className="py-1.5 px-2 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors"
+                style={{
+                  background: directoryGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--background)',
+                  color: directoryGroup === 'ACTIVOS' ? '#fff' : 'var(--muted-foreground)',
+                  borderColor: directoryGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--border)',
+                }}
+              >
+                Personal Activo
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectoryGroup('RETIRADOS')}
+                className="py-1.5 px-2 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors"
+                style={{
+                  background: directoryGroup === 'RETIRADOS' ? '#475569' : 'var(--background)',
+                  color: directoryGroup === 'RETIRADOS' ? '#fff' : 'var(--muted-foreground)',
+                  borderColor: directoryGroup === 'RETIRADOS' ? '#475569' : 'var(--border)',
+                }}
+              >
+                Ex-Colaboradores
+              </button>
+            </div>
             <div className="relative">
               <Search
                 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"

@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
-import { getRoleMeta } from '@/domain/catalogs'
+import { getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
 import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/admin/UsersRolesView'
 import { AuditComplianceView } from '@/features/audit/AuditComplianceView'
@@ -167,6 +167,21 @@ export default function App() {
     ? activeView
     : navItems[0]?.id ?? 'dashboard'
 
+  const allowedCompaniesForUser = useMemo(() => {
+    if (!currentUser) return []
+    return db.companies.filter(c =>
+      currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
+        ? true
+        : currentUser.companyIds.includes(c.id),
+    )
+  }, [db.companies, currentUser])
+
+  const activeCompanyId =
+    focusedCompanyId && allowedCompaniesForUser.some(c => c.id === focusedCompanyId)
+      ? focusedCompanyId
+      : allowedCompaniesForUser[0]?.id ?? ''
+  const activeCompanyObj = allowedCompaniesForUser.find(c => c.id === activeCompanyId)
+
   const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
 
   function handleQuickSwitchUser(userId: string) {
@@ -214,10 +229,10 @@ export default function App() {
           </button>
         </div>
 
-        {/* Active Role Badge Card */}
-        <div className="p-3">
+        {/* Active Role Badge Card + Global Company Selector */}
+        <div className="p-3 space-y-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
           <div
-            className="rounded-xl border p-3 space-y-1"
+            className="rounded-xl border p-2.5 space-y-0.5"
             style={{ background: roleMeta.bg, borderColor: roleMeta.border }}
           >
             <p className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: roleMeta.color }}>
@@ -226,12 +241,52 @@ export default function App() {
             <p className="text-xs font-bold truncate" style={{ color: 'var(--foreground)' }}>
               {currentUser.name}
             </p>
-            {currentUser.companyName && (
-              <p className="text-[11px] font-semibold truncate" style={{ color: roleMeta.color }}>
-                {currentUser.companyName}
-              </p>
-            )}
           </div>
+
+          {/* Empresa Activa (Selector Global en el Sidebar) */}
+          {allowedCompaniesForUser.length > 0 && (
+            <div className="space-y-1">
+              <label
+                className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider"
+                style={{ color: 'var(--primary)' }}
+              >
+                <span className="flex items-center gap-1">
+                  <Building2 className="w-3 h-3" />
+                  Empresa Activa
+                </span>
+                <span className="mono text-[9px] opacity-75">
+                  {allowedCompaniesForUser.length} conv.
+                </span>
+              </label>
+              <select
+                value={activeCompanyId}
+                onChange={e => {
+                  setFocusedCompanyId(e.target.value)
+                  setFocusedColId(undefined)
+                  setOrderPreselectColId(undefined)
+                }}
+                disabled={allowedCompaniesForUser.length <= 1}
+                className="w-full px-2.5 py-2 rounded-xl border text-[11px] font-bold outline-none focus:ring-2 focus:ring-[#00529b]/25"
+                style={{
+                  background: 'var(--background)',
+                  borderColor: 'var(--primary)',
+                  color: 'var(--foreground)',
+                }}
+                title="Selecciona la empresa de trabajo para Nómina y Exámenes"
+              >
+                {allowedCompaniesForUser.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {getCompanyDisplayName(c)} · {c.ruc}
+                  </option>
+                ))}
+              </select>
+              {activeCompanyObj && (
+                <p className="mono text-[9.5px] truncate px-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                  RUC {activeCompanyObj.ruc} · {activeCompanyObj.ciudad}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Navigation Links */}
@@ -383,7 +438,7 @@ export default function App() {
           {effectiveView === 'payroll' && (
             <PayrollView
               currentUser={currentUser}
-              initialCompanyId={focusedCompanyId}
+              initialCompanyId={activeCompanyId}
               onOpenClinicalRecord={colId => {
                 setFocusedColId(colId)
                 setActiveView('clinical')
@@ -399,7 +454,7 @@ export default function App() {
           {effectiveView === 'exams' && (
             <CompanyExamsView
               currentUser={currentUser}
-              initialCompanyId={focusedCompanyId}
+              initialCompanyId={activeCompanyId}
               preselectedCollaboratorId={orderPreselectColId}
             />
           )}

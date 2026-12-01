@@ -157,6 +157,14 @@ export function CompanyExamsView({
     referenceRange: 'Dentro de parámetros normales',
   })
 
+  // Keep selectedCompanyId synced with global Sidebar Company Selector
+  useEffect(() => {
+    if (initialCompanyId && allowedCompanies.some(c => c.id === initialCompanyId)) {
+      setSelectedCompanyId(initialCompanyId)
+      setOrdersPackageFilter('ALL')
+    }
+  }, [initialCompanyId, allowedCompanies])
+
   // Keep orderPackageId synced when company changes or modal opens with preselected collaborator
   useEffect(() => {
     if (packages.length > 0 && !packages.some(p => p.id === orderPackageId)) {
@@ -215,12 +223,16 @@ export function CompanyExamsView({
   }, [selectedPlan, existingOrderByColForPlan])
 
   const filteredModalCollaborators = useMemo(() => {
+    const isRetiroPlan = selectedPlan?.evaluationTypes[0] === 'RETIRO'
+    const baseCols = isRetiroPlan
+      ? collaborators
+      : collaborators.filter(c => c.estadoLaboral !== 'RETIRADO')
     const q = normText(colSearch)
-    if (!q) return collaborators
-    return collaborators.filter(col =>
+    if (!q) return baseCols
+    return baseCols.filter(col =>
       normText(`${col.nombres} ${col.apellidos} ${col.cedula} ${col.puestoTrabajo} ${col.area}`).includes(q),
     )
-  }, [collaborators, colSearch])
+  }, [collaborators, colSearch, selectedPlan])
 
   const availableFilteredCols = useMemo(
     () => filteredModalCollaborators.filter(c => !existingOrderByColForPlan.has(c.id)),
@@ -447,7 +459,21 @@ export function CompanyExamsView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">Exámenes por Empresa</h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="font-display text-2xl font-extrabold">Exámenes por Empresa</h1>
+            {activeCompany && (
+              <span
+                className="text-xs font-bold px-2.5 py-1 rounded-full border"
+                style={{
+                  background: 'var(--primary-soft)',
+                  borderColor: 'rgba(0, 82, 155, 0.25)',
+                  color: 'var(--primary)',
+                }}
+              >
+                {getCompanyDisplayName(activeCompany)} · RUC {activeCompany.ruc}
+              </span>
+            )}
+          </div>
           <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
             Crea planes de exámenes por tipo de evaluación, asígnalos a colaboradores sin duplicados
             y gestiona o reprograma órdenes activas.
@@ -455,27 +481,6 @@ export function CompanyExamsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={activeCompanyId}
-            onChange={e => {
-              setSelectedCompanyId(e.target.value)
-              setOrdersPackageFilter('ALL')
-            }}
-            disabled={allowedCompanies.length <= 1}
-            className="px-3 py-2 rounded-xl border text-xs font-bold"
-            style={{
-              background: 'var(--card)',
-              borderColor: 'var(--border)',
-              color: 'var(--foreground)',
-            }}
-          >
-            {allowedCompanies.map(c => (
-              <option key={c.id} value={c.id}>
-                {getCompanyDisplayName(c)}
-              </option>
-            ))}
-          </select>
-
           {canCreateOrders && (
             <button
               type="button"
@@ -823,9 +828,8 @@ export function CompanyExamsView({
                           <p className="font-semibold">{o.packageName}</p>
                           <div className="flex flex-wrap items-center gap-1 mt-1">
                             <span
-                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                EVALUATION_TYPE_META[o.evaluationType].badgeClass
-                              }`}
+                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${EVALUATION_TYPE_META[o.evaluationType].badgeClass
+                                }`}
                             >
                               {EVALUATION_TYPE_META[o.evaluationType].short}
                             </span>
@@ -863,13 +867,12 @@ export function CompanyExamsView({
                         </td>
                         <td className="py-3 px-3">
                           <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                              isClosed
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${isClosed
                                 ? 'badge-apto'
                                 : o.status === 'LISTO_PARA_MEDICO'
                                   ? 'badge-proceso'
                                   : 'badge-pendiente'
-                            }`}
+                              }`}
                           >
                             {o.status.replace(/_/g, ' ')}
                           </span>
@@ -1290,9 +1293,8 @@ export function CompanyExamsView({
                       return (
                         <label
                           key={col.id}
-                          className={`flex items-start gap-2 px-2.5 py-2 rounded-lg text-xs border transition-colors ${
-                            alreadyAssigned ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
-                          }`}
+                          className={`flex items-start gap-2 px-2.5 py-2 rounded-lg text-xs border transition-colors ${alreadyAssigned ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                            }`}
                           style={{
                             background: alreadyAssigned
                               ? 'var(--muted)'

@@ -143,6 +143,7 @@ export interface Collaborator {
   puestoTrabajo: string
   ciuo: string
   fechaIngresoEmpresa: string
+  fechaSalidaEmpresa?: string
   grupoPrioritario: string
   tipoSangre: string
   estadoLaboral: 'ACTIVO' | 'EN_INGRESO' | 'REINTEGRO' | 'RETIRADO'

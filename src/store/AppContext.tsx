@@ -662,7 +662,9 @@ export function AppProvider({
         area: row.area,
         puestoTrabajo: row.puestoTrabajo,
         ciuo: row.ciuo,
-        fechaIngresoEmpresa: row.fechaIngresoEmpresa,
+        fechaIngresoEmpresa: row.fechaIngresoEmpresa || todayIso(),
+        fechaSalidaEmpresa:
+          row.fechaSalidaEmpresa || (row.estadoLaboral === 'RETIRADO' ? todayIso() : undefined),
         grupoPrioritario: 'Ninguno',
         tipoSangre: row.tipoSangre,
         estadoLaboral: row.estadoLaboral,
@@ -977,8 +979,9 @@ export function AppProvider({
     const emissionTimestamp = formatEcuadorIsoTimestamp(new Date())
 
     let generatedCert: AptitudeCertificate | undefined
+    const requiresAptitudeAndCertificate = input.evaluationType !== 'PERIODICO'
 
-    if (input.status === 'EMITIDO' && company && collaborator) {
+    if (input.status === 'EMITIDO' && requiresAptitudeAndCertificate && company && collaborator) {
       const existingCert = existing?.certificateId
         ? db.certificates.find(c => c.id === existing.certificateId)
         : undefined
@@ -1065,7 +1068,11 @@ export function AppProvider({
                 return { ...c, estadoLaboral: 'ACTIVO' as const }
               }
               if (femo.evaluationType === 'RETIRO') {
-                return { ...c, estadoLaboral: 'RETIRADO' as const }
+                return {
+                  ...c,
+                  estadoLaboral: 'RETIRADO' as const,
+                  fechaSalidaEmpresa: c.fechaSalidaEmpresa || femo.evaluationDate || todayIso(),
+                }
               }
               return c
             })
@@ -1098,8 +1105,14 @@ export function AppProvider({
         `Certificado ${generatedCert.folio} generado automáticamente`,
         'Los datos del colaborador se precargaron listos para imprimir y compartir con la empresa.',
       )
+    } else if (femo.status === 'EMITIDO' && femo.evaluationType === 'PERIODICO') {
+      notify(
+        'success',
+        `Ficha Periódica ${femo.folio} guardada en Historia Clínica`,
+        'Las evaluaciones periódicas se archivan en la historia clínica ocupacional (sin emitir Certificado de Aptitud).',
+      )
     } else {
-      notify('info', `Borrador ${femo.folio} guardado`, 'Puedes retomarlo cuando desees emitir el certificado.')
+      notify('info', `Borrador ${femo.folio} guardado`, 'Puedes retomarlo cuando desees emitir la ficha.')
     }
 
     return { femo, certificate: generatedCert }
