@@ -27,7 +27,21 @@ Sistema integral de **Medicina y Salud Ocupacional** diseñado para la gestión 
 
 ---
 
-## 🏗️ Arquitectura Basada en Dominios (DDD / Clean Frontend)
+## 🏗️ Diagrama de Flujo Clínico & Arquitectura DDD
+
+```mermaid
+flowchart LR
+    HR["RRHH Empresa (Excel Nómina)"] --> PARSER["payrollParser.ts (read-excel-file)"]
+    LAB["Imagen de Laboratorio"] --> OCR["labImageScanner.ts (Tesseract.js WASM)"]
+    OCR --> EVAL["examEvaluator.ts (Reglas Clínicas)"]
+    PARSER --> FEMO["Historia Clínica & FEMO A4"]
+    EVAL --> FEMO
+    subgraph Crypto["Emisión & Verificación Documental"]
+        FEMO --> SIGN["p12PdfSigner.ts (node-forge PKCS#12 + pdf-lib)"]
+        SIGN --> PDF["Certificado PDF Firmado + Código QR"]
+        PDF --> VER["SignatureVerificationPage (Validación Pública)"]
+    end
+```
 
 ```text
 src/
