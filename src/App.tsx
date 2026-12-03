@@ -426,6 +426,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setActiveView(item.id)
+                  if (item.id === 'clinical') setFocusedColId(undefined)
                   setOrderPreselectColId(undefined)
                   setMobileMenuOpen(false)
                 }}
@@ -593,7 +594,12 @@ export default function App() {
           {effectiveView === 'clinical' && (
             <ClinicalHistoryView
               currentUser={currentUser}
+              initialCompanyId={activeCompanyId}
               initialCollaboratorId={focusedColId}
+              onBackToPayroll={() => {
+                setFocusedColId(undefined)
+                setActiveView('payroll')
+              }}
             />
           )}
 
