@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import {
   BarChart3,
   Building2,
+  ChevronDown,
+  ChevronRight,
   FileCheck2,
   FileSpreadsheet,
   FlaskConical,
@@ -12,7 +14,9 @@ import {
   Moon,
   Stethoscope,
   Sun,
+  UserCheck,
   UserCog,
+  UserMinus,
   X,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
@@ -57,6 +61,8 @@ export default function App() {
   const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
   const [focusedColId, setFocusedColId] = useState<string | undefined>(undefined)
   const [orderPreselectColId, setOrderPreselectColId] = useState<string | undefined>(undefined)
+  const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
+  const [payrollMenuOpen, setPayrollMenuOpen] = useState(true)
 
   const currentUser =
     session?.mode === 'staff' && session.user
@@ -82,7 +88,7 @@ export default function App() {
       },
       {
         id: 'payroll',
-        label: 'Nómina por Empresa',
+        label: 'Nómina',
         icon: FileSpreadsheet,
       },
       {
@@ -181,6 +187,12 @@ export default function App() {
       ? focusedCompanyId
       : allowedCompaniesForUser[0]?.id ?? ''
   const activeCompanyObj = allowedCompaniesForUser.find(c => c.id === activeCompanyId)
+  const activePayrollCount = db.collaborators.filter(
+    c => c.companyId === activeCompanyId && c.estadoLaboral !== 'RETIRADO',
+  ).length
+  const retiredPayrollCount = db.collaborators.filter(
+    c => c.companyId === activeCompanyId && c.estadoLaboral === 'RETIRADO',
+  ).length
 
   const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
 
@@ -293,6 +305,121 @@ export default function App() {
         <nav className="flex-1 px-3 py-1 space-y-1 overflow-y-auto">
           {navItems.map(item => {
             const active = effectiveView === item.id
+
+            if (item.id === 'payroll') {
+              return (
+                <div key={item.id} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (effectiveView === 'payroll') {
+                        setPayrollMenuOpen(v => !v)
+                      } else {
+                        setActiveView('payroll')
+                        setPayrollMenuOpen(true)
+                        setOrderPreselectColId(undefined)
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
+                    style={{
+                      background: active ? 'var(--primary)' : 'transparent',
+                      color: active ? '#ffffff' : 'var(--foreground)',
+                    }}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <item.icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {payrollMenuOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    )}
+                  </button>
+
+                  {payrollMenuOpen && (
+                    <div
+                      className="ml-4 pl-2.5 border-l space-y-1"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayrollSection('ACTIVOS')
+                          setActiveView('payroll')
+                          setOrderPreselectColId(undefined)
+                          setMobileMenuOpen(false)
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
+                        style={{
+                          background:
+                            active && payrollSection === 'ACTIVOS'
+                              ? 'var(--primary-soft)'
+                              : 'transparent',
+                          color:
+                            active && payrollSection === 'ACTIVOS'
+                              ? 'var(--primary)'
+                              : 'var(--muted-foreground)',
+                        }}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Personal Activo</span>
+                        </span>
+                        <span
+                          className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
+                          style={{
+                            background: 'var(--muted)',
+                            color:
+                              active && payrollSection === 'ACTIVOS'
+                                ? 'var(--primary)'
+                                : 'var(--muted-foreground)',
+                          }}
+                        >
+                          {activePayrollCount}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayrollSection('RETIRADOS')
+                          setActiveView('payroll')
+                          setOrderPreselectColId(undefined)
+                          setMobileMenuOpen(false)
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
+                        style={{
+                          background:
+                            active && payrollSection === 'RETIRADOS'
+                              ? 'rgba(71, 85, 105, 0.14)'
+                              : 'transparent',
+                          color:
+                            active && payrollSection === 'RETIRADOS'
+                              ? 'var(--foreground)'
+                              : 'var(--muted-foreground)',
+                        }}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <UserMinus className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Personal Retirado</span>
+                        </span>
+                        <span
+                          className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
+                          style={{
+                            background: 'var(--muted)',
+                            color: 'var(--muted-foreground)',
+                          }}
+                        >
+                          {retiredPayrollCount}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            }
+
             return (
               <button
                 key={item.id}
@@ -439,6 +566,8 @@ export default function App() {
             <PayrollView
               currentUser={currentUser}
               initialCompanyId={activeCompanyId}
+              section={payrollSection}
+              onSectionChange={setPayrollSection}
               onOpenClinicalRecord={colId => {
                 setFocusedColId(colId)
                 setActiveView('clinical')

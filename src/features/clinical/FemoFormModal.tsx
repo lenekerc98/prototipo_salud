@@ -27,6 +27,10 @@ import {
   RISK_FACTOR_OPTIONS,
 } from '@/domain/catalogs'
 import { ALERT_LEVEL_META, evaluateExamResult } from '@/domain/examEvaluator'
+import {
+  DayOneAntecedentsBanner,
+  VitalSignsInputBlock,
+} from '@/features/clinical/ClinicalHistoryRecordsModals'
 import type {
   AptitudeCertificate,
   AptitudeStatus,
@@ -509,6 +513,21 @@ export function FemoFormModal({
 
         {/* Body Content */}
         <div className="p-5 overflow-y-auto flex-1 space-y-5">
+          {/* Antecedentes Clínicos desde el 1er Día de Ingreso (siempre visibles) */}
+          <DayOneAntecedentsBanner
+            collaborator={collaborator}
+            evaluations={db.evaluations.filter(e => e.collaboratorId === collaborator.id)}
+            accidentsCount={(db.workAccidents ?? []).filter(a => a.collaboratorId === collaborator.id).length}
+            vaccinesCount={(db.vaccinations ?? []).filter(v => v.collaboratorId === collaborator.id).length}
+            consultationsCount={(db.externalConsultations ?? []).filter(c => c.collaboratorId === collaborator.id).length}
+            compact
+          />
+
+          {/* Toma Obligatoria de Signos Vitales al ingresar a la evaluación */}
+          {activeSection === 'examenes_dx' && (
+            <VitalSignsInputBlock vitals={signosVitales} onChange={setSignosVitales} />
+          )}
+
           {/* SECTION 1: EXAM RESULTS + CIE-10 DIAGNOSES (Core request from audio!) */}
           {activeSection === 'examenes_dx' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

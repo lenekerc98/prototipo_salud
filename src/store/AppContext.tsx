@@ -20,11 +20,14 @@ import type {
   ExamCatalogItem,
   ExamOrder,
   ExamOrderItem,
+  ExternalConsultationRecord,
   FemoEvaluation,
   RoleDefinition,
   ScannedLabPhoto,
   UserAccount,
+  VaccinationRecord,
   VitalSigns,
+  WorkAccidentRecord,
 } from '@/domain/types'
 import {
   clearOperationalRecords,
@@ -124,6 +127,16 @@ interface AppContextValue {
       folio?: string
     },
   ) => { femo: FemoEvaluation; certificate?: AptitudeCertificate }
+  // Clinical History Additional Items (Accidents, Vaccinations, External Consultations -> Aptitude Certificate)
+  addWorkAccident: (
+    input: Omit<WorkAccidentRecord, 'id' | 'folio' | 'createdAt' | 'certificateId'>,
+  ) => { record: WorkAccidentRecord; certificate?: AptitudeCertificate }
+  addVaccination: (
+    input: Omit<VaccinationRecord, 'id' | 'folio' | 'createdAt' | 'certificateId'>,
+  ) => { record: VaccinationRecord; certificate?: AptitudeCertificate }
+  addExternalConsultation: (
+    input: Omit<ExternalConsultationRecord, 'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId'>,
+  ) => { record: ExternalConsultationRecord; certificate?: AptitudeCertificate }
   // Users & roles
   rolesCatalog: RoleDefinition[]
   addUser: (user: Omit<UserAccount, 'id'>) => void
@@ -1118,6 +1131,218 @@ export function AppProvider({
     return { femo, certificate: generatedCert }
   }
 
+  // ─── Clinical History: Accidents, Vaccinations & External Consultations ────
+
+  function buildAuxiliaryCertificate(params: {
+    companyId: string
+    collaboratorId: string
+    refId: string
+    issueDate: string
+    aptitud: AptitudeCertificate['aptitud']
+    detalleLimitaciones: string
+    recomendaciones: string
+    medicoNombre: string
+    medicoMsp: string
+    originLabel: string
+  }): AptitudeCertificate | undefined {
+    const company = db.companies.find(c => c.id === params.companyId)
+    const collaborator = db.collaborators.find(c => c.id === params.collaboratorId)
+    if (!company || !collaborator) return undefined
+
+    const seq = db.certificates.length + 301
+    const certId = `cert-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`
+    const folio = makeCode('CERT-MSP', seq)
+    const initials = `${collaborator.nombres[0] ?? 'X'}${collaborator.apellidos[0] ?? 'X'}`.toUpperCase()
+    const aptShort = params.aptitud.slice(0, 4).toUpperCase()
+    const verificationCode = `S123-${params.issueDate.slice(2, 7).replace('-', '')}-${initials}${collaborator.cedula.slice(-2)}-${aptShort}`
+
+    return {
+      id: certId,
+      folio,
+      verificationCode,
+      femoId: params.refId,
+      companyId: company.id,
+      companyRuc: company.ruc,
+      companyName: company.razonSocial,
+      companyCiiu: company.ciiu,
+      collaboratorId: collaborator.id,
+      collaboratorCedula: collaborator.cedula,
+      collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
+      collaboratorSex: collaborator.sexo,
+      puestoTrabajo: collaborator.puestoTrabajo,
+      area: collaborator.area,
+      evaluationType: 'REINTEGRO',
+      originLabel: params.originLabel,
+      issueDate: params.issueDate,
+      signedAt: formatEcuadorIsoTimestamp(new Date()),
+      validUntil: addMonthsIso(params.issueDate, 6),
+      aptitud: params.aptitud,
+      detalleLimitaciones:
+        params.detalleLimitaciones.trim() ||
+        'Sin restricciones médicas adicionales tras la atención registrada.',
+      recomendacionesEmpresa:
+        params.recomendaciones.trim() ||
+        'Cumplir seguimiento ocupacional y recomendaciones médicas emitidas.',
+      eppRecomendado: [],
+      medicoNombre: params.medicoNombre,
+      medicoMsp: params.medicoMsp,
+      medicoEspecialidad: 'Medicina del Trabajo y Salud Ocupacional',
+      sucursal: company.sucursalVeris,
+    }
+  }
+
+  function addWorkAccident(
+    input: Omit<WorkAccidentRecord, 'id' | 'folio' | 'createdAt' | 'certificateId'>,
+  ) {
+    const seq = (db.workAccidents?.length ?? 0) + 1
+    const id = `acc-${Date.now()}`
+    const folio = makeCode('ACC', seq)
+    const cert = buildAuxiliaryCertificate({
+      companyId: input.companyId,
+      collaboratorId: input.collaboratorId,
+      refId: folio,
+      issueDate: input.eventDate,
+      aptitud: input.aptitud,
+      detalleLimitaciones: input.detalleLimitaciones,
+      recomendaciones: input.recomendaciones,
+      medicoNombre: input.medicoNombre,
+      medicoMsp: input.medicoMsp,
+      originLabel: `Accidente Laboral (${folio})`,
+    })
+
+    const record: WorkAccidentRecord = {
+      ...input,
+      id,
+      folio,
+      certificateId: cert?.id,
+      createdAt: todayIso(),
+    }
+
+    setDb(prev => ({
+      ...prev,
+      workAccidents: [record, ...(prev.workAccidents ?? [])],
+      certificates: cert ? [cert, ...prev.certificates] : prev.certificates,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'ACCIDENTES_LABORALES',
+        action: 'ACCIDENTE_Y_APTITUD_REGISTRADOS',
+        detail: `Registrado accidente laboral ${folio} (${input.tipoLesion}) con signos vitales y certificado ${cert?.folio ?? ''}.`,
+        severity: 'WARN',
+      }),
+    }))
+    notify(
+      'success',
+      `Accidente ${folio} y Certificado de Aptitud emitidos`,
+      'Registrado en el historial clínico con signos vitales.',
+    )
+    return { record, certificate: cert }
+  }
+
+  function addVaccination(
+    input: Omit<VaccinationRecord, 'id' | 'folio' | 'createdAt' | 'certificateId'>,
+  ) {
+    const seq = (db.vaccinations?.length ?? 0) + 1
+    const id = `vac-${Date.now()}`
+    const folio = makeCode('VAC', seq)
+    const cert = buildAuxiliaryCertificate({
+      companyId: input.companyId,
+      collaboratorId: input.collaboratorId,
+      refId: folio,
+      issueDate: input.date,
+      aptitud: input.aptitud,
+      detalleLimitaciones: `Vacunación aplicada: ${input.vacunaNombre} (${input.dosis.replace(/_/g, ' ')}) · Lote ${input.lote}.`,
+      recomendaciones:
+        input.observaciones ||
+        (input.proximaDosis
+          ? `Acudir a próxima dosis programada el ${input.proximaDosis}.`
+          : 'Esquema de inmunización registrado sin reacciones adversas.'),
+      medicoNombre: input.medicoNombre,
+      medicoMsp: input.medicoMsp,
+      originLabel: `Atención Médica · Vacunación (${input.vacunaNombre})`,
+    })
+
+    const record: VaccinationRecord = {
+      ...input,
+      id,
+      folio,
+      certificateId: cert?.id,
+      createdAt: todayIso(),
+    }
+
+    setDb(prev => ({
+      ...prev,
+      vaccinations: [record, ...(prev.vaccinations ?? [])],
+      certificates: cert ? [cert, ...prev.certificates] : prev.certificates,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'VACUNACIONES',
+        action: 'VACUNA_Y_APTITUD_REGISTRADAS',
+        detail: `Registrada vacuna ${input.vacunaNombre} (${folio}) con signos vitales y certificado ${cert?.folio ?? ''}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify(
+      'success',
+      `Vacunación ${folio} y Certificado de Aptitud emitidos`,
+      `${input.vacunaNombre} · Lote ${input.lote}`,
+    )
+    return { record, certificate: cert }
+  }
+
+  function addExternalConsultation(
+    input: Omit<
+      ExternalConsultationRecord,
+      'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId'
+    >,
+  ) {
+    const seq = (db.externalConsultations?.length ?? 0) + 1
+    const id = `cex-${Date.now()}`
+    const folio = makeCode('HCU002', seq)
+    const cert = buildAuxiliaryCertificate({
+      companyId: input.companyId,
+      collaboratorId: input.collaboratorId,
+      refId: folio,
+      issueDate: input.date,
+      aptitud: input.aptitud,
+      detalleLimitaciones: input.detalleLimitaciones,
+      recomendaciones: input.recomendaciones,
+      medicoNombre: input.medicoNombre,
+      medicoMsp: input.medicoMsp,
+      originLabel:
+        input.tipoAtencion === 'ESPECIALIDAD'
+          ? `Consulta Externa · Especialidad (${input.especialidad})`
+          : 'Consulta Externa · Medicina General',
+    })
+
+    const record: ExternalConsultationRecord = {
+      ...input,
+      id,
+      folio,
+      formCode: 'SNS-MSP/HCU-002',
+      certificateId: cert?.id,
+      createdAt: todayIso(),
+    }
+
+    setDb(prev => ({
+      ...prev,
+      externalConsultations: [record, ...(prev.externalConsultations ?? [])],
+      certificates: cert ? [cert, ...prev.certificates] : prev.certificates,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'CONSULTA_EXTERNA',
+        action: 'CONSULTA_HCU002_Y_APTITUD_EMITIDAS',
+        detail: `Registrada ficha de Consulta Externa ${folio} (${input.especialidad}) con signos vitales y certificado ${cert?.folio ?? ''}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify(
+      'success',
+      `Consulta Externa ${folio} y Certificado de Aptitud emitidos`,
+      `${input.especialidad} · Guardado en historial clínico.`,
+    )
+    return { record, certificate: cert }
+  }
+
   // ─── Users & Roles ─────────────────────────────────────────────────────────
 
   function addUser(input: Omit<UserAccount, 'id'>) {
@@ -1277,6 +1502,9 @@ export function AppProvider({
       updateExamOrderLab,
       deleteExamOrder,
       saveFemoEvaluation,
+      addWorkAccident,
+      addVaccination,
+      addExternalConsultation,
       rolesCatalog,
       addUser,
       updateUser,

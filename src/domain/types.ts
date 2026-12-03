@@ -327,6 +327,80 @@ export interface AptitudeCertificate {
   medicoMsp: string
   medicoEspecialidad: string
   sucursal: string
+  originLabel?: string
+}
+
+export interface WorkAccidentRecord {
+  id: string
+  folio: string
+  companyId: string
+  collaboratorId: string
+  eventDate: string
+  eventTime: string
+  areaLugar: string
+  tipoEvento: 'ACCIDENTE_TRABAJO' | 'INCIDENTE' | 'TRAYECTO_IN_ITINERE'
+  parteCuerpo: string
+  tipoLesion: string
+  agenteCausal: string
+  descripcionEvento: string
+  atencionInicial: string
+  signosVitales: VitalSigns
+  diagnosticos: FemoDiagnosis[]
+  diasReposo: number
+  reportadoIess: boolean
+  aptitud: AptitudeStatus
+  detalleLimitaciones: string
+  recomendaciones: string
+  certificateId?: string
+  medicoNombre: string
+  medicoMsp: string
+  createdAt: string
+}
+
+export interface VaccinationRecord {
+  id: string
+  folio: string
+  companyId: string
+  collaboratorId: string
+  date: string
+  vacunaNombre: string
+  dosis: '1RA_DOSIS' | '2DA_DOSIS' | '3RA_DOSIS' | 'REFUERZO' | 'UNICA'
+  lote: string
+  viaAplicacion: 'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'
+  proximaDosis?: string
+  reaccionAdversa: string
+  signosVitales: VitalSigns
+  aptitud: AptitudeStatus
+  observaciones: string
+  certificateId?: string
+  medicoNombre: string
+  medicoMsp: string
+  createdAt: string
+}
+
+export interface ExternalConsultationRecord {
+  id: string
+  folio: string
+  formCode: string
+  companyId: string
+  collaboratorId: string
+  date: string
+  tipoAtencion: 'CONSULTA_GENERAL' | 'ESPECIALIDAD'
+  especialidad: string
+  motivoConsulta: string
+  enfermedadActual: string
+  signosVitales: VitalSigns
+  examenFisicoResumen: string
+  diagnosticos: FemoDiagnosis[]
+  tratamientoReceta: string
+  diasReposo: number
+  aptitud: AptitudeStatus
+  detalleLimitaciones: string
+  recomendaciones: string
+  certificateId?: string
+  medicoNombre: string
+  medicoMsp: string
+  createdAt: string
 }
 
 export interface AuditLogEntry {
@@ -352,5 +426,8 @@ export interface AppDatabase {
   examOrders: ExamOrder[]
   evaluations: FemoEvaluation[]
   certificates: AptitudeCertificate[]
+  workAccidents?: WorkAccidentRecord[]
+  vaccinations?: VaccinationRecord[]
+  externalConsultations?: ExternalConsultationRecord[]
   auditLogs: AuditLogEntry[]
 }

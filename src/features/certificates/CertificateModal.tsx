@@ -185,7 +185,11 @@ export function CertificateModal({ certificate, onClose }: Props) {
                 <p className="text-[10px] uppercase text-slate-500 font-semibold">
                   Tipo de Evaluación
                 </p>
-                <p className="font-bold text-[#00529b] mt-0.5">{evalMeta.short.toUpperCase()}</p>
+                <p className="font-bold text-[#00529b] mt-0.5">
+                  {certificate.originLabel
+                    ? certificate.originLabel.toUpperCase()
+                    : evalMeta.short.toUpperCase()}
+                </p>
               </div>
             </div>
           </div>

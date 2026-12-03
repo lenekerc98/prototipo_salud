@@ -45,6 +45,8 @@ import { useApp } from '@/store/AppContext'
 interface Props {
   currentUser: UserAccount
   initialCompanyId?: string
+  section?: 'ACTIVOS' | 'RETIRADOS'
+  onSectionChange?: (section: 'ACTIVOS' | 'RETIRADOS') => void
   onOpenClinicalRecord: (collaboratorId: string) => void
   onOpenOrderForCollaborator: (companyId: string, collaboratorId: string) => void
 }
@@ -52,6 +54,8 @@ interface Props {
 export function PayrollView({
   currentUser,
   initialCompanyId,
+  section,
+  onSectionChange,
   onOpenClinicalRecord,
   onOpenOrderForCollaborator,
 }: Props) {
@@ -79,11 +83,27 @@ export function PayrollView({
       ? initialCompanyId
       : allowedCompanies[0]?.id ?? '',
   )
-  const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
+  const [payrollSection, setPayrollSectionState] = useState<'ACTIVOS' | 'RETIRADOS'>(
+    section ?? 'ACTIVOS',
+  )
   const [yearFilter, setYearFilter] = useState<string>('ALL')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
+
+  function setPayrollSection(next: 'ACTIVOS' | 'RETIRADOS') {
+    setPayrollSectionState(next)
+    onSectionChange?.(next)
+  }
+
+  // Keep synced with Sidebar sub-menu selection (Personal Activo / Personal Retirado)
+  useEffect(() => {
+    if (section && section !== payrollSection) {
+      setPayrollSectionState(section)
+      setYearFilter('ALL')
+      setStatusFilter('ALL')
+    }
+  }, [section, payrollSection])
 
   // Keep synced with Sidebar global Company Selector
   useEffect(() => {
@@ -744,10 +764,10 @@ export function PayrollView({
                             onClick={() => onOpenClinicalRecord(col.id)}
                             className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
                             style={{ background: 'var(--primary)' }}
-                            title="Abrir Historia Clínica Ocupacional y Fichas FEMO MSP"
+                            title="Abrir Historial Clínico completo (Ingreso, Periódico, Reintegro, Retiro, Accidentes y Atenciones)"
                           >
                             <Stethoscope className="w-3.5 h-3.5" />
-                            FEMO ({femoCount})
+                            Historial Clínico ({femoCount})
                           </button>
                         ) : (
                           <span
