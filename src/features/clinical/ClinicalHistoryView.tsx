@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   Calendar,
+  CheckCircle2,
   ChevronRight,
   ClipboardList,
   FilePlus2,
   FlaskConical,
+  FolderPlus,
   LogOut,
   Plus,
   Printer,
@@ -17,6 +19,7 @@ import {
   UserCheck,
   UserMinus,
   UserPlus,
+  X,
 } from 'lucide-react'
 import {
   APTITUDE_META,
@@ -51,31 +54,46 @@ type OptionWindowId =
   | 'VACUNACIONES'
   | 'CONSULTA_EXTERNA'
 
+const OPENED_HISTORIES_STORAGE_KEY = 'salud123.openedHistories.v1'
+
+function loadOpenedHistoryIds(): string[] {
+  try {
+    const raw = localStorage.getItem(OPENED_HISTORIES_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 interface Props {
   currentUser: UserAccount
   initialCompanyId?: string
-  initialCollaboratorId?: string
-  onBackToPayroll?: () => void
 }
 
-export function ClinicalHistoryView({
-  currentUser,
-  initialCompanyId,
-  initialCollaboratorId,
-  onBackToPayroll,
-}: Props) {
-  const { db } = useApp()
+export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
+  const { db, notify } = useApp()
 
-  // Selected collaborator (null = clean selector screen; non-null = clean full-width employee hub)
-  const [selectedColId, setSelectedColId] = useState<string | null>(
-    initialCollaboratorId ?? null,
-  )
+  // Selected collaborator (null = clean main Historial Clínico screen; non-null = clean full-width employee hub)
+  const [selectedColId, setSelectedColId] = useState<string | null>(null)
   // Dedicated sub-window inside employee hub (null = clean menu of all 7 options)
   const [activeOptionWindow, setActiveOptionWindow] = useState<OptionWindowId | null>(null)
 
-  // Directory filters (only shown when no collaborator is opened)
+  // Employees whose clinical history was explicitly created via "+ Nuevo Historial Clínico"
+  const [openedHistoryIds, setOpenedHistoryIds] = useState<string[]>(() => loadOpenedHistoryIds())
+
+  // Main screen filters
+  const [historyScope, setHistoryScope] = useState<'CON_HISTORIAL' | 'TODOS'>('CON_HISTORIAL')
   const [directoryGroup, setDirectoryGroup] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [search, setSearch] = useState('')
+
+  // "+ Nuevo Historial Clínico" Modal state
+  const [newHistoryModalOpen, setNewHistoryModalOpen] = useState(false)
+  const [pickerGroup, setPickerGroup] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
+  const [pickerSearch, setPickerSearch] = useState('')
+  const [pickerSelectedColId, setPickerSelectedColId] = useState<string>('')
+  const [pickerStartMode, setPickerStartMode] = useState<'HUB' | OptionWindowId>('HUB')
 
   // Form & Print Modals
   const [femoModalState, setFemoModalState] = useState<{
@@ -90,21 +108,96 @@ export function ClinicalHistoryView({
   const [activeCertificate, setActiveCertificate] = useState<AptitudeCertificate | null>(null)
   const [printingFemo, setPrintingFemo] = useState<FemoEvaluation | null>(null)
 
+  // Reset selected collaborator if active company changes and the employee belongs to another company
   useEffect(() => {
-    if (initialCollaboratorId) {
-      setSelectedColId(initialCollaboratorId)
-      setActiveOptionWindow(null)
+    if (selectedColId && initialCompanyId) {
+      const col = db.collaborators.find(c => c.id === selectedColId)
+      if (col && col.companyId !== initialCompanyId) {
+        setSelectedColId(null)
+        setActiveOptionWindow(null)
+      }
     }
-  }, [initialCollaboratorId])
+  }, [initialCompanyId, selectedColId, db.collaborators])
 
-  const directoryCollaborators = useMemo(() => {
-    return db.collaborators
-      .filter(c => (initialCompanyId ? c.companyId === initialCompanyId : true))
-      .filter(c =>
+  function markHistoryOpened(colId: string) {
+    setOpenedHistoryIds(prev => {
+      if (prev.includes(colId)) return prev
+      const next = [...prev, colId]
+      try {
+        localStorage.setItem(OPENED_HISTORIES_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // ignore storage quota errors
+      }
+      return next
+    })
+  }
+
+  // Record counts per collaborator
+  const recordsSummaryByCol = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        femo: number
+        accidents: number
+        vaccines: number
+        consultations: number
+        total: number
+        lastDate?: string
+      }
+    >()
+    const bump = (colId: string, field: 'femo' | 'accidents' | 'vaccines' | 'consultations', date?: string) => {
+      const cur = map.get(colId) ?? {
+        femo: 0,
+        accidents: 0,
+        vaccines: 0,
+        consultations: 0,
+        total: 0,
+      }
+      cur[field] += 1
+      cur.total += 1
+      if (date && (!cur.lastDate || date > cur.lastDate)) cur.lastDate = date
+      map.set(colId, cur)
+    }
+
+    for (const e of db.evaluations) bump(e.collaboratorId, 'femo', e.evaluationDate)
+    for (const a of db.workAccidents ?? []) bump(a.collaboratorId, 'accidents', a.eventDate)
+    for (const v of db.vaccinations ?? []) bump(v.collaboratorId, 'vaccines', v.date)
+    for (const c of db.externalConsultations ?? []) bump(c.collaboratorId, 'consultations', c.date)
+    return map
+  }, [db.evaluations, db.workAccidents, db.vaccinations, db.externalConsultations])
+
+  const companyCollaborators = useMemo(
+    () =>
+      db.collaborators.filter(c => (initialCompanyId ? c.companyId === initialCompanyId : true)),
+    [db.collaborators, initialCompanyId],
+  )
+
+  const collaboratorsInGroup = useMemo(
+    () =>
+      companyCollaborators.filter(c =>
         directoryGroup === 'RETIRADOS'
           ? c.estadoLaboral === 'RETIRADO'
           : c.estadoLaboral !== 'RETIRADO',
-      )
+      ),
+    [companyCollaborators, directoryGroup],
+  )
+
+  const withHistoryCount = useMemo(
+    () =>
+      collaboratorsInGroup.filter(c => {
+        const sum = recordsSummaryByCol.get(c.id)
+        return (sum && sum.total > 0) || openedHistoryIds.includes(c.id)
+      }).length,
+    [collaboratorsInGroup, recordsSummaryByCol, openedHistoryIds],
+  )
+
+  const directoryCollaborators = useMemo(() => {
+    return collaboratorsInGroup
+      .filter(c => {
+        if (historyScope === 'TODOS') return true
+        const sum = recordsSummaryByCol.get(c.id)
+        return (sum && sum.total > 0) || openedHistoryIds.includes(c.id)
+      })
       .filter(c => {
         const q = search.toLowerCase().trim()
         if (!q) return true
@@ -114,7 +207,80 @@ export function ClinicalHistoryView({
           c.puestoTrabajo.toLowerCase().includes(q)
         )
       })
-  }, [db.collaborators, initialCompanyId, directoryGroup, search])
+  }, [collaboratorsInGroup, historyScope, recordsSummaryByCol, openedHistoryIds, search])
+
+  const pickerCollaborators = useMemo(() => {
+    return companyCollaborators
+      .filter(c =>
+        pickerGroup === 'RETIRADOS'
+          ? c.estadoLaboral === 'RETIRADO'
+          : c.estadoLaboral !== 'RETIRADO',
+      )
+      .filter(c => {
+        const q = pickerSearch.toLowerCase().trim()
+        if (!q) return true
+        return (
+          `${c.nombres} ${c.apellidos}`.toLowerCase().includes(q) ||
+          c.cedula.includes(q) ||
+          c.puestoTrabajo.toLowerCase().includes(q) ||
+          c.area.toLowerCase().includes(q)
+        )
+      })
+  }, [companyCollaborators, pickerGroup, pickerSearch])
+
+  function openNewHistoryModal() {
+    setPickerGroup(directoryGroup)
+    setPickerSearch('')
+    setPickerSelectedColId('')
+    setPickerStartMode('HUB')
+    setNewHistoryModalOpen(true)
+  }
+
+  function handleConfirmNewHistory() {
+    if (!pickerSelectedColId) return
+    const col = db.collaborators.find(c => c.id === pickerSelectedColId)
+    if (!col) return
+
+    markHistoryOpened(col.id)
+    setSelectedColId(col.id)
+    setNewHistoryModalOpen(false)
+
+    if (pickerStartMode === 'HUB') {
+      setActiveOptionWindow(null)
+    } else {
+      setActiveOptionWindow(pickerStartMode)
+      if (
+        pickerStartMode === 'INGRESO' ||
+        pickerStartMode === 'PERIODICO' ||
+        pickerStartMode === 'REINTEGRO' ||
+        pickerStartMode === 'RETIRO'
+      ) {
+        const matchingOrder = db.examOrders.find(
+          o =>
+            o.collaboratorId === col.id &&
+            o.evaluationType === pickerStartMode &&
+            o.status !== 'EVALUADO_CON_CERTIFICADO',
+        )
+        setFemoModalState({
+          collaboratorId: col.id,
+          evalType: pickerStartMode,
+          linkedOrder: matchingOrder,
+        })
+      } else if (pickerStartMode === 'ACCIDENTES') {
+        setAccidentModalOpen(true)
+      } else if (pickerStartMode === 'VACUNACIONES') {
+        setVaccineModalOpen(true)
+      } else if (pickerStartMode === 'CONSULTA_EXTERNA') {
+        setConsultationModalOpen(true)
+      }
+    }
+
+    notify(
+      'success',
+      'Historial Clínico habilitado',
+      `Se abrió el expediente clínico de ${col.nombres} ${col.apellidos}.`,
+    )
+  }
 
   const selectedCol = selectedColId
     ? db.collaborators.find(c => c.id === selectedColId) ?? null
@@ -162,9 +328,32 @@ export function ClinicalHistoryView({
     : undefined
 
   /* ═══════════════════════════════════════════════════════════════════════════
-     VIEW 1: CLEAN COLLABORATOR PICKER (Only when no employee is selected yet)
+     VIEW 1: CLEAN HISTORIAL CLÍNICO HOME (+ Nuevo Historial Clínico)
      ═══════════════════════════════════════════════════════════════════════════ */
   if (!selectedCol || !selectedComp) {
+    const pickerSelectedCol = pickerSelectedColId
+      ? companyCollaborators.find(c => c.id === pickerSelectedColId)
+      : undefined
+
+    const startModes: { id: 'HUB' | OptionWindowId; label: string; desc: string }[] = [
+      {
+        id: 'HUB',
+        label: 'Abrir pantalla con todas las opciones',
+        desc: 'Ver antecedentes del 1er día y elegir cualquiera de las 7 ventanas',
+      },
+      { id: 'INGRESO', label: '1. Ingreso', desc: 'Iniciar ficha pre-ocupacional + Aptitud' },
+      { id: 'PERIODICO', label: '2. Periódico', desc: 'Control periódico (solo Historia Clínica)' },
+      { id: 'REINTEGRO', label: '3. Reintegro', desc: 'Entrevista de reintegro + Aptitud' },
+      { id: 'RETIRO', label: '4. Retiro', desc: 'Evaluación de salida + Certificado' },
+      { id: 'ACCIDENTES', label: '5. Accidente Laboral', desc: 'Reporte de accidente + Aptitud' },
+      { id: 'VACUNACIONES', label: '6a. Vacunación', desc: 'Dosis ocupacional + Aptitud' },
+      {
+        id: 'CONSULTA_EXTERNA',
+        label: '6b. Consulta Externa (HCU-002)',
+        desc: 'Consulta general o especialidad + Receta',
+      },
+    ]
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -185,19 +374,60 @@ export function ClinicalHistoryView({
               )}
             </div>
             <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-              Selecciona un colaborador para abrir su pantalla limpia de Historial Clínico con todas
-              las opciones.
+              Crea un nuevo historial clínico para cualquier empleado de la nómina o abre un
+              expediente existente.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openNewHistoryModal}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2 cursor-pointer shadow-xs self-start sm:self-auto"
+            style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+          >
+            <FolderPlus className="w-4 h-4" />
+            + Nuevo Historial Clínico
+          </button>
+        </div>
+
+        {/* Clean Filters Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHistoryScope('CON_HISTORIAL')}
+              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: historyScope === 'CON_HISTORIAL' ? 'var(--primary)' : 'var(--card)',
+                color: historyScope === 'CON_HISTORIAL' ? '#fff' : 'var(--muted-foreground)',
+                borderColor: historyScope === 'CON_HISTORIAL' ? 'var(--primary)' : 'var(--border)',
+              }}
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              Con Historial ({withHistoryCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryScope('TODOS')}
+              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: historyScope === 'TODOS' ? 'var(--primary)' : 'var(--card)',
+                color: historyScope === 'TODOS' ? '#fff' : 'var(--muted-foreground)',
+                borderColor: historyScope === 'TODOS' ? 'var(--primary)' : 'var(--border)',
+              }}
+            >
+              Todos en Nómina ({collaboratorsInGroup.length})
+            </button>
+
+            <span className="h-5 w-px mx-1 hidden sm:inline-block" style={{ background: 'var(--border)' }} />
+
             <button
               type="button"
               onClick={() => setDirectoryGroup('ACTIVOS')}
-              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               style={{
-                background: directoryGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--card)',
-                color: directoryGroup === 'ACTIVOS' ? '#fff' : 'var(--muted-foreground)',
+                background: directoryGroup === 'ACTIVOS' ? 'var(--primary-soft)' : 'var(--card)',
+                color: directoryGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--muted-foreground)',
                 borderColor: directoryGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--border)',
               }}
             >
@@ -207,10 +437,12 @@ export function ClinicalHistoryView({
             <button
               type="button"
               onClick={() => setDirectoryGroup('RETIRADOS')}
-              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               style={{
-                background: directoryGroup === 'RETIRADOS' ? '#475569' : 'var(--card)',
-                color: directoryGroup === 'RETIRADOS' ? '#fff' : 'var(--muted-foreground)',
+                background:
+                  directoryGroup === 'RETIRADOS' ? 'rgba(71, 85, 105, 0.14)' : 'var(--card)',
+                color:
+                  directoryGroup === 'RETIRADOS' ? 'var(--foreground)' : 'var(--muted-foreground)',
                 borderColor: directoryGroup === 'RETIRADOS' ? '#475569' : 'var(--border)',
               }}
             >
@@ -218,51 +450,59 @@ export function ClinicalHistoryView({
               Personal Retirado
             </button>
           </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+              style={{ color: 'var(--muted-foreground)' }}
+            />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar por nombre, cédula o cargo..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl border text-xs outline-none"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            />
+          </div>
         </div>
 
-        <div className="relative max-w-md">
-          <Search
-            className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
-            style={{ color: 'var(--muted-foreground)' }}
-          />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar colaborador por nombre, cédula o cargo..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none"
-            style={{
-              background: 'var(--card)',
-              borderColor: 'var(--border)',
-              color: 'var(--foreground)',
-            }}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* Employee Clinical Histories Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {directoryCollaborators.map(col => {
             const comp = db.companies.find(c => c.id === col.companyId)
             const readyOrder = db.examOrders.find(
               o => o.collaboratorId === col.id && o.status === 'LISTO_PARA_MEDICO',
             )
-            const evalCount = db.evaluations.filter(e => e.collaboratorId === col.id).length
+            const summary = recordsSummaryByCol.get(col.id) ?? {
+              femo: 0,
+              accidents: 0,
+              vaccines: 0,
+              consultations: 0,
+              total: 0,
+            }
             return (
               <button
                 key={col.id}
                 type="button"
                 onClick={() => {
+                  markHistoryOpened(col.id)
                   setSelectedColId(col.id)
                   setActiveOptionWindow(null)
                 }}
-                className="rounded-2xl border p-4 text-left flex items-center justify-between gap-3 cursor-pointer hover:border-[#00529b] transition-all"
+                className="rounded-2xl border p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-[#00529b] hover:shadow-sm transition-all"
                 style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <p className="font-bold text-sm truncate">
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold text-sm leading-snug">
                       {col.nombres} {col.apellidos}
                     </p>
                     {readyOrder && (
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full badge-proceso">
+                      <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso shrink-0">
                         Exámenes listos
                       </span>
                     )}
@@ -274,31 +514,319 @@ export function ClinicalHistoryView({
                     {col.puestoTrabajo} · {getCompanyDisplayName(comp)}
                   </p>
                 </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
+
+                <div
+                  className="pt-2.5 border-t flex items-center justify-between gap-2"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span
+                      className="mono text-[10px] font-bold px-2 py-0.5 rounded-full"
+                      style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                    >
+                      {summary.femo} FEMO
+                    </span>
+                    {summary.accidents > 0 && (
+                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-no-apto">
+                        {summary.accidents} Acc.
+                      </span>
+                    )}
+                    {summary.vaccines > 0 && (
+                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                        {summary.vaccines} Vac.
+                      </span>
+                    )}
+                    {summary.consultations > 0 && (
+                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-proceso">
+                        {summary.consultations} Cons.
+                      </span>
+                    )}
+                    {summary.total === 0 && (
+                      <span
+                        className="text-[10px] font-semibold"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        Expediente abierto
+                      </span>
+                    )}
+                  </div>
                   <span
-                    className="mono text-[10px] font-bold px-2 py-0.5 rounded-full"
-                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                    className="text-[11px] font-bold flex items-center gap-0.5 shrink-0"
+                    style={{ color: 'var(--primary)' }}
                   >
-                    {evalCount} FEMO
+                    Abrir
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </span>
-                  <ChevronRight className="w-4 h-4 opacity-50" />
                 </div>
               </button>
             )
           })}
+
           {directoryCollaborators.length === 0 && (
             <div
-              className="col-span-full rounded-2xl border p-10 text-center text-xs"
+              className="col-span-full rounded-2xl border p-10 text-center space-y-3"
               style={{
                 background: 'var(--card)',
                 borderColor: 'var(--border)',
-                color: 'var(--muted-foreground)',
               }}
             >
-              No se encontraron colaboradores en esta empresa / filtro.
+              <Stethoscope className="w-9 h-9 mx-auto opacity-35" />
+              <p className="text-sm font-bold">
+                {historyScope === 'CON_HISTORIAL'
+                  ? 'Aún no hay historiales clínicos creados en este filtro'
+                  : 'No se encontraron empleados en esta empresa / filtro'}
+              </p>
+              <p
+                className="text-xs max-w-md mx-auto"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                Haz clic en <strong>+ Nuevo Historial Clínico</strong> para seleccionar un empleado
+                de la nómina e iniciar su expediente médico.
+              </p>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={openNewHistoryModal}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  style={{ background: 'var(--primary)' }}
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  + Nuevo Historial Clínico
+                </button>
+                {historyScope === 'CON_HISTORIAL' && collaboratorsInGroup.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoryScope('TODOS')}
+                    className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    Ver todos en Nómina ({collaboratorsInGroup.length})
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
+
+        {/* ═══ MODAL: + NUEVO HISTORIAL CLÍNICO ═══ */}
+        {newHistoryModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div
+              className="w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            >
+              <div
+                className="px-5 py-4 border-b flex items-center justify-between gap-2"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <div>
+                  <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
+                    <FolderPlus className="w-5 h-5" style={{ color: 'var(--primary)' }} />
+                    Nuevo Historial Clínico
+                  </h2>
+                  <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    Selecciona el empleado de la nómina{' '}
+                    {activeCompanyObj ? `(${getCompanyDisplayName(activeCompanyObj)})` : ''} para
+                    crear o abrir su expediente clínico.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNewHistoryModalOpen(false)}
+                  className="p-1.5 rounded-lg cursor-pointer"
+                  style={{ color: 'var(--muted-foreground)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto">
+                {/* Step 1: Pick Employee */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      className="text-xs font-extrabold uppercase tracking-wider"
+                      style={{ color: 'var(--primary)' }}
+                    >
+                      1. Seleccionar Empleado de la Nómina
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPickerGroup('ACTIVOS')}
+                        className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                        style={{
+                          background: pickerGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--background)',
+                          color: pickerGroup === 'ACTIVOS' ? '#fff' : 'var(--muted-foreground)',
+                          borderColor: pickerGroup === 'ACTIVOS' ? 'var(--primary)' : 'var(--border)',
+                        }}
+                      >
+                        Activos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPickerGroup('RETIRADOS')}
+                        className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                        style={{
+                          background: pickerGroup === 'RETIRADOS' ? '#475569' : 'var(--background)',
+                          color: pickerGroup === 'RETIRADOS' ? '#fff' : 'var(--muted-foreground)',
+                          borderColor: pickerGroup === 'RETIRADOS' ? '#475569' : 'var(--border)',
+                        }}
+                      >
+                        Retirados
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <Search
+                      className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    />
+                    <input
+                      value={pickerSearch}
+                      onChange={e => setPickerSearch(e.target.value)}
+                      placeholder="Buscar empleado por nombre, cédula, cargo o área..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    />
+                  </div>
+
+                  <div
+                    className="rounded-xl border divide-y max-h-52 overflow-y-auto"
+                    style={{ borderColor: 'var(--border)', background: 'var(--background)' }}
+                  >
+                    {pickerCollaborators.map(col => {
+                      const sum = recordsSummaryByCol.get(col.id)
+                      const selected = pickerSelectedColId === col.id
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => setPickerSelectedColId(col.id)}
+                          className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          style={{
+                            background: selected ? 'var(--primary-soft)' : 'transparent',
+                            borderColor: 'var(--border)',
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">
+                              {col.nombres} {col.apellidos}
+                            </p>
+                            <p
+                              className="mono text-[10.5px] truncate"
+                              style={{ color: 'var(--muted-foreground)' }}
+                            >
+                              CI {col.cedula} · {col.puestoTrabajo} ({col.area}) · Ing:{' '}
+                              {col.fechaIngresoEmpresa || '—'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {sum && sum.total > 0 ? (
+                              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-pendiente">
+                                {sum.total} reg.
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                                Sin historial aún
+                              </span>
+                            )}
+                            {selected && (
+                              <CheckCircle2
+                                className="w-4 h-4 shrink-0"
+                                style={{ color: 'var(--primary)' }}
+                              />
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                    {pickerCollaborators.length === 0 && (
+                      <p
+                        className="p-4 text-center text-xs"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        No hay empleados disponibles en este filtro. Agrega empleados primero en{' '}
+                        <strong>Nómina</strong>.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Step 2: Optional initial action */}
+                {pickerSelectedCol && (
+                  <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <label
+                      className="block text-xs font-extrabold uppercase tracking-wider"
+                      style={{ color: 'var(--primary)' }}
+                    >
+                      2. ¿Con qué opción deseas iniciar para {pickerSelectedCol.nombres}?
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {startModes.map(mode => {
+                        const active = pickerStartMode === mode.id
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => setPickerStartMode(mode.id)}
+                            className="p-2.5 rounded-xl border text-left cursor-pointer transition-all"
+                            style={{
+                              background: active ? 'var(--primary-soft)' : 'var(--background)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            <p
+                              className="text-xs font-bold"
+                              style={{ color: active ? 'var(--primary)' : 'var(--foreground)' }}
+                            >
+                              {mode.label}
+                            </p>
+                            <p
+                              className="text-[10.5px] leading-snug mt-0.5"
+                              style={{ color: 'var(--muted-foreground)' }}
+                            >
+                              {mode.desc}
+                            </p>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="px-5 py-3.5 border-t flex items-center justify-end gap-2"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setNewHistoryModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={!pickerSelectedColId}
+                  onClick={handleConfirmNewHistory}
+                  className="px-5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={{ background: 'var(--primary)' }}
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  Crear / Abrir Historial Clínico
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
@@ -404,34 +932,14 @@ export function ClinicalHistoryView({
             <button
               type="button"
               onClick={() => {
-                if (onBackToPayroll && initialCollaboratorId) {
-                  onBackToPayroll()
-                } else {
-                  setSelectedColId(null)
-                }
+                setSelectedColId(null)
+                setActiveOptionWindow(null)
               }}
               className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-[#00529b]"
               style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
             >
               <ArrowLeft className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-              {onBackToPayroll && initialCollaboratorId
-                ? 'Volver a Nómina'
-                : 'Cambiar Colaborador'}
-            </button>
-          )}
-
-          {!activeOptionWindow && onBackToPayroll && (
-            <button
-              type="button"
-              onClick={() => setSelectedColId(null)}
-              className="px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
-              style={{
-                background: 'var(--background)',
-                borderColor: 'var(--border)',
-                color: 'var(--muted-foreground)',
-              }}
-            >
-              Buscar otro empleado
+              Volver a Historial Clínico
             </button>
           )}
         </div>

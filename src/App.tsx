@@ -59,8 +59,6 @@ export default function App() {
 
   // Deep-link context between views
   const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
-  const [focusedColId, setFocusedColId] = useState<string | undefined>(undefined)
-  const [orderPreselectColId, setOrderPreselectColId] = useState<string | undefined>(undefined)
   const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [payrollMenuOpen, setPayrollMenuOpen] = useState(true)
 
@@ -104,7 +102,7 @@ export default function App() {
       },
       {
         id: 'clinical',
-        label: 'Historia Clínica · FEMO',
+        label: 'Historial Clínico',
         icon: Stethoscope,
         badge: readyDoctorCount || undefined,
       },
@@ -201,8 +199,6 @@ export default function App() {
     if (!nextUser) return
     loginStaff(nextUser)
     setFocusedCompanyId(undefined)
-    setFocusedColId(undefined)
-    setOrderPreselectColId(undefined)
     setActiveView('dashboard')
   }
 
@@ -274,8 +270,6 @@ export default function App() {
                 value={activeCompanyId}
                 onChange={e => {
                   setFocusedCompanyId(e.target.value)
-                  setFocusedColId(undefined)
-                  setOrderPreselectColId(undefined)
                 }}
                 disabled={allowedCompaniesForUser.length <= 1}
                 className="w-full px-2.5 py-2 rounded-xl border text-[11px] font-bold outline-none focus:ring-2 focus:ring-[#00529b]/25"
@@ -317,7 +311,6 @@ export default function App() {
                       } else {
                         setActiveView('payroll')
                         setPayrollMenuOpen(true)
-                        setOrderPreselectColId(undefined)
                       }
                     }}
                     className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
@@ -347,7 +340,6 @@ export default function App() {
                         onClick={() => {
                           setPayrollSection('ACTIVOS')
                           setActiveView('payroll')
-                          setOrderPreselectColId(undefined)
                           setMobileMenuOpen(false)
                         }}
                         className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
@@ -385,7 +377,6 @@ export default function App() {
                         onClick={() => {
                           setPayrollSection('RETIRADOS')
                           setActiveView('payroll')
-                          setOrderPreselectColId(undefined)
                           setMobileMenuOpen(false)
                         }}
                         className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
@@ -426,8 +417,6 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setActiveView(item.id)
-                  if (item.id === 'clinical') setFocusedColId(undefined)
-                  setOrderPreselectColId(undefined)
                   setMobileMenuOpen(false)
                 }}
                 className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
@@ -557,7 +546,6 @@ export default function App() {
               }}
               onOpenCompanyExams={companyId => {
                 setFocusedCompanyId(companyId)
-                setOrderPreselectColId(undefined)
                 setActiveView('exams')
               }}
             />
@@ -569,15 +557,6 @@ export default function App() {
               initialCompanyId={activeCompanyId}
               section={payrollSection}
               onSectionChange={setPayrollSection}
-              onOpenClinicalRecord={colId => {
-                setFocusedColId(colId)
-                setActiveView('clinical')
-              }}
-              onOpenOrderForCollaborator={(companyId, colId) => {
-                setFocusedCompanyId(companyId)
-                setOrderPreselectColId(colId)
-                setActiveView('exams')
-              }}
             />
           )}
 
@@ -585,7 +564,6 @@ export default function App() {
             <CompanyExamsView
               currentUser={currentUser}
               initialCompanyId={activeCompanyId}
-              preselectedCollaboratorId={orderPreselectColId}
             />
           )}
 
@@ -595,11 +573,6 @@ export default function App() {
             <ClinicalHistoryView
               currentUser={currentUser}
               initialCompanyId={activeCompanyId}
-              initialCollaboratorId={focusedColId}
-              onBackToPayroll={() => {
-                setFocusedColId(undefined)
-                setActiveView('payroll')
-              }}
             />
           )}
 

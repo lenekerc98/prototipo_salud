@@ -33,10 +33,10 @@ export function getCompanyDisplayName(
 export const APP_MODULES_CATALOG: { id: AppModuleId; label: string; desc: string }[] = [
   { id: 'dashboard', label: 'Resumen General', desc: 'KPIs globales y accesos rápidos' },
   { id: 'companies', label: 'Empresas Convenio', desc: 'Gestión de empresas cliente' },
-  { id: 'payroll', label: 'Nómina por Empresa', desc: 'Carga de colaboradores y estados laborales' },
+  { id: 'payroll', label: 'Nómina', desc: 'Registro y datos de empleados activos y retirados' },
   { id: 'exams', label: 'Exámenes por Empresa', desc: 'Planes/baterías y órdenes de exámenes' },
   { id: 'lab', label: 'Laboratorio / Resultados', desc: 'Signos vitales, OCR y resultados clínicos' },
-  { id: 'clinical', label: 'Historia Clínica · FEMO', desc: 'Evaluaciones médicas MSP y CIE-10' },
+  { id: 'clinical', label: 'Historial Clínico', desc: 'Historiales médicos por empleado, fichas FEMO, accidentes y atenciones' },
   { id: 'certificates', label: 'Certificados de Aptitud', desc: 'Descarga e impresión de certificados' },
   { id: 'audit', label: 'Cumplimiento y Auditoría', desc: 'Bitácora de acciones y métricas MSP' },
   { id: 'users', label: 'Usuarios y Roles', desc: 'Administración de cuentas y permisos RBAC' },

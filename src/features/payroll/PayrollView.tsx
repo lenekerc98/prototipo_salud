@@ -5,14 +5,12 @@ import {
   CheckCircle2,
   Download,
   Edit3,
-  FileCheck2,
   FileSpreadsheet,
-  FlaskConical,
-  Lock,
+  Mail,
+  Phone,
   Plus,
   Search,
   Sparkles,
-  Stethoscope,
   Trash2,
   Upload,
   UserCheck,
@@ -20,19 +18,8 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import {
-  APTITUDE_META,
-  calculateAge,
-  EVALUATION_TYPE_META,
-  getCompanyDisplayName,
-} from '@/domain/catalogs'
-import type {
-  AptitudeCertificate,
-  Collaborator,
-  EvaluationType,
-  UserAccount,
-} from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
+import { calculateAge, getCompanyDisplayName } from '@/domain/catalogs'
+import type { Collaborator, UserAccount } from '@/domain/types'
 import {
   COLLABORATOR_STATUS_META,
   downloadPayrollCsvTemplate,
@@ -47,8 +34,6 @@ interface Props {
   initialCompanyId?: string
   section?: 'ACTIVOS' | 'RETIRADOS'
   onSectionChange?: (section: 'ACTIVOS' | 'RETIRADOS') => void
-  onOpenClinicalRecord: (collaboratorId: string) => void
-  onOpenOrderForCollaborator: (companyId: string, collaboratorId: string) => void
 }
 
 export function PayrollView({
@@ -56,8 +41,6 @@ export function PayrollView({
   initialCompanyId,
   section,
   onSectionChange,
-  onOpenClinicalRecord,
-  onOpenOrderForCollaborator,
 }: Props) {
   const {
     db,
@@ -89,7 +72,6 @@ export function PayrollView({
   const [yearFilter, setYearFilter] = useState<string>('ALL')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
-  const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
   function setPayrollSection(next: 'ACTIVOS' | 'RETIRADOS') {
     setPayrollSectionState(next)
@@ -116,12 +98,6 @@ export function PayrollView({
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
   const [parsedRows, setParsedRows] = useState<ParsedPayrollRow[]>([])
   const [uploadFileName, setUploadFileName] = useState('')
-  const [autoAssignExams, setAutoAssignExams] = useState(true)
-  const [autoEvalType, setAutoEvalType] = useState<EvaluationType>('INGRESO')
-  const [autoPackageId, setAutoPackageId] = useState('')
-  const [autoScheduledDate, setAutoScheduledDate] = useState(
-    new Date().toISOString().slice(0, 10),
-  )
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // Manual Collaborator Modal (Create & Edit)
@@ -151,10 +127,11 @@ export function PayrollView({
       ? selectedCompanyId
       : allowedCompanies[0]?.id ?? ''
   const activeCompany = allowedCompanies.find(c => c.id === activeCompanyId)
-  const companyPackages = db.examPackages.filter(p => p.companyId === activeCompanyId)
 
-  const canUpload = currentUser.role === 'superadmin' || currentUser.role === 'admin_empresa'
-  const canViewClinical = currentUser.role === 'superadmin' || currentUser.role === 'medico'
+  const canUpload =
+    currentUser.role === 'superadmin' ||
+    currentUser.role === 'admin_empresa' ||
+    currentUser.role === 'medico'
 
   const companyCollaborators = useMemo(
     () => db.collaborators.filter(c => c.companyId === activeCompanyId),
@@ -218,8 +195,6 @@ export function PayrollView({
   function openUploadModal() {
     setParsedRows([])
     setUploadFileName('')
-    setAutoPackageId(companyPackages[0]?.id ?? '')
-    setAutoAssignExams(companyPackages.length > 0)
     setUploadModalOpen(true)
   }
 
@@ -255,17 +230,7 @@ export function PayrollView({
 
   function handleConfirmBulkImport() {
     if (!activeCompanyId || parsedRows.length === 0) return
-    importCollaboratorsBulk(
-      activeCompanyId,
-      parsedRows,
-      autoAssignExams && autoPackageId
-        ? {
-            packageId: autoPackageId,
-            evaluationType: autoEvalType,
-            scheduledDate: autoScheduledDate,
-          }
-        : undefined,
-    )
+    importCollaboratorsBulk(activeCompanyId, parsedRows, undefined)
     setUploadModalOpen(false)
     setParsedRows([])
   }
@@ -319,10 +284,9 @@ export function PayrollView({
   function handleExportPayrollCsv() {
     if (!activeCompany) return
     const header =
-      'RUC;Empresa;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;FechaSalida;TipoSangre;Alergias;EstadoLaboral;UltimaAptitud;FolioCertificado;VigenciaCertificado'
-    const rows = collaborators.map(col => {
-      const cert = db.certificates.find(c => c.collaboratorId === col.id)
-      return [
+      'RUC;Empresa;Cedula;Nombres;Apellidos;FechaNacimiento;Sexo;Telefono;Email;Area;Cargo;CIUO;FechaIngreso;FechaSalida;TipoSangre;Alergias;EstadoLaboral'
+    const rows = collaborators.map(col =>
+      [
         activeCompany.ruc,
         getCompanyDisplayName(activeCompany),
         col.cedula,
@@ -340,13 +304,10 @@ export function PayrollView({
         col.tipoSangre,
         col.alergias,
         col.estadoLaboral,
-        cert ? APTITUDE_META[cert.aptitud].label : 'SIN CERTIFICADO',
-        cert?.folio ?? '',
-        cert?.validUntil ?? '',
       ]
         .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`)
-        .join(';')
-    })
+        .join(';'),
+    )
     const csv = '\uFEFF' + [header, ...rows].join('\r\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -415,8 +376,8 @@ export function PayrollView({
             )}
           </div>
           <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Personal activo y personal retirado con fechas de ingreso/salida, filtro por año y carga
-            masiva en Excel (.xlsx) o CSV.
+            Registro y gestión de datos de empleados activos y retirados, fechas de ingreso/salida y
+            carga masiva en Excel (.xlsx) o CSV.
           </p>
         </div>
 
@@ -431,7 +392,7 @@ export function PayrollView({
                 borderColor: 'var(--border)',
                 color: 'var(--foreground)',
               }}
-              title="Descargar listado actual con fechas de ingreso/salida y aptitud en CSV/Excel"
+              title="Descargar listado de empleados en CSV/Excel"
             >
               <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
               Exportar Excel
@@ -532,25 +493,6 @@ export function PayrollView({
         </div>
       </div>
 
-      {/* Confidentiality Reminder for Company Admin */}
-      {currentUser.role === 'admin_empresa' && (
-        <div
-          className="rounded-xl border px-4 py-3 flex items-start gap-2.5 text-xs"
-          style={{
-            background: 'var(--primary-soft)',
-            borderColor: 'rgba(0, 82, 155, 0.25)',
-          }}
-        >
-          <Lock className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--primary)' }} />
-          <p style={{ color: 'var(--foreground)' }}>
-            <strong>Acceso Empresa ({getCompanyDisplayName(activeCompany)}):</strong> Puedes subir tu
-            nómina, solicitar baterías de exámenes y descargar los{' '}
-            <strong>Certificados de Aptitud MSP</strong>. El contenido clínico detallado de las
-            fichas FEMO está protegido por reserva médica (LOPDP).
-          </p>
-        </div>
-      )}
-
       {/* Search & Status Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1 max-w-md">
@@ -615,204 +557,115 @@ export function PayrollView({
               >
                 <th className="py-3 px-4">Colaborador / Cédula</th>
                 <th className="py-3 px-3">Cargo y Área</th>
+                <th className="py-3 px-3">Contacto</th>
                 <th className="py-3 px-3">
                   {payrollSection === 'RETIRADOS' ? 'Ingreso / Salida' : 'Fecha Ingreso'}
                 </th>
                 <th className="py-3 px-3">Estado Laboral</th>
-                <th className="py-3 px-3">Última Aptitud MSP</th>
-                <th className="py-3 px-3">Exámenes</th>
                 <th className="py-3 px-4 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {collaborators.map(col => {
-                const latestCert = db.certificates.find(c => c.collaboratorId === col.id)
-                const openOrder = db.examOrders.find(
-                  o => o.collaboratorId === col.id && o.status !== 'EVALUADO_CON_CERTIFICADO',
-                )
-                const femoCount = db.evaluations.filter(e => e.collaboratorId === col.id).length
-
-                return (
-                  <tr
-                    key={col.id}
-                    className="border-b last:border-b-0 hover:bg-sky-500/[0.03] transition-colors"
-                    style={{ borderColor: 'var(--border)' }}
-                  >
-                    <td className="py-3 px-4">
-                      <p className="font-bold text-sm">
-                        {col.nombres} {col.apellidos}
+              {collaborators.map(col => (
+                <tr
+                  key={col.id}
+                  className="border-b last:border-b-0 hover:bg-sky-500/[0.03] transition-colors"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <td className="py-3 px-4">
+                    <p className="font-bold text-sm">
+                      {col.nombres} {col.apellidos}
+                    </p>
+                    <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      CI {col.cedula} · {calculateAge(col.fechaNacimiento)} años · {col.sexo} ·{' '}
+                      {col.tipoSangre}
+                    </p>
+                  </td>
+                  <td className="py-3 px-3">
+                    <p className="font-semibold">{col.puestoTrabajo}</p>
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      {col.area} · CIUO {col.ciuo}
+                    </p>
+                  </td>
+                  <td className="py-3 px-3 text-[11px]">
+                    <p className="flex items-center gap-1 font-medium">
+                      <Phone className="w-3 h-3 opacity-60 shrink-0" />
+                      <span className="mono">{col.telefono || '—'}</span>
+                    </p>
+                    <p
+                      className="flex items-center gap-1 truncate max-w-[200px]"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      <Mail className="w-3 h-3 opacity-60 shrink-0" />
+                      <span className="truncate">{col.email || '—'}</span>
+                    </p>
+                  </td>
+                  <td className="py-3 px-3 mono text-[11px]">
+                    <p className="font-bold" style={{ color: 'var(--foreground)' }}>
+                      Ing: {col.fechaIngresoEmpresa || '—'}
+                    </p>
+                    {payrollSection === 'RETIRADOS' && (
+                      <p className="text-[10px] font-bold text-red-600">
+                        Sal: {col.fechaSalidaEmpresa || '—'}
                       </p>
-                      <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                        CI {col.cedula} · {calculateAge(col.fechaNacimiento)} años · {col.sexo} ·{' '}
-                        {col.tipoSangre}
-                      </p>
-                    </td>
-                    <td className="py-3 px-3">
-                      <p className="font-semibold">{col.puestoTrabajo}</p>
-                      <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                        {col.area} · CIUO {col.ciuo}
-                      </p>
-                    </td>
-                    <td className="py-3 px-3 mono text-[11px]">
-                      <p className="font-bold" style={{ color: 'var(--foreground)' }}>
-                        Ing: {col.fechaIngresoEmpresa || '—'}
-                      </p>
-                      {payrollSection === 'RETIRADOS' && (
-                        <p className="text-[10px] font-bold text-red-600">
-                          Sal: {col.fechaSalidaEmpresa || '—'}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                          col.estadoLaboral === 'ACTIVO'
-                            ? 'badge-apto'
-                            : col.estadoLaboral === 'EN_INGRESO'
-                              ? 'badge-pendiente'
-                              : col.estadoLaboral === 'REINTEGRO'
-                                ? 'badge-observacion'
-                                : 'badge-neutro'
-                        }`}
-                        title={COLLABORATOR_STATUS_META[col.estadoLaboral].desc}
-                      >
-                        {COLLABORATOR_STATUS_META[col.estadoLaboral].shortLabel}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      {latestCert ? (
-                        <div>
-                          <span
-                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                              APTITUDE_META[latestCert.aptitud].badgeClass
-                            }`}
-                          >
-                            {APTITUDE_META[latestCert.aptitud].short}
-                          </span>
-                          <p
-                            className="text-[10px] mt-1 mono"
-                            style={{ color: 'var(--muted-foreground)' }}
-                          >
-                            {EVALUATION_TYPE_META[latestCert.evaluationType].short} ·{' '}
-                            {latestCert.issueDate}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                          Sin certificado aún
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      {openOrder ? (
-                        <div>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              openOrder.status === 'LISTO_PARA_MEDICO'
-                                ? 'badge-proceso'
-                                : 'badge-pendiente'
-                            }`}
-                          >
-                            {openOrder.status === 'LISTO_PARA_MEDICO'
-                              ? 'Listo p/ Médico'
-                              : 'En Laboratorio'}
-                          </span>
-                          <p
-                            className="mono text-[10px] mt-1"
-                            style={{ color: 'var(--muted-foreground)' }}
-                          >
-                            {openOrder.folio}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                          {femoCount} ficha(s)
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                        {latestCert && (
+                    )}
+                  </td>
+                  <td className="py-3 px-3">
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                        col.estadoLaboral === 'ACTIVO'
+                          ? 'badge-apto'
+                          : col.estadoLaboral === 'EN_INGRESO'
+                            ? 'badge-pendiente'
+                            : col.estadoLaboral === 'REINTEGRO'
+                              ? 'badge-observacion'
+                              : 'badge-neutro'
+                      }`}
+                      title={COLLABORATOR_STATUS_META[col.estadoLaboral].desc}
+                    >
+                      {COLLABORATOR_STATUS_META[col.estadoLaboral].shortLabel}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {canUpload && (
+                        <>
                           <button
                             type="button"
-                            onClick={() => setSelectedCert(latestCert)}
-                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 cursor-pointer badge-apto"
-                            title="Ver e imprimir Certificado de Aptitud MSP"
-                          >
-                            <FileCheck2 className="w-3.5 h-3.5" />
-                            Certificado
-                          </button>
-                        )}
-                        {canUpload && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenOrderForCollaborator(col.companyId, col.id)}
-                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 cursor-pointer hover:border-[#00529b]"
+                            onClick={() => openEditColModal(col)}
+                            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 hover:border-[#00529b] cursor-pointer"
                             style={{
                               background: 'var(--background)',
                               borderColor: 'var(--border)',
+                              color: 'var(--primary)',
                             }}
-                            title="Solicitar exámenes médicos"
+                            title="Editar datos del colaborador"
                           >
-                            <FlaskConical className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                            Exámenes
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Editar
                           </button>
-                        )}
-                        {canViewClinical ? (
                           <button
                             type="button"
-                            onClick={() => onOpenClinicalRecord(col.id)}
-                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
-                            style={{ background: 'var(--primary)' }}
-                            title="Abrir Historial Clínico completo (Ingreso, Periódico, Reintegro, Retiro, Accidentes y Atenciones)"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `¿Eliminar a ${col.nombres} ${col.apellidos} de la nómina?`,
+                                )
+                              ) {
+                                deleteCollaborator(col.id)
+                              }
+                            }}
+                            className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            title="Eliminar colaborador"
                           >
-                            <Stethoscope className="w-3.5 h-3.5" />
-                            Historial Clínico ({femoCount})
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        ) : (
-                          <span
-                            className="px-2 py-1.5 rounded-lg border text-[10px] font-semibold flex items-center gap-1 opacity-70"
-                            style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
-                            title="Historia clínica reservada al médico ocupacional (LOPDP)"
-                          >
-                            <Lock className="w-3 h-3" />
-                            Clínica privada
-                          </span>
-                        )}
-                        {canUpload && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditColModal(col)}
-                              className="p-1.5 rounded-lg border hover:border-[#00529b] cursor-pointer"
-                              style={{ borderColor: 'var(--border)', color: 'var(--primary)' }}
-                              title="Editar datos del colaborador"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `¿Eliminar a ${col.nombres} ${col.apellidos} de la nómina?`,
-                                  )
-                                ) {
-                                  deleteCollaborator(col.id)
-                                }
-                              }}
-                              className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
-                              title="Eliminar colaborador"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -954,95 +807,6 @@ export function PayrollView({
                     Simular carga masiva (Demo)
                   </button>
                 </div>
-              </div>
-
-              {/* Optional Auto-Order Creation */}
-              <div
-                className="rounded-xl border p-4 space-y-3"
-                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
-              >
-                <label className="flex items-center gap-2.5 text-xs font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoAssignExams}
-                    onChange={e => setAutoAssignExams(e.target.checked)}
-                    disabled={companyPackages.length === 0}
-                    className="accent-[#00529b]"
-                  />
-                  <span>
-                    Generar automáticamente órdenes de exámenes para toda la nómina importada
-                  </span>
-                </label>
-
-                {autoAssignExams && companyPackages.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1">
-                        Batería de la Empresa
-                      </label>
-                      <select
-                        value={autoPackageId}
-                        onChange={e => {
-                          const id = e.target.value
-                          setAutoPackageId(id)
-                          const chosen = companyPackages.find(p => p.id === id)
-                          if (chosen?.evaluationTypes[0]) {
-                            setAutoEvalType(chosen.evaluationTypes[0])
-                          }
-                        }}
-                        className="w-full px-2.5 py-2 rounded-lg border text-xs"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      >
-                        {companyPackages.map(pkg => (
-                          <option key={pkg.id} value={pkg.id}>
-                            {pkg.name} ({pkg.examIds.length} ex.)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1">
-                        Tipo Evaluación MSP
-                      </label>
-                      <select
-                        value={autoEvalType}
-                        onChange={e => setAutoEvalType(e.target.value as EvaluationType)}
-                        className="w-full px-2.5 py-2 rounded-lg border text-xs"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      >
-                        {(['INGRESO', 'PERIODICO', 'REINTEGRO', 'RETIRO'] as const).map(t => (
-                          <option key={t} value={t}>
-                            {EVALUATION_TYPE_META[t].short}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1">
-                        Fecha Programada
-                      </label>
-                      <input
-                        type="date"
-                        value={autoScheduledDate}
-                        onChange={e => setAutoScheduledDate(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg border text-xs"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Preview Table */}
@@ -1457,9 +1221,6 @@ export function PayrollView({
         </div>
       )}
 
-      {selectedCert && (
-        <CertificateModal certificate={selectedCert} onClose={() => setSelectedCert(null)} />
-      )}
     </div>
   )
 }
