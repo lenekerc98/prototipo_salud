@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, ShieldCheck, X, CheckCircle2, FileText, FileDown } from 'lucide-react'
+import { Printer, ShieldCheck, X, CheckCircle2, FileText, FileDown, FileCheck2 } from 'lucide-react'
 import {
   APTITUDE_META,
   BRAND_NAME,
@@ -10,36 +10,111 @@ import {
   PHYSICAL_REGIONS,
 } from '@/domain/catalogs'
 import { ALERT_LEVEL_META, evaluateExamResult } from '@/domain/examEvaluator'
-import type { Collaborator, Company, FemoEvaluation } from '@/domain/types'
+import type { AptitudeCertificate, Collaborator, Company, FemoEvaluation } from '@/domain/types'
 import {
   DoctorSignatureBox,
   loadSignatureConfig,
 } from '@/features/certificates/DoctorSignatureBox'
+import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
   generateAndSignPadesPdf,
   type SignedDocumentPayload,
 } from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
+import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
 
 interface Props {
   evaluation: FemoEvaluation
   collaborator: Collaborator
   company: Company
+  linkedCertificate?: AptitudeCertificate
+  onOpenCertificate?: (cert: AptitudeCertificate) => void
   onClose: () => void
 }
 
-export function FemoPrintModal({ evaluation, collaborator, company, onClose }: Props) {
-  const apt = APTITUDE_META[evaluation.aptitud]
-  const evalMeta = EVALUATION_TYPE_META[evaluation.evaluationType]
-  const allRiskEntries = Object.entries(evaluation.factoresRiesgo).filter(
+export function FemoPrintModal({
+  evaluation,
+  collaborator,
+  company,
+  linkedCertificate,
+  onOpenCertificate,
+  onClose,
+}: Props) {
+  const { db } = useApp()
+  const liveEval = db.evaluations.find(e => e.id === evaluation.id) ?? evaluation
+  const apt = APTITUDE_META[liveEval.aptitud]
+  const evalMeta = EVALUATION_TYPE_META[liveEval.evaluationType]
+  const isPeriodic = liveEval.evaluationType === 'PERIODICO'
+  const allRiskEntries = Object.entries(liveEval.factoresRiesgo).filter(
     ([, list]) => list.length > 0,
   )
   const [signingTop, setSigningTop] = useState(false)
 
+  const officialExtraLines: { label: string; value: string }[] = [
+    {
+      label: 'Signos Vitales',
+      value: `TA ${liveEval.signosVitales.presionArterial} · FC ${liveEval.signosVitales.frecuenciaCardiaca} lpm · FR ${liveEval.signosVitales.frecuenciaRespiratoria} rpm · Temp ${liveEval.signosVitales.temperatura} C · SatO2 ${liveEval.signosVitales.saturacionO2}% · IMC ${liveEval.signosVitales.imc}`,
+    },
+    ...(liveEval.evaluationType === 'INGRESO'
+      ? [
+          {
+            label: 'Fecha Ingreso al Trabajo',
+            value: liveEval.fechaIngresoTrabajo || collaborator.fechaIngresoEmpresa || liveEval.evaluationDate,
+          },
+          {
+            label: 'Empleos Anteriores',
+            value: liveEval.empleosAnteriores || 'Sin exposiciones laborales previas reportadas.',
+          },
+        ]
+      : []),
+    ...(liveEval.evaluationType === 'PERIODICO'
+      ? [
+          {
+            label: 'Seguimiento Periodico',
+            value: liveEval.seguimientoCambios || 'Control de vigilancia segun profesiograma.',
+          },
+        ]
+      : []),
+    ...(liveEval.evaluationType === 'REINTEGRO'
+      ? [
+          {
+            label: 'Fecha Reingreso / Ausencia',
+            value: `${liveEval.fechaReingreso || liveEval.evaluationDate} · ${liveEval.motivoAusencia || 'Reintegro'} (${liveEval.diasAusencia ?? 0} dias · Resp: ${liveEval.certificadoRespaldoIess || 'N/A'})`,
+          },
+          {
+            label: 'Adaptacion del Puesto',
+            value: liveEval.requiereAdaptacionPuesto || 'Retoma funciones habituales.',
+          },
+        ]
+      : []),
+    ...(liveEval.evaluationType === 'RETIRO'
+      ? [
+          {
+            label: 'Fecha Ultimo Dia Laboral',
+            value: liveEval.fechaUltimoDiaLaboral || collaborator.fechaSalidaEmpresa || liveEval.evaluationDate,
+          },
+          {
+            label: 'Declaracion Salud Egreso',
+            value: liveEval.declaracionSaludEgreso || 'Trabajador informado de su estado de salud al retiro.',
+          },
+        ]
+      : []),
+    ...(liveEval.diagnosticos.length > 0
+      ? [
+          {
+            label: 'Diagnosticos CIE-10',
+            value: liveEval.diagnosticos.map(d => `${d.code} ${d.description}`).join('; '),
+          },
+        ]
+      : []),
+  ]
+
   const signedPdfPayload: Omit<SignedDocumentPayload, 'signedAtIso'> = {
     documentType: 'FICHA_FEMO',
-    folio: evaluation.folio,
-    verificationCode: evaluation.folio,
+    documentTitle: `FORMULARIO FEMO · ${evalMeta.short.toUpperCase()} (AM 00025-2025)`,
+    hideAptitudeSection: isPeriodic,
+    extraLines: officialExtraLines,
+    folio: liveEval.folio,
+    verificationCode: liveEval.folio,
     companyName: company.razonSocial,
     companyRuc: company.ruc,
     companyCiiu: company.ciiu,
@@ -48,16 +123,16 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
     collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
     collaboratorCedula: collaborator.cedula,
     collaboratorSex: collaborator.sexo === 'M' ? 'Masculino' : 'Femenino',
-    puestoTrabajo: evaluation.puestoEvaluado,
+    puestoTrabajo: liveEval.puestoEvaluado,
     area: collaborator.area,
     aptitudLabel: apt.label,
     detalleLimitaciones:
-      evaluation.detalleLimitaciones || 'Sin restricciones especificas.',
-    recomendaciones: evaluation.recomendaciones,
-    eppList: evaluation.eppRecomendado,
-    medicoNombre: evaluation.medicoNombre,
-    medicoEspecialidad: evaluation.medicoEspecialidad,
-    medicoMsp: evaluation.medicoMsp,
+      liveEval.detalleLimitaciones || 'Sin restricciones especificas.',
+    recomendaciones: liveEval.recomendaciones,
+    eppList: liveEval.eppRecomendado,
+    medicoNombre: liveEval.medicoNombre,
+    medicoEspecialidad: liveEval.medicoEspecialidad,
+    medicoMsp: liveEval.medicoMsp,
   }
 
   async function handleTopDownloadSignedPdf() {
@@ -106,6 +181,16 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {!isPeriodic && linkedCertificate && onOpenCertificate && (
+              <button
+                type="button"
+                onClick={() => onOpenCertificate(linkedCertificate)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00529b] hover:bg-[#003f7a] flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <FileCheck2 className="w-3.5 h-3.5" />
+                Ir al Certificado de Aptitud →
+              </button>
+            )}
             <button
               type="button"
               disabled={signingTop}
@@ -134,6 +219,17 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
             </button>
           </div>
         </div>
+
+        {/* 2-Step Workflow Bar: Download Signed PDF + Upload Patient-Signed Scan */}
+        <SignedScanUploadBox
+          targetType="FEMO"
+          recordId={liveEval.id}
+          documentLabel={`la Ficha FEMO (${evalMeta.short})`}
+          currentScan={liveEval.signedScan}
+          signingPdf={signingTop}
+          onDownloadSignedPdf={() => void handleTopDownloadSignedPdf()}
+          onPrintPaper={() => window.print()}
+        />
 
         {/* Printable Official FEMO Document (Compact 1-page A4 on print) */}
         <div className="p-6 sm:p-8 print:p-2.5 space-y-4 print:space-y-2 max-h-[84vh] overflow-y-auto print:max-h-none print:overflow-visible text-xs">
@@ -219,12 +315,42 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
             </div>
           </div>
 
-          {/* Section C: Motivo y Antecedentes */}
+          {/* Section C: Motivo y Antecedentes + Datos Específicos AM 00025-2025 */}
           <div className="print-avoid-break rounded-xl border border-slate-200 overflow-hidden">
             <div className="print-keep-colors bg-[#00529b] text-white px-3 py-1 text-[10px] font-bold uppercase">
-              C. Motivo de Consulta, Antecedentes Personales y Laborales
+              C. Datos Específicos ({evalMeta.short}) · Motivo de Consulta y Antecedentes
             </div>
             <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+              {liveEval.evaluationType === 'INGRESO' && (
+                <div className="sm:col-span-2 rounded-lg bg-sky-50 border border-sky-200 px-2.5 py-1.5">
+                  <strong>Ingreso (eq. HCU-077):</strong> Fecha ingreso al trabajo:{' '}
+                  <span className="mono">{liveEval.fechaIngresoTrabajo || collaborator.fechaIngresoEmpresa || '—'}</span>{' '}
+                  · Empleos anteriores: {liveEval.empleosAnteriores || 'Sin antecedentes laborales de alto riesgo.'}
+                </div>
+              )}
+              {liveEval.evaluationType === 'PERIODICO' && (
+                <div className="sm:col-span-2 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1.5">
+                  <strong>Control Periódico (eq. HCU-078 · Sin Certificado de Aptitud):</strong>{' '}
+                  {liveEval.seguimientoCambios || 'Seguimiento clínico conforme profesiograma.'}
+                </div>
+              )}
+              {liveEval.evaluationType === 'REINTEGRO' && (
+                <div className="sm:col-span-2 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5">
+                  <strong>Reintegro (eq. HCU-079):</strong> Fecha reingreso:{' '}
+                  <span className="mono">{liveEval.fechaReingreso || liveEval.evaluationDate}</span> ·{' '}
+                  Motivo: {liveEval.motivoAusencia || 'Reintegro'} ({liveEval.diasAusencia ?? 0} días) ·{' '}
+                  Respaldo IESS/MSP: {liveEval.certificadoRespaldoIess || 'N/A'} ·{' '}
+                  Adaptación: {liveEval.requiereAdaptacionPuesto || 'Sin adaptaciones requeridas.'}
+                </div>
+              )}
+              {liveEval.evaluationType === 'RETIRO' && (
+                <div className="sm:col-span-2 rounded-lg bg-slate-100 border border-slate-300 px-2.5 py-1.5">
+                  <strong>Retiro / Salida (eq. HCU-080):</strong> Último día laboral:{' '}
+                  <span className="mono">{liveEval.fechaUltimoDiaLaboral || collaborator.fechaSalidaEmpresa || liveEval.evaluationDate}</span> ·{' '}
+                  Eventos en relación laboral: {liveEval.accidentesDuranteRelacion || 'Ninguno.'} ·{' '}
+                  Constancia de egreso: {liveEval.declaracionSaludEgreso || 'Informado al egreso.'}
+                </div>
+              )}
               <div>
                 <p className="text-[10px] font-bold uppercase text-slate-500">Motivo de Consulta</p>
                 <p>{evaluation.motivoConsulta}</p>
@@ -427,25 +553,33 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
               <span className="text-[10px] font-bold uppercase text-slate-800">
                 H. Dictamen de Aptitud Médica y Recomendaciones
               </span>
-              <span
-                className="print-keep-colors text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
-                style={{ background: apt.bgPrint, color: apt.color }}
-              >
-                <CheckCircle2 className="w-3 h-3 inline mr-1" />
-                {apt.label}
-              </span>
+              {!isPeriodic ? (
+                <span
+                  className="print-keep-colors text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
+                  style={{ background: apt.bgPrint, color: apt.color }}
+                >
+                  <CheckCircle2 className="w-3 h-3 inline mr-1" />
+                  {apt.label}
+                </span>
+              ) : (
+                <span className="print-keep-colors text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800">
+                  HISTORIA CLÍNICA PERIÓDICA (NO EMITE CERTIFICADO DE APTITUD)
+                </span>
+              )}
             </div>
             <div className="p-3 space-y-1.5 text-[11px]">
-              <p>
-                <strong>Limitaciones / Observaciones:</strong>{' '}
-                {evaluation.detalleLimitaciones || 'Sin restricciones específicas.'}
-              </p>
-              <p>
-                <strong>Recomendaciones:</strong> {evaluation.recomendaciones}
-              </p>
-              {evaluation.eppRecomendado.length > 0 && (
+              {!isPeriodic && (
                 <p>
-                  <strong>EPP Recomendado:</strong> {evaluation.eppRecomendado.join(' · ')}
+                  <strong>Limitaciones / Observaciones:</strong>{' '}
+                  {liveEval.detalleLimitaciones || 'Sin restricciones específicas.'}
+                </p>
+              )}
+              <p>
+                <strong>Recomendaciones:</strong> {liveEval.recomendaciones}
+              </p>
+              {liveEval.eppRecomendado.length > 0 && (
+                <p>
+                  <strong>EPP Recomendado:</strong> {liveEval.eppRecomendado.join(' · ')}
                 </p>
               )}
             </div>
@@ -454,39 +588,17 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
           {/* Signatures */}
           <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 print:gap-2.5 pt-2 print:pt-1">
             <DoctorSignatureBox
-              medicoNombre={evaluation.medicoNombre}
-              medicoEspecialidad={evaluation.medicoEspecialidad}
-              medicoMsp={evaluation.medicoMsp}
-              documentFolio={evaluation.folio}
-              issueDate={evaluation.evaluationDate}
-              signedAt={evaluation.signedAt}
+              medicoNombre={liveEval.medicoNombre}
+              medicoEspecialidad={liveEval.medicoEspecialidad}
+              medicoMsp={liveEval.medicoMsp}
+              documentFolio={liveEval.folio}
+              issueDate={liveEval.evaluationDate}
+              signedAt={liveEval.signedAt}
               collaboratorName={`${collaborator.nombres} ${collaborator.apellidos}`}
               collaboratorCedula={collaborator.cedula}
               companyName={company.razonSocial}
-              aptitudLabel={apt.label}
-              signedPdfPayload={{
-                documentType: 'FICHA_FEMO',
-                folio: evaluation.folio,
-                verificationCode: evaluation.folio,
-                companyName: company.razonSocial,
-                companyRuc: company.ruc,
-                companyCiiu: company.ciiu,
-                sucursal: company.sucursalVeris,
-                evaluationTypeLabel: evalMeta.short.toUpperCase(),
-                collaboratorFullName: `${collaborator.nombres} ${collaborator.apellidos}`,
-                collaboratorCedula: collaborator.cedula,
-                collaboratorSex: collaborator.sexo === 'M' ? 'Masculino' : 'Femenino',
-                puestoTrabajo: evaluation.puestoEvaluado,
-                area: collaborator.area,
-                aptitudLabel: apt.label,
-                detalleLimitaciones:
-                  evaluation.detalleLimitaciones || 'Sin restricciones especificas.',
-                recomendaciones: evaluation.recomendaciones,
-                eppList: evaluation.eppRecomendado,
-                medicoNombre: evaluation.medicoNombre,
-                medicoEspecialidad: evaluation.medicoEspecialidad,
-                medicoMsp: evaluation.medicoMsp,
-              }}
+              aptitudLabel={isPeriodic ? 'CONTROL PERIODICO (HISTORIA CLINICA)' : apt.label}
+              signedPdfPayload={signedPdfPayload}
             />
             <div className="rounded-xl border border-slate-200 p-3.5 text-center flex flex-col justify-between min-h-[155px]">
               <div className="flex-1 flex items-end justify-center pb-2">

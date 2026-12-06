@@ -57,6 +57,7 @@ interface Props {
   existingFemo?: FemoEvaluation
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
+  onFemoSaved?: (femo: FemoEvaluation, cert?: AptitudeCertificate) => void
 }
 
 const EMPTY_RISKS: RiskFactorSelection = {
@@ -89,6 +90,7 @@ export function FemoFormModal({
   existingFemo,
   onClose,
   onCertificateEmitted,
+  onFemoSaved,
 }: Props) {
   const { db, saveFemoEvaluation } = useApp()
 
@@ -229,6 +231,48 @@ export function FemoFormModal({
     existingFemo?.acuerdoConfidencialidad ?? true,
   )
 
+  // Campos específicos obligatorios MSP AM 00025-2025 por tipo de evaluación
+  const [fechaIngresoTrabajo, setFechaIngresoTrabajo] = useState(
+    existingFemo?.fechaIngresoTrabajo ??
+      collaborator.fechaIngresoEmpresa ??
+      new Date().toISOString().slice(0, 10),
+  )
+  const [empleosAnteriores, setEmpleosAnteriores] = useState(
+    existingFemo?.empleosAnteriores ??
+      latestPreviousFemo?.empleosAnteriores ??
+      'Sin exposiciones laborales previas de alto riesgo reportadas.',
+  )
+  const [seguimientoCambios, setSeguimientoCambios] = useState(
+    existingFemo?.seguimientoCambios ??
+      'Sin novedades clínicas ni cambios significativos en hábitos o exposiciones respecto al control previo.',
+  )
+  const [fechaReingreso, setFechaReingreso] = useState(
+    existingFemo?.fechaReingreso ?? new Date().toISOString().slice(0, 10),
+  )
+  const [motivoAusencia, setMotivoAusencia] = useState(
+    existingFemo?.motivoAusencia ?? 'Vacaciones / Licencia médica',
+  )
+  const [diasAusencia, setDiasAusencia] = useState<number>(existingFemo?.diasAusencia ?? 15)
+  const [certificadoRespaldoIess, setCertificadoRespaldoIess] = useState(
+    existingFemo?.certificadoRespaldoIess ?? 'N/A',
+  )
+  const [requiereAdaptacionPuesto, setRequiereAdaptacionPuesto] = useState(
+    existingFemo?.requiereAdaptacionPuesto ?? 'No requiere adaptación de puesto; retoma funciones habituales.',
+  )
+  const [fechaUltimoDiaLaboral, setFechaUltimoDiaLaboral] = useState(
+    existingFemo?.fechaUltimoDiaLaboral ??
+      collaborator.fechaSalidaEmpresa ??
+      new Date().toISOString().slice(0, 10),
+  )
+  const [accidentesDuranteRelacion, setAccidentesDuranteRelacion] = useState(
+    existingFemo?.accidentesDuranteRelacion ??
+      'No presentó accidentes de trabajo ni enfermedades profesionales durante su permanencia laboral.',
+  )
+  const [declaracionSaludEgreso, setDeclaracionSaludEgreso] = useState(
+    existingFemo?.declaracionSaludEgreso ??
+      'Trabajador informado de su estado de salud actual al término de la relación laboral.',
+  )
+
   // UI helpers
   const [cieQuery, setCieQuery] = useState('')
   const [activeSection, setActiveSection] = useState<
@@ -335,6 +379,17 @@ export function FemoFormModal({
       evaluationDate,
       puestoEvaluado,
       actividadesPuesto,
+      fechaIngresoTrabajo: evaluationType === 'INGRESO' ? fechaIngresoTrabajo : undefined,
+      empleosAnteriores: evaluationType === 'INGRESO' ? empleosAnteriores : undefined,
+      seguimientoCambios: evaluationType === 'PERIODICO' ? seguimientoCambios : undefined,
+      fechaReingreso: evaluationType === 'REINTEGRO' ? fechaReingreso : undefined,
+      motivoAusencia: evaluationType === 'REINTEGRO' ? motivoAusencia : undefined,
+      diasAusencia: evaluationType === 'REINTEGRO' ? diasAusencia : undefined,
+      certificadoRespaldoIess: evaluationType === 'REINTEGRO' ? certificadoRespaldoIess : undefined,
+      requiereAdaptacionPuesto: evaluationType === 'REINTEGRO' ? requiereAdaptacionPuesto : undefined,
+      fechaUltimoDiaLaboral: evaluationType === 'RETIRO' ? fechaUltimoDiaLaboral : undefined,
+      accidentesDuranteRelacion: evaluationType === 'RETIRO' ? accidentesDuranteRelacion : undefined,
+      declaracionSaludEgreso: evaluationType === 'RETIRO' ? declaracionSaludEgreso : undefined,
       motivoConsulta,
       enfermedadActual,
       antecedentesClinicos,
@@ -365,8 +420,12 @@ export function FemoFormModal({
     })
 
     onClose()
-    if (status === 'EMITIDO' && result.certificate) {
-      onCertificateEmitted(result.certificate)
+    if (status === 'EMITIDO') {
+      if (onFemoSaved) {
+        onFemoSaved(result.femo, result.certificate)
+      } else if (result.certificate) {
+        onCertificateEmitted(result.certificate)
+      }
     }
   }
 
@@ -959,6 +1018,166 @@ export function FemoFormModal({
           {/* SECTION 2: ANTECEDENTES & PUESTO */}
           {activeSection === 'antecedentes' && (
             <div className="space-y-4 text-xs">
+              {/* BLOQUE OFICIAL ESPECÍFICO MSP AM 00025-2025 SEGÚN TIPO DE ACCIÓN */}
+              <div
+                className="rounded-xl border p-3.5 space-y-3"
+                style={{
+                  background: 'var(--primary-soft)',
+                  borderColor: 'rgba(0, 82, 155, 0.28)',
+                }}
+              >
+                <p
+                  className="text-[11px] font-extrabold uppercase tracking-wider"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  Campos Oficiales Obligatorios ·{' '}
+                  {evaluationType === 'INGRESO'
+                    ? 'FEMO Inicio / Ingreso (AM 00025-2025 · eq. HCU-077)'
+                    : evaluationType === 'PERIODICO'
+                      ? 'FEMO Evaluación Periódica (AM 00025-2025 · eq. HCU-078 · Sin Certificado)'
+                      : evaluationType === 'REINTEGRO'
+                        ? 'FEMO Reintegro Laboral (AM 00025-2025 · eq. HCU-079)'
+                        : 'FEMO Retiro / Egreso (AM 00025-2025 · eq. HCU-080)'}
+                </p>
+
+                {evaluationType === 'INGRESO' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-bold mb-1">Fecha de Ingreso al Trabajo *</label>
+                      <input
+                        type="date"
+                        value={fechaIngresoTrabajo}
+                        onChange={e => setFechaIngresoTrabajo(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border text-xs mono"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold mb-1">
+                        Antecedentes de Empleos Anteriores y Exposiciones Previas
+                      </label>
+                      <input
+                        value={empleosAnteriores}
+                        onChange={e => setEmpleosAnteriores(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border text-xs"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {evaluationType === 'PERIODICO' && (
+                  <div>
+                    <label className="block font-bold mb-1">
+                      Seguimiento y Cambios Respecto a la Evaluación Anterior (Profesiograma)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={seguimientoCambios}
+                      onChange={e => setSeguimientoCambios(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                )}
+
+                {evaluationType === 'REINTEGRO' && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block font-bold mb-1">Fecha de Reingreso *</label>
+                        <input
+                          type="date"
+                          value={fechaReingreso}
+                          onChange={e => setFechaReingreso(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border text-xs mono"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Días de Ausencia</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={diasAusencia}
+                          onChange={e => setDiasAusencia(Number(e.target.value))}
+                          className="w-full px-2.5 py-2 rounded-xl border text-xs mono"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Motivo de Ausencia *</label>
+                        <input
+                          value={motivoAusencia}
+                          onChange={e => setMotivoAusencia(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border text-xs"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">Respaldo / Cert. IESS-MSP</label>
+                        <input
+                          value={certificadoRespaldoIess}
+                          onChange={e => setCertificadoRespaldoIess(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl border text-xs"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">
+                        Evaluación de Recuperación y Necesidad de Adaptación del Puesto
+                      </label>
+                      <input
+                        value={requiereAdaptacionPuesto}
+                        onChange={e => setRequiereAdaptacionPuesto(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border text-xs"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {evaluationType === 'RETIRO' && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-bold mb-1">Fecha Último Día Laboral *</label>
+                        <input
+                          type="date"
+                          value={fechaUltimoDiaLaboral}
+                          onChange={e => setFechaUltimoDiaLaboral(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border text-xs mono"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block font-bold mb-1">
+                          Accidentes o Enfermedades Ocupacionales Durante la Relación Laboral
+                        </label>
+                        <input
+                          value={accidentesDuranteRelacion}
+                          onChange={e => setAccidentesDuranteRelacion(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border text-xs"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">
+                        Declaración / Constancia de Estado de Salud al Egreso
+                      </label>
+                      <input
+                        value={declaracionSaludEgreso}
+                        onChange={e => setDeclaracionSaludEgreso(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border text-xs"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">Cargo Evaluado</label>

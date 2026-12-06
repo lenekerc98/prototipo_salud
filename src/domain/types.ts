@@ -253,6 +253,15 @@ export interface FemoExamSnapshot {
   observations?: string
 }
 
+export interface ScannedSignedDocument {
+  fileName: string
+  mimeType: string
+  dataUrl: string
+  uploadedAt: string
+  uploadedBy: string
+  sizeKb: number
+}
+
 export interface FemoEvaluation {
   id: string
   folio: string
@@ -264,6 +273,18 @@ export interface FemoEvaluation {
   evaluationDate: string
   puestoEvaluado: string
   actividadesPuesto: string
+  // Campos específicos obligatorios MSP AM 00025-2025 por tipo de acción
+  fechaIngresoTrabajo?: string // Ingreso (eq. HCU-077)
+  empleosAnteriores?: string // Ingreso (eq. HCU-077)
+  seguimientoCambios?: string // Periódico (eq. HCU-078)
+  fechaReingreso?: string // Reintegro (eq. HCU-079)
+  motivoAusencia?: string // Reintegro (eq. HCU-079)
+  diasAusencia?: number // Reintegro (eq. HCU-079)
+  certificadoRespaldoIess?: string // Reintegro (eq. HCU-079)
+  requiereAdaptacionPuesto?: string // Reintegro (eq. HCU-079)
+  fechaUltimoDiaLaboral?: string // Retiro (eq. HCU-080)
+  accidentesDuranteRelacion?: string // Retiro (eq. HCU-080)
+  declaracionSaludEgreso?: string // Retiro (eq. HCU-080)
   motivoConsulta: string
   enfermedadActual: string
   antecedentesClinicos: string
@@ -296,6 +317,7 @@ export interface FemoEvaluation {
   status: 'BORRADOR' | 'EMITIDO'
   certificateId?: string
   signedAt?: string
+  signedScan?: ScannedSignedDocument
   createdAt: string
   updatedAt: string
 }
@@ -328,6 +350,7 @@ export interface AptitudeCertificate {
   medicoEspecialidad: string
   sucursal: string
   originLabel?: string
+  signedScan?: ScannedSignedDocument
 }
 
 export interface WorkAccidentRecord {
@@ -348,10 +371,14 @@ export interface WorkAccidentRecord {
   diagnosticos: FemoDiagnosis[]
   diasReposo: number
   reportadoIess: boolean
+  usabaEpp?: boolean
+  eppDetalle?: string
+  testigos?: string
   aptitud: AptitudeStatus
   detalleLimitaciones: string
   recomendaciones: string
   certificateId?: string
+  signedScan?: ScannedSignedDocument
   medicoNombre: string
   medicoMsp: string
   createdAt: string
@@ -366,13 +393,17 @@ export interface VaccinationRecord {
   vacunaNombre: string
   dosis: '1RA_DOSIS' | '2DA_DOSIS' | '3RA_DOSIS' | 'REFUERZO' | 'UNICA'
   lote: string
+  laboratorioFabricante?: string
+  fechaCaducidad?: string
   viaAplicacion: 'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'
+  sitioAnatomico?: string
   proximaDosis?: string
   reaccionAdversa: string
   signosVitales: VitalSigns
   aptitud: AptitudeStatus
   observaciones: string
   certificateId?: string
+  signedScan?: ScannedSignedDocument
   medicoNombre: string
   medicoMsp: string
   createdAt: string
@@ -385,11 +416,13 @@ export interface ExternalConsultationRecord {
   companyId: string
   collaboratorId: string
   date: string
+  tipoConsulta?: 'PRIMERA_VEZ' | 'SUBSECUENTE'
   tipoAtencion: 'CONSULTA_GENERAL' | 'ESPECIALIDAD'
   especialidad: string
   motivoConsulta: string
   enfermedadActual: string
   signosVitales: VitalSigns
+  revisionOrganosSistemas?: string
   examenFisicoResumen: string
   diagnosticos: FemoDiagnosis[]
   tratamientoReceta: string
@@ -398,6 +431,7 @@ export interface ExternalConsultationRecord {
   detalleLimitaciones: string
   recomendaciones: string
   certificateId?: string
+  signedScan?: ScannedSignedDocument
   medicoNombre: string
   medicoMsp: string
   createdAt: string

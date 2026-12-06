@@ -198,7 +198,16 @@ function toWinAnsiSafe(text: string): string {
 }
 
 export interface SignedDocumentPayload {
-  documentType: 'CERTIFICADO_APTITUD' | 'FICHA_FEMO'
+  documentType:
+    | 'CERTIFICADO_APTITUD'
+    | 'FICHA_FEMO'
+    | 'FICHA_ACCIDENTE'
+    | 'REGISTRO_VACUNACION'
+    | 'CONSULTA_EXTERNA_HCU002'
+  documentTitle?: string
+  documentSubtitle?: string
+  hideAptitudeSection?: boolean
+  extraLines?: { label: string; value: string }[]
   folio: string
   verificationCode: string
   signedAtIso: string
@@ -231,6 +240,14 @@ export async function generateAndSignPadesPdf(
 ): Promise<Uint8Array> {
   const docData: SignedDocumentPayload = {
     ...rawDocData,
+    documentTitle: rawDocData.documentTitle ? toWinAnsiSafe(rawDocData.documentTitle) : undefined,
+    documentSubtitle: rawDocData.documentSubtitle
+      ? toWinAnsiSafe(rawDocData.documentSubtitle)
+      : undefined,
+    extraLines: rawDocData.extraLines?.map(item => ({
+      label: toWinAnsiSafe(item.label),
+      value: toWinAnsiSafe(item.value),
+    })),
     folio: toWinAnsiSafe(rawDocData.folio),
     verificationCode: toWinAnsiSafe(rawDocData.verificationCode),
     companyName: toWinAnsiSafe(rawDocData.companyName),
@@ -276,30 +293,45 @@ export async function generateAndSignPadesPdf(
     color: accentTeal,
   })
   y -= 16
-  page.drawText(
+  const defaultTitle =
     docData.documentType === 'CERTIFICADO_APTITUD'
       ? 'CERTIFICADO DE EVALUACION MEDICA OCUPACIONAL'
-      : 'FORMULARIO DE EVALUACION MEDICA OCUPACIONAL (FEMO)',
-    {
-      x: 45,
-      y,
-      size: 14,
-      font: fontBold,
-      color: primaryBlue,
-    },
-  )
-  page.drawText(docData.folio, {
-    x: 420,
+      : docData.documentType === 'FICHA_ACCIDENTE'
+        ? 'FICHA / AVISO DE ACCIDENTE DE TRABAJO (IESS - SGRT)'
+        : docData.documentType === 'REGISTRO_VACUNACION'
+          ? 'REGISTRO NOMINAL DE INMUNIZACIONES (MSP - PAI)'
+          : docData.documentType === 'CONSULTA_EXTERNA_HCU002'
+            ? 'FORMULARIO DE CONSULTA EXTERNA (SNS-MSP / HCU-002)'
+            : 'FORMULARIO DE EVALUACION MEDICA OCUPACIONAL (FEMO)'
+
+  const defaultSubtitle =
+    docData.documentType === 'FICHA_ACCIDENTE'
+      ? 'Salud123 · Resolucion C.D. 513 IESS - Seguro General de Riesgos del Trabajo'
+      : docData.documentType === 'REGISTRO_VACUNACION'
+        ? 'Salud123 · Programa Ampliado de Inmunizaciones (PAI Adultos MSP · eq. HCU-083)'
+        : docData.documentType === 'CONSULTA_EXTERNA_HCU002'
+          ? 'Salud123 · Historia Clinica Unica MSP · Formulario SNS-MSP/HCU-form.002'
+          : 'Salud123 · Acuerdo Ministerial MSP Nro. 00025-2025 (FEMO)'
+
+  page.drawText((docData.documentTitle || defaultTitle).slice(0, 56), {
+    x: 45,
     y,
-    size: 10,
+    size: 12.5,
+    font: fontBold,
+    color: primaryBlue,
+  })
+  page.drawText(docData.folio, {
+    x: 430,
+    y,
+    size: 9.5,
     font: fontMono,
     color: primaryBlue,
   })
   y -= 13
-  page.drawText('Salud123 · Acuerdo Ministerial MSP Nro. 00025-2025 (FEMO)', {
+  page.drawText((docData.documentSubtitle || defaultSubtitle).slice(0, 78), {
     x: 45,
     y,
-    size: 8.5,
+    size: 8.2,
     font: fontRegular,
     color: mutedSlate,
   })
@@ -415,96 +447,153 @@ export async function generateAndSignPadesPdf(
     color: mutedSlate,
   })
 
-  // Section C: Concepto de Aptitud
-  y -= 28
-  page.drawRectangle({
-    x: 45,
-    y: y - 4,
-    width: 505,
-    height: 18,
-    color: primaryBlue,
-  })
-  page.drawText(`C. CONCEPTO DE APTITUD MEDICA LABORAL (${docData.evaluationTypeLabel})`, {
-    x: 52,
-    y: y + 1,
-    size: 8.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  })
+  // Optional clinical details block (for FEMO, Accidente, Vacunación, Consulta Externa HCU-002)
+  if (docData.extraLines && docData.extraLines.length > 0) {
+    y -= 24
+    page.drawRectangle({
+      x: 45,
+      y: y - 4,
+      width: 505,
+      height: 18,
+      color: primaryBlue,
+    })
+    page.drawText('C. REGISTRO CLINICO Y DATOS OBLIGATORIOS DEL FORMATO OFICIAL', {
+      x: 52,
+      y: y + 1,
+      size: 8.5,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    })
+    y -= 18
+    for (const row of docData.extraLines.slice(0, 9)) {
+      if (y < 290) break
+      const lineText = `${row.label}: ${row.value}`.slice(0, 108)
+      page.drawText(lineText, {
+        x: 52,
+        y,
+        size: 8.2,
+        font: fontRegular,
+        color: darkSlate,
+      })
+      y -= 13
+    }
+  }
 
-  y -= 32
-  page.drawRectangle({
-    x: 45,
-    y: y - 6,
-    width: 505,
-    height: 26,
-    color: lightBg,
-    borderColor: accentTeal,
-    borderWidth: 1.2,
-  })
-  page.drawText(`DICTAMEN MEDICO OCUPACIONAL:  ${docData.aptitudLabel.toUpperCase()}`, {
-    x: 58,
-    y: y + 3,
-    size: 11,
-    font: fontBold,
-    color: primaryBlue,
-  })
-
-  y -= 28
-  page.drawText('Detalle de Observaciones / Limitaciones Laborales:', {
-    x: 52,
-    y,
-    size: 8.5,
-    font: fontBold,
-    color: mutedSlate,
-  })
-  y -= 14
-  page.drawText(docData.detalleLimitaciones.slice(0, 110), {
-    x: 52,
-    y,
-    size: 9,
-    font: fontRegular,
-    color: darkSlate,
-  })
-
-  y -= 22
-  page.drawText('Recomendaciones Preventivas:', {
-    x: 52,
-    y,
-    size: 8.5,
-    font: fontBold,
-    color: mutedSlate,
-  })
-  y -= 14
-  page.drawText(docData.recomendaciones.slice(0, 110), {
-    x: 52,
-    y,
-    size: 9,
-    font: fontRegular,
-    color: darkSlate,
-  })
-
-  if (docData.eppList.length > 0) {
-    y -= 22
-    page.drawText('Equipo de Proteccion Personal (EPP) Sugerido:', {
+  // Section C/D: Concepto de Aptitud (hidden for PERIODICO per clinic rule)
+  if (docData.hideAptitudeSection) {
+    y -= 18
+    page.drawRectangle({
+      x: 45,
+      y: y - 6,
+      width: 505,
+      height: 24,
+      color: lightBg,
+      borderColor: primaryBlue,
+      borderWidth: 1,
+    })
+    page.drawText(
+      'CONTROL PERIODICO: REGISTRADO EN HISTORIA CLINICA OCUPACIONAL (NO EMITE CERTIFICADO DE APTITUD)',
+      {
+        x: 54,
+        y: y + 3,
+        size: 8.2,
+        font: fontBold,
+        color: primaryBlue,
+      },
+    )
+    y -= 18
+    page.drawText(`Recomendaciones Medicas: ${docData.recomendaciones.slice(0, 92)}`, {
       x: 52,
       y,
       size: 8.5,
+      font: fontRegular,
+      color: darkSlate,
+    })
+  } else {
+    y -= 22
+    page.drawRectangle({
+      x: 45,
+      y: y - 4,
+      width: 505,
+      height: 18,
+      color: primaryBlue,
+    })
+    page.drawText(
+      `${docData.extraLines?.length ? 'D' : 'C'}. CONCEPTO DE APTITUD MEDICA LABORAL (${docData.evaluationTypeLabel})`,
+      {
+        x: 52,
+        y: y + 1,
+        size: 8.5,
+        font: fontBold,
+        color: rgb(1, 1, 1),
+      },
+    )
+
+    y -= 30
+    page.drawRectangle({
+      x: 45,
+      y: y - 6,
+      width: 505,
+      height: 25,
+      color: lightBg,
+      borderColor: accentTeal,
+      borderWidth: 1.2,
+    })
+    page.drawText(`DICTAMEN MEDICO OCUPACIONAL:  ${docData.aptitudLabel.toUpperCase()}`, {
+      x: 58,
+      y: y + 3,
+      size: 10.5,
+      font: fontBold,
+      color: primaryBlue,
+    })
+
+    y -= 24
+    page.drawText('Detalle de Observaciones / Limitaciones Laborales:', {
+      x: 52,
+      y,
+      size: 8,
       font: fontBold,
       color: mutedSlate,
     })
-    y -= 14
-    page.drawText(docData.eppList.join(' · ').slice(0, 110), {
+    y -= 12
+    page.drawText(docData.detalleLimitaciones.slice(0, 110), {
       x: 52,
       y,
-      size: 9,
+      size: 8.5,
       font: fontRegular,
-      color: primaryBlue,
+      color: darkSlate,
     })
+
+    y -= 18
+    page.drawText('Recomendaciones Preventivas:', {
+      x: 52,
+      y,
+      size: 8,
+      font: fontBold,
+      color: mutedSlate,
+    })
+    y -= 12
+    page.drawText(docData.recomendaciones.slice(0, 110), {
+      x: 52,
+      y,
+      size: 8.5,
+      font: fontRegular,
+      color: darkSlate,
+    })
+
+    if (docData.eppList.length > 0 && y > 240) {
+      y -= 18
+      page.drawText(`EPP Sugerido: ${docData.eppList.join(' · ').slice(0, 95)}`, {
+        x: 52,
+        y,
+        size: 8.2,
+        font: fontRegular,
+        color: primaryBlue,
+      })
+    }
   }
 
-  // Section D: FirmaEC Official Visual Stamp + QR on the PDF
-  y -= 45
+  // Signature Section: FirmaEC Official Visual Stamp + Patient Signature Line
   const qrPayloadText = buildFirmaEcOfficialQrText({
     signerName: creds.cn,
     signedAtIso: docData.signedAtIso,
@@ -516,8 +605,8 @@ export async function generateAndSignPadesPdf(
   })
   const qrImage = await pdfDoc.embedPng(qrPngDataUrl)
 
-  // Left Box: Doctor Signature with FirmaEC QR Stamp
-  const boxY = y - 110
+  // Left Box: Doctor Signature with FirmaEC QR Stamp (clamped so it never clips off page)
+  const boxY = Math.max(70, Math.min(y - 125, 220))
   page.drawRectangle({
     x: 45,
     y: boxY,

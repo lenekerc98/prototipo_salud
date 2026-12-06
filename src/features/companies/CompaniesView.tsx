@@ -5,6 +5,8 @@ import {
   Edit3,
   FileSpreadsheet,
   FlaskConical,
+  LayoutGrid,
+  List,
   MapPin,
   Phone,
   Plus,
@@ -62,7 +64,23 @@ export function CompaniesView({
   }
 
   const [search, setSearch] = useState('')
+  const [viewMode, setViewMode] = useState<'GRID' | 'LIST'>(() => {
+    try {
+      return localStorage.getItem('salud123.companiesViewMode.v1') === 'LIST' ? 'LIST' : 'GRID'
+    } catch {
+      return 'GRID'
+    }
+  })
   const [modalOpen, setModalOpen] = useState(false)
+
+  function updateViewMode(mode: 'GRID' | 'LIST') {
+    setViewMode(mode)
+    try {
+      localStorage.setItem('salud123.companiesViewMode.v1', mode)
+    } catch {
+      // ignore
+    }
+  }
   const [editing, setEditing] = useState<Company | null>(null)
   const [form, setForm] = useState<Omit<Company, 'id' | 'createdAt'>>(EMPTY_FORM)
 
@@ -202,27 +220,193 @@ export function CompaniesView({
         )}
       </div>
 
-      {/* Search Bar */}
-      <div className="relative max-w-md">
-        <Search
-          className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
-          style={{ color: 'var(--muted-foreground)' }}
-        />
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Buscar por nombre, razón social, RUC, responsable o ciudad..."
-          className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-[#00529b]/25"
-          style={{
-            background: 'var(--card)',
-            borderColor: 'var(--border)',
-            color: 'var(--foreground)',
-          }}
-        />
+      {/* Search Bar & View Mode Toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search
+            className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+            style={{ color: 'var(--muted-foreground)' }}
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Buscar por nombre, razón social, RUC, responsable o ciudad..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-[#00529b]/25"
+            style={{
+              background: 'var(--card)',
+              borderColor: 'var(--border)',
+              color: 'var(--foreground)',
+            }}
+          />
+        </div>
+
+        <div
+          className="inline-flex items-center rounded-xl border p-0.5 self-start sm:self-auto shrink-0"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          role="group"
+          aria-label="Cambiar vista de empresas entre cuadrícula y lista"
+        >
+          <button
+            type="button"
+            onClick={() => updateViewMode('GRID')}
+            className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              background: viewMode === 'GRID' ? 'var(--primary)' : 'transparent',
+              color: viewMode === 'GRID' ? '#ffffff' : 'var(--muted-foreground)',
+            }}
+            title="Vista en cuadrícula (Grid)"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Grid
+          </button>
+          <button
+            type="button"
+            onClick={() => updateViewMode('LIST')}
+            className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              background: viewMode === 'LIST' ? 'var(--primary)' : 'transparent',
+              color: viewMode === 'LIST' ? '#ffffff' : 'var(--muted-foreground)',
+            }}
+            title="Vista en lista (Tabla)"
+          >
+            <List className="w-3.5 h-3.5" />
+            Lista
+          </button>
+        </div>
       </div>
 
-      {/* Company Cards Grid */}
+      {/* Company List (Table) or Cards (Grid) */}
+      {visibleCompanies.length > 0 && viewMode === 'LIST' ? (
+        <div
+          className="rounded-2xl border overflow-hidden shadow-2xs"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr
+                  className="border-b text-[10px] uppercase tracking-wider font-bold"
+                  style={{
+                    background: 'var(--muted)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--muted-foreground)',
+                  }}
+                >
+                  <th className="py-3 px-4">Empresa / RUC</th>
+                  <th className="py-3 px-3">Responsable</th>
+                  <th className="py-3 px-3">Ciudad / Central</th>
+                  <th className="py-3 px-3 text-center">Nómina</th>
+                  <th className="py-3 px-3 text-center">Baterías</th>
+                  <th className="py-3 px-3 text-center">Certific.</th>
+                  <th className="py-3 px-4 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleCompanies.map(company => {
+                  const cols = db.collaborators.filter(c => c.companyId === company.id)
+                  const pkgs = db.examPackages.filter(p => p.companyId === company.id)
+                  const certs = db.certificates.filter(c => c.companyId === company.id)
+                  return (
+                    <tr
+                      key={company.id}
+                      className="border-b last:border-b-0 hover:bg-sky-500/[0.03] transition-colors"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-sm">{company.razonSocial}</span>
+                          <span className="mono text-[10px] font-bold px-2 py-0.5 rounded badge-apto">
+                            {company.ciiu}
+                          </span>
+                        </div>
+                        <p className="mono text-[11px] font-semibold" style={{ color: 'var(--primary)' }}>
+                          RUC: {company.ruc}
+                          {company.nombreComercial?.trim() ? ` · ${company.nombreComercial}` : ''}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-semibold">
+                          {company.responsableNombre || company.contactoNombre || '—'}
+                        </p>
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {company.responsableTelefono || company.telefono || '—'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-medium">{company.ciudad}</p>
+                        <p className="text-[11px] truncate max-w-[200px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {company.sucursalVeris}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 text-center mono font-bold" style={{ color: 'var(--primary)' }}>
+                        {cols.length}
+                      </td>
+                      <td className="py-3 px-3 text-center mono font-bold" style={{ color: 'var(--accent)' }}>
+                        {pkgs.length}
+                      </td>
+                      <td className="py-3 px-3 text-center mono font-bold text-emerald-600">
+                        {certs.length}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCompanyPayroll(company.id)}
+                            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:border-[#00529b]"
+                            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                            Nómina
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenCompanyExams(company.id)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            <FlaskConical className="w-3.5 h-3.5" />
+                            Exámenes
+                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEdit(company)}
+                                className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+                                style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+                                title="Editar empresa y responsable"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `¿Eliminar ${getCompanyDisplayName(company)} y todos sus registros de prueba?`,
+                                    )
+                                  ) {
+                                    deleteCompany(company.id)
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                title="Eliminar empresa"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {visibleCompanies.map(company => {
           const cols = db.collaborators.filter(c => c.companyId === company.id)
@@ -413,6 +597,7 @@ export function CompaniesView({
           )
         })}
       </div>
+      )}
 
       {visibleCompanies.length === 0 && (
         <div

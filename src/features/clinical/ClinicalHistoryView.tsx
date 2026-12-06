@@ -7,6 +7,8 @@ import {
   ClipboardList,
   FlaskConical,
   FolderPlus,
+  LayoutGrid,
+  List,
   LogOut,
   Plus,
   Printer,
@@ -40,6 +42,10 @@ import {
   VaccinationModal,
   WorkAccidentModal,
 } from '@/features/clinical/ClinicalHistoryRecordsModals'
+import {
+  ClinicalRecordPrintModal,
+  type PrintableClinicalRecord,
+} from '@/features/clinical/ClinicalRecordPrintModal'
 import { FemoFormModal } from '@/features/clinical/FemoFormModal'
 import { FemoPrintModal } from '@/features/clinical/FemoPrintModal'
 import { useApp } from '@/store/AppContext'
@@ -82,10 +88,28 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
   // Employees whose clinical history was explicitly created via "+ Nuevo Historial Clínico"
   const [openedHistoryIds, setOpenedHistoryIds] = useState<string[]>(() => loadOpenedHistoryIds())
 
-  // Main screen filters
+  // Main screen filters & view mode (Grid / List)
   const [historyScope, setHistoryScope] = useState<'CON_HISTORIAL' | 'TODOS'>('CON_HISTORIAL')
   const [directoryGroup, setDirectoryGroup] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [search, setSearch] = useState('')
+  const [directoryViewMode, setDirectoryViewMode] = useState<'GRID' | 'LIST'>(() => {
+    try {
+      const saved = localStorage.getItem('salud123.clinicalViewMode.v1')
+      return saved === 'LIST' ? 'LIST' : 'GRID'
+    } catch {
+      return 'GRID'
+    }
+  })
+  const [attentionsViewMode, setAttentionsViewMode] = useState<'LIST' | 'GRID'>('LIST')
+
+  function updateDirectoryViewMode(mode: 'GRID' | 'LIST') {
+    setDirectoryViewMode(mode)
+    try {
+      localStorage.setItem('salud123.clinicalViewMode.v1', mode)
+    } catch {
+      // ignore
+    }
+  }
 
   // "+ Nuevo Historial Clínico" Modal state
   const [newHistoryModalOpen, setNewHistoryModalOpen] = useState(false)
@@ -106,6 +130,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
   const [consultationModalOpen, setConsultationModalOpen] = useState(false)
   const [activeCertificate, setActiveCertificate] = useState<AptitudeCertificate | null>(null)
   const [printingFemo, setPrintingFemo] = useState<FemoEvaluation | null>(null)
+  const [printingRecord, setPrintingRecord] = useState<PrintableClinicalRecord | null>(null)
 
   // Reset selected collaborator if active company changes and the employee belongs to another company
   useEffect(() => {
@@ -448,163 +473,320 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
             </button>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search
-              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
-              style={{ color: 'var(--muted-foreground)' }}
-            />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar por nombre, N.° HC (cédula) o cargo..."
-              className="w-full pl-10 pr-4 py-2 rounded-xl border text-xs outline-none"
-              style={{
-                background: 'var(--card)',
-                borderColor: 'var(--border)',
-                color: 'var(--foreground)',
-              }}
-            />
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-72">
+              <Search
+                className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+                style={{ color: 'var(--muted-foreground)' }}
+              />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Buscar por nombre, N.° HC (cédula) o cargo..."
+                className="w-full pl-10 pr-4 py-2 rounded-xl border text-xs outline-none"
+                style={{
+                  background: 'var(--card)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
+
+            {/* View Mode Toggle: Grid / Lista */}
+            <div
+              className="inline-flex items-center rounded-xl border p-0.5 shrink-0"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              role="group"
+              aria-label="Cambiar vista entre cuadrícula y lista"
+            >
+              <button
+                type="button"
+                onClick={() => updateDirectoryViewMode('GRID')}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                style={{
+                  background: directoryViewMode === 'GRID' ? 'var(--primary)' : 'transparent',
+                  color: directoryViewMode === 'GRID' ? '#ffffff' : 'var(--muted-foreground)',
+                }}
+                title="Vista en cuadrícula (Grid)"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Grid</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateDirectoryViewMode('LIST')}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                style={{
+                  background: directoryViewMode === 'LIST' ? 'var(--primary)' : 'transparent',
+                  color: directoryViewMode === 'LIST' ? '#ffffff' : 'var(--muted-foreground)',
+                }}
+                title="Vista en lista (Tabla)"
+              >
+                <List className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Lista</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Employee Clinical Histories Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {directoryCollaborators.map(col => {
-            const comp = db.companies.find(c => c.id === col.companyId)
-            const readyOrder = db.examOrders.find(
-              o => o.collaboratorId === col.id && o.status === 'LISTO_PARA_MEDICO',
-            )
-            const summary = recordsSummaryByCol.get(col.id) ?? {
-              femo: 0,
-              accidents: 0,
-              vaccines: 0,
-              consultations: 0,
-              total: 0,
-            }
-            return (
-              <button
-                key={col.id}
-                type="button"
-                onClick={() => {
-                  markHistoryOpened(col.id)
-                  setSelectedColId(col.id)
-                  setHistoryTypeFilter('ALL')
-                }}
-                className="rounded-2xl border p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-[#00529b] hover:shadow-sm transition-all"
-                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-              >
-                <div className="space-y-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-bold text-sm leading-snug">
-                      {col.nombres} {col.apellidos}
-                    </p>
-                    {readyOrder && (
-                      <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso shrink-0">
-                        Exámenes listos
-                      </span>
-                    )}
-                  </div>
-                  <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                    <strong style={{ color: 'var(--primary)' }}>HC N.° {col.cedula}</strong> ·
-                    Ingreso: {col.fechaIngresoEmpresa || '—'}
-                  </p>
-                  <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                    {col.puestoTrabajo} · {getCompanyDisplayName(comp)}
-                  </p>
-                </div>
-
-                <div
-                  className="pt-2.5 border-t flex items-center justify-between gap-2"
-                  style={{ borderColor: 'var(--border)' }}
-                >
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span
-                      className="mono text-[10px] font-bold px-2 py-0.5 rounded-full"
-                      style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                    >
-                      {summary.femo} FEMO
-                    </span>
-                    {summary.accidents > 0 && (
-                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-no-apto">
-                        {summary.accidents} Acc.
-                      </span>
-                    )}
-                    {summary.vaccines > 0 && (
-                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
-                        {summary.vaccines} Vac.
-                      </span>
-                    )}
-                    {summary.consultations > 0 && (
-                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-proceso">
-                        {summary.consultations} Cons.
-                      </span>
-                    )}
-                    {summary.total === 0 && (
-                      <span
-                        className="text-[10px] font-semibold"
-                        style={{ color: 'var(--muted-foreground)' }}
-                      >
-                        Expediente abierto
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className="text-[11px] font-bold flex items-center gap-0.5 shrink-0"
-                    style={{ color: 'var(--primary)' }}
-                  >
-                    Abrir
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-              </button>
-            )
-          })}
-
-          {directoryCollaborators.length === 0 && (
-            <div
-              className="col-span-full rounded-2xl border p-10 text-center space-y-3"
-              style={{
-                background: 'var(--card)',
-                borderColor: 'var(--border)',
-              }}
+        {/* Employee Clinical Histories: Empty State, List Table, or Grid Cards */}
+        {directoryCollaborators.length === 0 ? (
+          <div
+            className="rounded-2xl border p-10 text-center space-y-3"
+            style={{
+              background: 'var(--card)',
+              borderColor: 'var(--border)',
+            }}
+          >
+            <Stethoscope className="w-9 h-9 mx-auto opacity-35" />
+            <p className="text-sm font-bold">
+              {historyScope === 'CON_HISTORIAL'
+                ? 'Aún no hay historiales clínicos creados en este filtro'
+                : 'No se encontraron empleados en esta empresa / filtro'}
+            </p>
+            <p
+              className="text-xs max-w-md mx-auto"
+              style={{ color: 'var(--muted-foreground)' }}
             >
-              <Stethoscope className="w-9 h-9 mx-auto opacity-35" />
-              <p className="text-sm font-bold">
-                {historyScope === 'CON_HISTORIAL'
-                  ? 'Aún no hay historiales clínicos creados en este filtro'
-                  : 'No se encontraron empleados en esta empresa / filtro'}
-              </p>
-              <p
-                className="text-xs max-w-md mx-auto"
-                style={{ color: 'var(--muted-foreground)' }}
+              Haz clic en <strong>+ Nuevo Historial Clínico</strong> para seleccionar un empleado
+              de la nómina e iniciar su expediente médico.
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={openNewHistoryModal}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                style={{ background: 'var(--primary)' }}
               >
-                Haz clic en <strong>+ Nuevo Historial Clínico</strong> para seleccionar un empleado
-                de la nómina e iniciar su expediente médico.
-              </p>
-              <div className="flex items-center justify-center gap-2 pt-1">
+                <FolderPlus className="w-4 h-4" />
+                + Nuevo Historial Clínico
+              </button>
+              {historyScope === 'CON_HISTORIAL' && collaboratorsInGroup.length > 0 && (
                 <button
                   type="button"
-                  onClick={openNewHistoryModal}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                  style={{ background: 'var(--primary)' }}
+                  onClick={() => setHistoryScope('TODOS')}
+                  className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+                  style={{ borderColor: 'var(--border)' }}
                 >
-                  <FolderPlus className="w-4 h-4" />
-                  + Nuevo Historial Clínico
+                  Ver todos en Nómina ({collaboratorsInGroup.length})
                 </button>
-                {historyScope === 'CON_HISTORIAL' && collaboratorsInGroup.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setHistoryScope('TODOS')}
-                    className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+              )}
+            </div>
+          </div>
+        ) : directoryViewMode === 'LIST' ? (
+          <div
+            className="rounded-2xl border overflow-hidden shadow-2xs"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr
+                    className="border-b text-[10px] uppercase tracking-wider font-bold"
+                    style={{
+                      background: 'var(--muted)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--muted-foreground)',
+                    }}
+                  >
+                    <th className="py-3 px-4">N.° HC (Cédula)</th>
+                    <th className="py-3 px-3">Colaborador</th>
+                    <th className="py-3 px-3">Cargo y Área</th>
+                    <th className="py-3 px-3">Fecha Ingreso</th>
+                    <th className="py-3 px-3">Registros Clínicos</th>
+                    <th className="py-3 px-3">Última Atención</th>
+                    <th className="py-3 px-4 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {directoryCollaborators.map(col => {
+                    const comp = db.companies.find(c => c.id === col.companyId)
+                    const readyOrder = db.examOrders.find(
+                      o => o.collaboratorId === col.id && o.status === 'LISTO_PARA_MEDICO',
+                    )
+                    const summary = recordsSummaryByCol.get(col.id) ?? {
+                      femo: 0,
+                      accidents: 0,
+                      vaccines: 0,
+                      consultations: 0,
+                      total: 0,
+                    }
+                    return (
+                      <tr
+                        key={col.id}
+                        onClick={() => {
+                          markHistoryOpened(col.id)
+                          setSelectedColId(col.id)
+                          setHistoryTypeFilter('ALL')
+                        }}
+                        className="border-b last:border-b-0 hover:bg-sky-500/[0.04] transition-colors cursor-pointer"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        <td className="py-3 px-4 mono font-extrabold" style={{ color: 'var(--primary)' }}>
+                          HC N.° {col.cedula}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-sm">
+                              {col.nombres} {col.apellidos}
+                            </span>
+                            {readyOrder && (
+                              <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso">
+                                Exámenes listos
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                            {getCompanyDisplayName(comp)}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-semibold">{col.puestoTrabajo}</p>
+                          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                            {col.area}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 mono text-[11px]">
+                          {col.fechaIngresoEmpresa || '—'}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className="mono text-[10px] font-bold px-2 py-0.5 rounded-full"
+                              style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                            >
+                              {summary.femo} FEMO
+                            </span>
+                            {summary.accidents > 0 && (
+                              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-no-apto">
+                                {summary.accidents} Acc.
+                              </span>
+                            )}
+                            {summary.vaccines > 0 && (
+                              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                                {summary.vaccines} Vac.
+                              </span>
+                            )}
+                            {summary.consultations > 0 && (
+                              <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-proceso">
+                                {summary.consultations} Cons.
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {summary.lastDate ?? 'Sin atenciones aún'}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <span
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold text-white"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            Abrir
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {directoryCollaborators.map(col => {
+              const comp = db.companies.find(c => c.id === col.companyId)
+              const readyOrder = db.examOrders.find(
+                o => o.collaboratorId === col.id && o.status === 'LISTO_PARA_MEDICO',
+              )
+              const summary = recordsSummaryByCol.get(col.id) ?? {
+                femo: 0,
+                accidents: 0,
+                vaccines: 0,
+                consultations: 0,
+                total: 0,
+              }
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => {
+                    markHistoryOpened(col.id)
+                    setSelectedColId(col.id)
+                    setHistoryTypeFilter('ALL')
+                  }}
+                  className="rounded-2xl border p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-[#00529b] hover:shadow-sm transition-all"
+                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-bold text-sm leading-snug">
+                        {col.nombres} {col.apellidos}
+                      </p>
+                      {readyOrder && (
+                        <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso shrink-0">
+                          Exámenes listos
+                        </span>
+                      )}
+                    </div>
+                    <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      <strong style={{ color: 'var(--primary)' }}>HC N.° {col.cedula}</strong> ·
+                      Ingreso: {col.fechaIngresoEmpresa || '—'}
+                    </p>
+                    <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                      {col.puestoTrabajo} · {getCompanyDisplayName(comp)}
+                    </p>
+                  </div>
+
+                  <div
+                    className="pt-2.5 border-t flex items-center justify-between gap-2"
                     style={{ borderColor: 'var(--border)' }}
                   >
-                    Ver todos en Nómina ({collaboratorsInGroup.length})
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className="mono text-[10px] font-bold px-2 py-0.5 rounded-full"
+                        style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                      >
+                        {summary.femo} FEMO
+                      </span>
+                      {summary.accidents > 0 && (
+                        <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-no-apto">
+                          {summary.accidents} Acc.
+                        </span>
+                      )}
+                      {summary.vaccines > 0 && (
+                        <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                          {summary.vaccines} Vac.
+                        </span>
+                      )}
+                      {summary.consultations > 0 && (
+                        <span className="mono text-[10px] font-bold px-2 py-0.5 rounded-full badge-proceso">
+                          {summary.consultations} Cons.
+                        </span>
+                      )}
+                      {summary.total === 0 && (
+                        <span
+                          className="text-[10px] font-semibold"
+                          style={{ color: 'var(--muted-foreground)' }}
+                        >
+                          Expediente abierto
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className="text-[11px] font-bold flex items-center gap-0.5 shrink-0"
+                      style={{ color: 'var(--primary)' }}
+                    >
+                      Abrir
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {/* ═══ MODAL: + NUEVO HISTORIAL CLÍNICO ═══ */}
         {newHistoryModalOpen && (
@@ -1317,6 +1499,35 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
               <span className="mono font-semibold">HC N.° {selectedCol.cedula}</span>.
             </p>
           </div>
+          <div
+            className="inline-flex items-center rounded-xl border p-0.5 self-start sm:self-auto"
+            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setAttentionsViewMode('LIST')}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              style={{
+                background: attentionsViewMode === 'LIST' ? 'var(--primary)' : 'transparent',
+                color: attentionsViewMode === 'LIST' ? '#ffffff' : 'var(--muted-foreground)',
+              }}
+            >
+              <List className="w-3.5 h-3.5" />
+              Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => setAttentionsViewMode('GRID')}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              style={{
+                background: attentionsViewMode === 'GRID' ? 'var(--primary)' : 'transparent',
+                color: attentionsViewMode === 'GRID' ? '#ffffff' : 'var(--muted-foreground)',
+              }}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              Grid
+            </button>
+          </div>
         </div>
 
         {/* Category Filter Pills */}
@@ -1368,7 +1579,13 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div
+            className={
+              attentionsViewMode === 'GRID'
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-3'
+                : 'space-y-3'
+            }
+          >
             {filteredAttentionItems.map(item => {
               const catMeta = categoryBadgeMeta[item.category]
 
@@ -1415,6 +1632,15 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                               BORRADOR
                             </span>
                           )}
+                          {ev.signedScan ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                              ✓ Firmado + Escaneado
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion">
+                              Pendiente firma atendido
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                           Cargo evaluado: <strong>{ev.puestoEvaluado}</strong> · Médico:{' '}
@@ -1435,7 +1661,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
                           style={{ borderColor: 'var(--border)', background: 'var(--card)' }}
                         >
-                          Editar FEMO
+                          Editar
                         </button>
                         <button
                           type="button"
@@ -1448,7 +1674,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           }}
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          Imprimir FEMO
+                          {ev.signedScan ? 'Ver Ficha / Escaneo' : 'Firmar / Subir Escaneo'}
                         </button>
                         {cert && (
                           <button
@@ -1458,7 +1684,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                             style={{ background: 'var(--primary)' }}
                           >
                             <Printer className="w-3.5 h-3.5" />
-                            Certificado
+                            Certificado{cert.signedScan ? ' ✓' : ''}
                           </button>
                         )}
                       </div>
@@ -1522,6 +1748,15 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           >
                             {APTITUDE_META[acc.aptitud].label}
                           </span>
+                          {acc.signedScan ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                              ✓ Firmado + Escaneado
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion">
+                              Pendiente firma atendido
+                            </span>
+                          )}
                         </div>
                         <p className="font-bold">
                           {acc.tipoLesion} · {acc.parteCuerpo} ({acc.areaLugar})
@@ -1531,17 +1766,32 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           {acc.reportadoIess ? 'Reportado IESS' : 'Sin reporte IESS'}
                         </p>
                       </div>
-                      {cert && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setActiveCertificate(cert)}
-                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
-                          style={{ background: 'var(--primary)' }}
+                          onClick={() => setPrintingRecord({ kind: 'ACCIDENTE', record: acc })}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          style={{
+                            borderColor: 'var(--primary)',
+                            color: 'var(--primary)',
+                            background: 'var(--primary-soft)',
+                          }}
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          Certificado
+                          {acc.signedScan ? 'Ver Ficha / Escaneo' : 'Firmar / Subir Escaneo'}
                         </button>
-                      )}
+                        {cert && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveCertificate(cert)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Certificado{cert.signedScan ? ' ✓' : ''}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p
                       className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
@@ -1584,6 +1834,15 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           >
                             {APTITUDE_META[vac.aptitud].label}
                           </span>
+                          {vac.signedScan ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                              ✓ Firmado + Escaneado
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion">
+                              Pendiente firma atendido
+                            </span>
+                          )}
                         </div>
                         <p className="font-bold">
                           {vac.vacunaNombre} ({vac.dosis.replace(/_/g, ' ')}) · Lote:{' '}
@@ -1591,17 +1850,32 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           {vac.proximaDosis ? ` · Próxima dosis: ${vac.proximaDosis}` : ''}
                         </p>
                       </div>
-                      {cert && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setActiveCertificate(cert)}
-                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
-                          style={{ background: 'var(--primary)' }}
+                          onClick={() => setPrintingRecord({ kind: 'VACUNA', record: vac })}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          style={{
+                            borderColor: 'var(--primary)',
+                            color: 'var(--primary)',
+                            background: 'var(--primary-soft)',
+                          }}
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          Certificado
+                          {vac.signedScan ? 'Ver Registro / Escaneo' : 'Firmar / Subir Escaneo'}
                         </button>
-                      )}
+                        {cert && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveCertificate(cert)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Certificado{cert.signedScan ? ' ✓' : ''}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p
                       className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
@@ -1649,6 +1923,15 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         >
                           {APTITUDE_META[cons.aptitud].label}
                         </span>
+                        {cons.signedScan ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                            ✓ Firmado + Escaneado
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion">
+                            Pendiente firma atendido
+                          </span>
+                        )}
                       </div>
                       <p className="font-bold">Motivo: {cons.motivoConsulta}</p>
                       <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
@@ -1656,17 +1939,32 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         {cons.diasReposo} día(s) · {cons.medicoNombre}
                       </p>
                     </div>
-                    {cert && (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setActiveCertificate(cert)}
-                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
-                        style={{ background: 'var(--primary)' }}
+                        onClick={() => setPrintingRecord({ kind: 'CONSULTA', record: cons })}
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        style={{
+                          borderColor: 'var(--primary)',
+                          color: 'var(--primary)',
+                          background: 'var(--primary-soft)',
+                        }}
                       >
                         <Printer className="w-3.5 h-3.5" />
-                        Certificado
+                        {cons.signedScan ? 'Ver HCU-002 / Escaneo' : 'Firmar / Subir Escaneo'}
                       </button>
-                    )}
+                      {cert && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveCertificate(cert)}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                          style={{ background: 'var(--primary)' }}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Certificado{cert.signedScan ? ' ✓' : ''}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {cons.diagnosticos.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -1706,6 +2004,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           existingFemo={femoModalState.existingFemo}
           onClose={() => setFemoModalState(null)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
+          onFemoSaved={femo => setPrintingFemo(femo)}
         />
       )}
 
@@ -1720,6 +2019,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           consultationsCount={colConsultations.length}
           onClose={() => setAccidentModalOpen(false)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
+          onRecordCreated={record => setPrintingRecord({ kind: 'ACCIDENTE', record })}
         />
       )}
 
@@ -1734,6 +2034,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           consultationsCount={colConsultations.length}
           onClose={() => setVaccineModalOpen(false)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
+          onRecordCreated={record => setPrintingRecord({ kind: 'VACUNA', record })}
         />
       )}
 
@@ -1748,6 +2049,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           consultationsCount={colConsultations.length}
           onClose={() => setConsultationModalOpen(false)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
+          onRecordCreated={record => setPrintingRecord({ kind: 'CONSULTA', record })}
         />
       )}
 
@@ -1763,7 +2065,34 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           evaluation={printingFemo}
           collaborator={selectedCol}
           company={selectedComp}
+          linkedCertificate={
+            printingFemo.evaluationType !== 'PERIODICO' && printingFemo.certificateId
+              ? db.certificates.find(c => c.id === printingFemo.certificateId)
+              : undefined
+          }
+          onOpenCertificate={cert => {
+            setPrintingFemo(null)
+            setActiveCertificate(cert)
+          }}
           onClose={() => setPrintingFemo(null)}
+        />
+      )}
+
+      {printingRecord && (
+        <ClinicalRecordPrintModal
+          item={printingRecord}
+          collaborator={selectedCol}
+          company={selectedComp}
+          linkedCertificate={
+            printingRecord.record.certificateId
+              ? db.certificates.find(c => c.id === printingRecord.record.certificateId)
+              : undefined
+          }
+          onOpenCertificate={cert => {
+            setPrintingRecord(null)
+            setActiveCertificate(cert)
+          }}
+          onClose={() => setPrintingRecord(null)}
         />
       )}
     </div>

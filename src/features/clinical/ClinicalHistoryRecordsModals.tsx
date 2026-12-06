@@ -26,10 +26,13 @@ import type {
   AptitudeStatus,
   Collaborator,
   Company,
+  ExternalConsultationRecord,
   FemoDiagnosis,
   FemoEvaluation,
   UserAccount,
+  VaccinationRecord,
   VitalSigns,
+  WorkAccidentRecord,
 } from '@/domain/types'
 import { useApp } from '@/store/AppContext'
 
@@ -420,6 +423,7 @@ export function WorkAccidentModal({
   consultationsCount,
   onClose,
   onCertificateEmitted,
+  onRecordCreated,
 }: {
   collaborator: Collaborator
   company: Company
@@ -430,6 +434,7 @@ export function WorkAccidentModal({
   consultationsCount: number
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
+  onRecordCreated?: (record: WorkAccidentRecord, cert?: AptitudeCertificate) => void
 }) {
   const { addWorkAccident } = useApp()
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
@@ -449,6 +454,9 @@ export function WorkAccidentModal({
   const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
   const [diasReposo, setDiasReposo] = useState(0)
   const [reportadoIess, setReportadoIess] = useState(true)
+  const [usabaEpp, setUsabaEpp] = useState(true)
+  const [eppDetalle, setEppDetalle] = useState('Casco, guantes de seguridad y botas dieléctricas')
+  const [testigos, setTestigos] = useState('Supervisor de turno en área operativa')
   const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>([])
   const [cieQuery, setCieQuery] = useState('')
 
@@ -466,7 +474,7 @@ export function WorkAccidentModal({
   })
 
   function handleFinalSubmit() {
-    const { certificate } = addWorkAccident({
+    const { record, certificate } = addWorkAccident({
       companyId: company.id,
       collaboratorId: collaborator.id,
       eventDate,
@@ -482,6 +490,9 @@ export function WorkAccidentModal({
       diagnosticos,
       diasReposo,
       reportadoIess,
+      usabaEpp,
+      eppDetalle,
+      testigos,
       aptitud,
       detalleLimitaciones,
       recomendaciones,
@@ -489,7 +500,11 @@ export function WorkAccidentModal({
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
     })
     onClose()
-    if (certificate) onCertificateEmitted(certificate)
+    if (onRecordCreated) {
+      onRecordCreated(record, certificate)
+    } else if (certificate) {
+      onCertificateEmitted(certificate)
+    }
   }
 
   return (
@@ -652,8 +667,40 @@ export function WorkAccidentModal({
                       onChange={e => setReportadoIess(e.target.checked)}
                       className="accent-[#00529b]"
                     />
-                    Notificado / Reporte IESS (SGRT — plazo 10 días)
+                    Notificado / Reporte IESS (SGRT · Art. 44 — plazo 10 días)
                   </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="flex items-center pt-5">
+                  <label className="flex items-center gap-2 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={usabaEpp}
+                      onChange={e => setUsabaEpp(e.target.checked)}
+                      className="accent-[#00529b]"
+                    />
+                    Usaba EPP al momento del evento
+                  </label>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Detalle de EPP utilizado</label>
+                  <input
+                    value={eppDetalle}
+                    onChange={e => setEppDetalle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Testigos del Evento (SGRT)</label>
+                  <input
+                    value={testigos}
+                    onChange={e => setTestigos(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
                 </div>
               </div>
 
@@ -791,6 +838,7 @@ export function VaccinationModal({
   consultationsCount,
   onClose,
   onCertificateEmitted,
+  onRecordCreated,
 }: {
   collaborator: Collaborator
   company: Company
@@ -801,6 +849,7 @@ export function VaccinationModal({
   consultationsCount: number
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
+  onRecordCreated?: (record: VaccinationRecord, cert?: AptitudeCertificate) => void
 }) {
   const { addVaccination } = useApp()
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
@@ -808,7 +857,10 @@ export function VaccinationModal({
   const [vacunaNombre, setVacunaNombre] = useState(VACCINE_OPTIONS[0])
   const [dosis, setDosis] = useState<'1RA_DOSIS' | '2DA_DOSIS' | '3RA_DOSIS' | 'REFUERZO' | 'UNICA'>('1RA_DOSIS')
   const [lote, setLote] = useState('LOTE-EC-2026A')
+  const [laboratorioFabricante, setLaboratorioFabricante] = useState('Sanofi Pasteur / MSP PAI')
+  const [fechaCaducidad, setFechaCaducidad] = useState('2027-12-31')
   const [viaAplicacion, setViaAplicacion] = useState<'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'>('INTRAMUSCULAR')
+  const [sitioAnatomico, setSitioAnatomico] = useState('Deltoides brazo izquierdo')
   const [proximaDosis, setProximaDosis] = useState('')
   const [reaccionAdversa, setReaccionAdversa] = useState('Ninguna reacción adversa inmediata.')
   const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
@@ -823,14 +875,17 @@ export function VaccinationModal({
   )
 
   function handleFinalSubmit() {
-    const { certificate } = addVaccination({
+    const { record, certificate } = addVaccination({
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
       vacunaNombre,
       dosis,
       lote,
+      laboratorioFabricante,
+      fechaCaducidad,
       viaAplicacion,
+      sitioAnatomico,
       proximaDosis: proximaDosis || undefined,
       reaccionAdversa,
       signosVitales: vitals,
@@ -840,7 +895,11 @@ export function VaccinationModal({
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
     })
     onClose()
-    if (certificate) onCertificateEmitted(certificate)
+    if (onRecordCreated) {
+      onRecordCreated(record, certificate)
+    } else if (certificate) {
+      onCertificateEmitted(certificate)
+    }
   }
 
   return (
@@ -962,6 +1021,28 @@ export function VaccinationModal({
                   />
                 </div>
                 <div>
+                  <label className="block font-bold mb-1">Laboratorio Fabricante (PAI) *</label>
+                  <input
+                    value={laboratorioFabricante}
+                    onChange={e => setLaboratorioFabricante(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Fecha de Caducidad</label>
+                  <input
+                    type="date"
+                    value={fechaCaducidad}
+                    onChange={e => setFechaCaducidad(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border mono"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
                   <label className="block font-bold mb-1">Vía de Administración</label>
                   <select
                     value={viaAplicacion}
@@ -973,6 +1054,16 @@ export function VaccinationModal({
                     <option value="SUBCUTANEA">Subcutánea (SC)</option>
                     <option value="ORAL">Oral</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Sitio Anatómico (PAI) *</label>
+                  <input
+                    value={sitioAnatomico}
+                    onChange={e => setSitioAnatomico(e.target.value)}
+                    placeholder="Ej. Deltoides brazo izquierdo"
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
                 </div>
                 <div>
                   <label className="block font-bold mb-1">Próxima Dosis (Opcional)</label>
@@ -1060,6 +1151,7 @@ export function ExternalConsultationModal({
   consultationsCount,
   onClose,
   onCertificateEmitted,
+  onRecordCreated,
 }: {
   collaborator: Collaborator
   company: Company
@@ -1070,10 +1162,12 @@ export function ExternalConsultationModal({
   consultationsCount: number
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
+  onRecordCreated?: (record: ExternalConsultationRecord, cert?: AptitudeCertificate) => void
 }) {
   const { addExternalConsultation } = useApp()
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [tipoConsulta, setTipoConsulta] = useState<'PRIMERA_VEZ' | 'SUBSECUENTE'>('PRIMERA_VEZ')
   const [tipoAtencion, setTipoAtencion] = useState<'CONSULTA_GENERAL' | 'ESPECIALIDAD'>(
     'CONSULTA_GENERAL',
   )
@@ -1081,6 +1175,9 @@ export function ExternalConsultationModal({
   const [motivoConsulta, setMotivoConsulta] = useState('')
   const [enfermedadActual, setEnfermedadActual] = useState('')
   const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
+  const [revisionOrganosSistemas, setRevisionOrganosSistemas] = useState(
+    'Órganos de los sentidos, respiratorio, cardiovascular, digestivo, urinario y neurológico sin patología aparente.',
+  )
   const [examenFisicoResumen, setExamenFisicoResumen] = useState(
     'Paciente consciente, orientado, cardiopulmonar sin ruidos sobreañadidos, abdomen blando depresible.',
   )
@@ -1103,15 +1200,17 @@ export function ExternalConsultationModal({
   })
 
   function handleFinalSubmit() {
-    const { certificate } = addExternalConsultation({
+    const { record, certificate } = addExternalConsultation({
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
+      tipoConsulta,
       tipoAtencion,
       especialidad: tipoAtencion === 'CONSULTA_GENERAL' ? 'Medicina General' : especialidad,
       motivoConsulta: motivoConsulta.trim() || 'Consulta médica general / seguimiento.',
       enfermedadActual: enfermedadActual.trim() || 'Cuadro clínico evaluado en consulta externa.',
       signosVitales: vitals,
+      revisionOrganosSistemas,
       examenFisicoResumen,
       diagnosticos,
       tratamientoReceta: tratamientoReceta.trim() || 'Medidas generales y control ambulatorio.',
@@ -1123,7 +1222,11 @@ export function ExternalConsultationModal({
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
     })
     onClose()
-    if (certificate) onCertificateEmitted(certificate)
+    if (onRecordCreated) {
+      onRecordCreated(record, certificate)
+    } else if (certificate) {
+      onCertificateEmitted(certificate)
+    }
   }
 
   return (
@@ -1193,7 +1296,19 @@ export function ExternalConsultationModal({
             <>
               <VitalSignsInputBlock vitals={vitals} onChange={setVitals} />
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Modalidad (Bloque B)</label>
+                  <select
+                    value={tipoConsulta}
+                    onChange={e => setTipoConsulta(e.target.value as typeof tipoConsulta)}
+                    className="w-full px-2.5 py-2 rounded-xl border font-bold"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  >
+                    <option value="PRIMERA_VEZ">Primera vez</option>
+                    <option value="SUBSECUENTE">Subsecuente</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block font-bold mb-1">Tipo de Consulta *</label>
                   <select
@@ -1273,15 +1388,31 @@ export function ExternalConsultationModal({
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">Examen Físico (Consulta Externa HCU-002)</label>
-                <textarea
-                  rows={2}
-                  value={examenFisicoResumen}
-                  onChange={e => setExamenFisicoResumen(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">
+                    Bloque G · Revisión Actual de Órganos y Sistemas (HCU-002)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={revisionOrganosSistemas}
+                    onChange={e => setRevisionOrganosSistemas(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    Bloque H · Examen Físico Regional y Sistémico (HCU-002)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={examenFisicoResumen}
+                    onChange={e => setExamenFisicoResumen(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
               </div>
 
               {/* CIE-10 */}

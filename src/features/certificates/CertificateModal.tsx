@@ -12,11 +12,12 @@ import {
   DoctorSignatureBox,
   loadSignatureConfig,
 } from '@/features/certificates/DoctorSignatureBox'
+import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
   generateAndSignPadesPdf,
   type SignedDocumentPayload,
 } from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
+import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
 
 interface Props {
   certificate: AptitudeCertificate
@@ -24,8 +25,10 @@ interface Props {
 }
 
 export function CertificateModal({ certificate, onClose }: Props) {
-  const apt = APTITUDE_META[certificate.aptitud]
-  const evalMeta = EVALUATION_TYPE_META[certificate.evaluationType]
+  const { db } = useApp()
+  const liveCert = db.certificates.find(c => c.id === certificate.id) ?? certificate
+  const apt = APTITUDE_META[liveCert.aptitud]
+  const evalMeta = EVALUATION_TYPE_META[liveCert.evaluationType]
   const [signingTop, setSigningTop] = useState(false)
 
   const signedPdfPayload: Omit<SignedDocumentPayload, 'signedAtIso'> = {
@@ -127,8 +130,19 @@ export function CertificateModal({ certificate, onClose }: Props) {
           </div>
         </div>
 
+        {/* 2-Step Workflow Bar: Download Signed PDF + Upload Patient-Signed Scan */}
+        <SignedScanUploadBox
+          targetType="CERTIFICADO"
+          recordId={liveCert.id}
+          documentLabel="el Certificado de Aptitud"
+          currentScan={liveCert.signedScan}
+          signingPdf={signingTop}
+          onDownloadSignedPdf={() => void handleTopDownloadSignedPdf()}
+          onPrintPaper={() => window.print()}
+        />
+
         {/* Printable Official Document (Compact 1-page A4 on print) */}
-        <div className="p-6 sm:p-8 print:p-3 space-y-5 print:space-y-2.5 max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible">
+        <div className="p-6 sm:p-8 print:p-3 space-y-5 print:space-y-2.5 max-h-[70vh] overflow-y-auto print:max-h-none print:overflow-visible">
           {/* Official Header */}
           <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-4 print:pb-2.5">
             <div className="flex items-center gap-3">

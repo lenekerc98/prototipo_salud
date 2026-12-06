@@ -24,6 +24,7 @@ import type {
   FemoEvaluation,
   RoleDefinition,
   ScannedLabPhoto,
+  ScannedSignedDocument,
   UserAccount,
   VaccinationRecord,
   VitalSigns,
@@ -137,6 +138,11 @@ interface AppContextValue {
   addExternalConsultation: (
     input: Omit<ExternalConsultationRecord, 'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId'>,
   ) => { record: ExternalConsultationRecord; certificate?: AptitudeCertificate }
+  attachSignedScan: (
+    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO',
+    recordId: string,
+    scan: ScannedSignedDocument | undefined,
+  ) => void
   // Users & roles
   rolesCatalog: RoleDefinition[]
   addUser: (user: Omit<UserAccount, 'id'>) => void
@@ -1435,6 +1441,63 @@ export function AppProvider({
     notify('success', 'Rol actualizado', `${role.label} · ${role.modules.length} módulos`)
   }
 
+  function attachSignedScan(
+    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO',
+    recordId: string,
+    scan: ScannedSignedDocument | undefined,
+  ) {
+    setDb(prev => {
+      const next = { ...prev }
+      let detailLabel = `${targetType} (${recordId})`
+      if (targetType === 'FEMO') {
+        const target = prev.evaluations.find(e => e.id === recordId)
+        if (target) detailLabel = `FEMO ${target.folio}`
+        next.evaluations = prev.evaluations.map(e =>
+          e.id === recordId ? { ...e, signedScan: scan, updatedAt: nowStamp() } : e,
+        )
+      } else if (targetType === 'ACCIDENTE') {
+        const target = (prev.workAccidents ?? []).find(a => a.id === recordId)
+        if (target) detailLabel = `Accidente ${target.folio}`
+        next.workAccidents = (prev.workAccidents ?? []).map(a =>
+          a.id === recordId ? { ...a, signedScan: scan } : a,
+        )
+      } else if (targetType === 'VACUNA') {
+        const target = (prev.vaccinations ?? []).find(v => v.id === recordId)
+        if (target) detailLabel = `Vacunación ${target.folio}`
+        next.vaccinations = (prev.vaccinations ?? []).map(v =>
+          v.id === recordId ? { ...v, signedScan: scan } : v,
+        )
+      } else if (targetType === 'CONSULTA') {
+        const target = (prev.externalConsultations ?? []).find(c => c.id === recordId)
+        if (target) detailLabel = `Consulta HCU-002 ${target.folio}`
+        next.externalConsultations = (prev.externalConsultations ?? []).map(c =>
+          c.id === recordId ? { ...c, signedScan: scan } : c,
+        )
+      } else if (targetType === 'CERTIFICADO') {
+        const target = prev.certificates.find(c => c.id === recordId)
+        if (target) detailLabel = `Certificado ${target.folio}`
+        next.certificates = prev.certificates.map(c =>
+          c.id === recordId ? { ...c, signedScan: scan } : c,
+        )
+      }
+
+      next.auditLogs = appendAudit(prev, {
+        module: 'HISTORIA_CLINICA',
+        action: scan ? 'DOCUMENTO_FIRMADO_ESCANEO_SUBIDO' : 'DOCUMENTO_FIRMADO_ESCANEO_ELIMINADO',
+        detail: scan
+          ? `Adjuntado escaneo con firma del atendido (${scan.fileName}) en ${detailLabel}.`
+          : `Retirado escaneo adjunto en ${detailLabel}.`,
+        severity: scan ? 'SUCCESS' : 'INFO',
+      })
+      return next
+    })
+    if (scan) {
+      notify('success', 'Documento escaneado guardado', `${scan.fileName} (${scan.sizeKb} KB)`)
+    } else {
+      notify('info', 'Adjunto escaneado retirado')
+    }
+  }
+
   function deleteRole(roleId: string) {
     const target = rolesCatalog.find(r => r.id === roleId)
     if (target?.isSystem) {
@@ -1505,6 +1568,7 @@ export function AppProvider({
       addWorkAccident,
       addVaccination,
       addExternalConsultation,
+      attachSignedScan,
       rolesCatalog,
       addUser,
       updateUser,

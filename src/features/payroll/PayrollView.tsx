@@ -6,6 +6,8 @@ import {
   Download,
   Edit3,
   FileSpreadsheet,
+  LayoutGrid,
+  List,
   Mail,
   Phone,
   Plus,
@@ -72,6 +74,22 @@ export function PayrollView({
   const [yearFilter, setYearFilter] = useState<string>('ALL')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [viewMode, setViewMode] = useState<'LIST' | 'GRID'>(() => {
+    try {
+      return localStorage.getItem('salud123.payrollViewMode.v1') === 'GRID' ? 'GRID' : 'LIST'
+    } catch {
+      return 'LIST'
+    }
+  })
+
+  function updateViewMode(mode: 'LIST' | 'GRID') {
+    setViewMode(mode)
+    try {
+      localStorage.setItem('salud123.payrollViewMode.v1', mode)
+    } catch {
+      // ignore
+    }
+  }
 
   function setPayrollSection(next: 'ACTIVOS' | 'RETIRADOS') {
     setPayrollSectionState(next)
@@ -493,53 +511,215 @@ export function PayrollView({
         </div>
       </div>
 
-      {/* Search & Status Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search
-            className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
-            style={{ color: 'var(--muted-foreground)' }}
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Buscar colaborador por nombre, cédula, cargo o área..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-[#00529b]/25"
-            style={{
-              background: 'var(--card)',
-              borderColor: 'var(--border)',
-              color: 'var(--foreground)',
-            }}
-          />
-        </div>
-        {payrollSection === 'ACTIVOS' && (
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: 'ALL', label: 'Todos Activos' },
-              { id: 'ACTIVO', label: 'Activos (A)' },
-              { id: 'EN_INGRESO', label: 'En Ingreso (I)' },
-              { id: 'REINTEGRO', label: 'Reintegro · Vacaciones (R)' },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
-                style={{
-                  background: statusFilter === tab.id ? 'var(--primary)' : 'var(--card)',
-                  borderColor: statusFilter === tab.id ? 'var(--primary)' : 'var(--border)',
-                  color: statusFilter === tab.id ? '#ffffff' : 'var(--muted-foreground)',
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+      {/* Search, Status Filters & View Mode Toggle */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row gap-3 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+              style={{ color: 'var(--muted-foreground)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar colaborador por nombre, cédula, cargo o área..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-[#00529b]/25"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+            />
           </div>
-        )}
+          {payrollSection === 'ACTIVOS' && (
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'ALL', label: 'Todos Activos' },
+                { id: 'ACTIVO', label: 'Activos (A)' },
+                { id: 'EN_INGRESO', label: 'En Ingreso (I)' },
+                { id: 'REINTEGRO', label: 'Reintegro · Vacaciones (R)' },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
+                  style={{
+                    background: statusFilter === tab.id ? 'var(--primary)' : 'var(--card)',
+                    borderColor: statusFilter === tab.id ? 'var(--primary)' : 'var(--border)',
+                    color: statusFilter === tab.id ? '#ffffff' : 'var(--muted-foreground)',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* View Mode Toggle: Lista / Grid */}
+        <div
+          className="inline-flex items-center rounded-xl border p-0.5 self-start lg:self-auto shrink-0"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          role="group"
+          aria-label="Cambiar vista de personal entre lista y cuadrícula"
+        >
+          <button
+            type="button"
+            onClick={() => updateViewMode('LIST')}
+            className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              background: viewMode === 'LIST' ? 'var(--primary)' : 'transparent',
+              color: viewMode === 'LIST' ? '#ffffff' : 'var(--muted-foreground)',
+            }}
+            title="Vista en lista (Tabla)"
+          >
+            <List className="w-3.5 h-3.5" />
+            Lista
+          </button>
+          <button
+            type="button"
+            onClick={() => updateViewMode('GRID')}
+            className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              background: viewMode === 'GRID' ? 'var(--primary)' : 'transparent',
+              color: viewMode === 'GRID' ? '#ffffff' : 'var(--muted-foreground)',
+            }}
+            title="Vista en cuadrícula (Grid)"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Grid
+          </button>
+        </div>
       </div>
 
-      {/* Collaborators Table */}
+      {/* Collaborators: Empty State, Grid Cards, or List Table */}
+      {collaborators.length === 0 ? (
+        <div
+          className="rounded-2xl border p-10 text-center space-y-3"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <FileSpreadsheet className="w-9 h-9 mx-auto opacity-35" />
+          <p className="text-sm font-bold">No hay colaboradores en esta nómina</p>
+          <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--muted-foreground)' }}>
+            Sube un archivo Excel (.xlsx) o CSV con la nómina de{' '}
+            <strong>{getCompanyDisplayName(activeCompany)}</strong> o registra un colaborador
+            manualmente.
+          </p>
+          {canUpload && (
+            <button
+              type="button"
+              onClick={openUploadModal}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              style={{ background: 'var(--primary)' }}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Subir Nómina Ahora
+            </button>
+          )}
+        </div>
+      ) : viewMode === 'GRID' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {collaborators.map(col => (
+            <div
+              key={col.id}
+              className="rounded-2xl border p-4 flex flex-col justify-between gap-3 hover:border-[#00529b] transition-all"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            >
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">
+                      {col.nombres} {col.apellidos}
+                    </p>
+                    <p className="mono text-[11px]" style={{ color: 'var(--primary)' }}>
+                      CI {col.cedula}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                      col.estadoLaboral === 'ACTIVO'
+                        ? 'badge-apto'
+                        : col.estadoLaboral === 'EN_INGRESO'
+                          ? 'badge-pendiente'
+                          : col.estadoLaboral === 'REINTEGRO'
+                            ? 'badge-observacion'
+                            : 'badge-neutro'
+                    }`}
+                  >
+                    {COLLABORATOR_STATUS_META[col.estadoLaboral].shortLabel}
+                  </span>
+                </div>
+
+                <div className="text-[11px] space-y-1" style={{ color: 'var(--muted-foreground)' }}>
+                  <p className="font-semibold" style={{ color: 'var(--foreground)' }}>
+                    {col.puestoTrabajo} · {col.area} (CIUO {col.ciuo})
+                  </p>
+                  <p className="mono">
+                    {calculateAge(col.fechaNacimiento)} años · {col.sexo} · Sangre {col.tipoSangre}
+                  </p>
+                  <p className="mono">
+                    Ing: <strong>{col.fechaIngresoEmpresa || '—'}</strong>
+                    {payrollSection === 'RETIRADOS' && (
+                      <span className="text-red-600 ml-2">
+                        · Sal: <strong>{col.fechaSalidaEmpresa || '—'}</strong>
+                      </span>
+                    )}
+                  </p>
+                  <div className="pt-1 space-y-0.5">
+                    <p className="flex items-center gap-1.5">
+                      <Phone className="w-3 h-3 opacity-60 shrink-0" />
+                      <span className="mono">{col.telefono || '—'}</span>
+                    </p>
+                    <p className="flex items-center gap-1.5 truncate">
+                      <Mail className="w-3 h-3 opacity-60 shrink-0" />
+                      <span className="truncate">{col.email || '—'}</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {canUpload && (
+                <div
+                  className="pt-2.5 border-t flex items-center justify-end gap-1.5"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openEditColModal(col)}
+                    className="px-3 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 hover:border-[#00529b] cursor-pointer"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--primary)',
+                    }}
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `¿Eliminar a ${col.nombres} ${col.apellidos} de la nómina?`,
+                        )
+                      ) {
+                        deleteCollaborator(col.id)
+                      }
+                    }}
+                    className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                    title="Eliminar colaborador"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
       <div
         className="rounded-2xl border overflow-hidden shadow-2xs"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
@@ -669,30 +849,8 @@ export function PayrollView({
             </tbody>
           </table>
         </div>
-
-        {collaborators.length === 0 && (
-          <div className="p-10 text-center space-y-3">
-            <FileSpreadsheet className="w-9 h-9 mx-auto opacity-35" />
-            <p className="text-sm font-bold">No hay colaboradores en esta nómina</p>
-            <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--muted-foreground)' }}>
-              Sube un archivo Excel (.xlsx) o CSV con la nómina de{' '}
-              <strong>{getCompanyDisplayName(activeCompany)}</strong> o registra un colaborador
-              manualmente.
-            </p>
-            {canUpload && (
-              <button
-                type="button"
-                onClick={openUploadModal}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                style={{ background: 'var(--primary)' }}
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Subir Nómina Ahora
-              </button>
-            )}
-          </div>
-        )}
       </div>
+      )}
 
       {/* BULK PAYROLL UPLOAD MODAL */}
       {uploadModalOpen && activeCompany && (
