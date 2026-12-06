@@ -1149,6 +1149,7 @@ export function ExternalConsultationModal({
   accidentsCount,
   vaccinesCount,
   consultationsCount,
+  initialTipoAtencion = 'CONSULTA_GENERAL',
   onClose,
   onCertificateEmitted,
   onRecordCreated,
@@ -1160,6 +1161,7 @@ export function ExternalConsultationModal({
   accidentsCount: number
   vaccinesCount: number
   consultationsCount: number
+  initialTipoAtencion?: 'CONSULTA_GENERAL' | 'ESPECIALIDAD'
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: ExternalConsultationRecord, cert?: AptitudeCertificate) => void
@@ -1169,9 +1171,11 @@ export function ExternalConsultationModal({
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [tipoConsulta, setTipoConsulta] = useState<'PRIMERA_VEZ' | 'SUBSECUENTE'>('PRIMERA_VEZ')
   const [tipoAtencion, setTipoAtencion] = useState<'CONSULTA_GENERAL' | 'ESPECIALIDAD'>(
-    'CONSULTA_GENERAL',
+    initialTipoAtencion,
   )
-  const [especialidad, setEspecialidad] = useState('Medicina General')
+  const [especialidad, setEspecialidad] = useState(
+    initialTipoAtencion === 'ESPECIALIDAD' ? 'Traumatología y Ortopedia' : 'Medicina General',
+  )
   const [motivoConsulta, setMotivoConsulta] = useState('')
   const [enfermedadActual, setEnfermedadActual] = useState('')
   const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)

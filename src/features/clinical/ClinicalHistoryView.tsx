@@ -126,8 +126,12 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     existingFemo?: FemoEvaluation
   } | null>(null)
   const [accidentModalOpen, setAccidentModalOpen] = useState(false)
+  const [medicalAttentionPickerOpen, setMedicalAttentionPickerOpen] = useState(false)
   const [vaccineModalOpen, setVaccineModalOpen] = useState(false)
   const [consultationModalOpen, setConsultationModalOpen] = useState(false)
+  const [consultationInitialMode, setConsultationInitialMode] = useState<
+    'CONSULTA_GENERAL' | 'ESPECIALIDAD'
+  >('CONSULTA_GENERAL')
   const [activeCertificate, setActiveCertificate] = useState<AptitudeCertificate | null>(null)
   const [printingFemo, setPrintingFemo] = useState<FemoEvaluation | null>(null)
   const [printingRecord, setPrintingRecord] = useState<PrintableClinicalRecord | null>(null)
@@ -368,10 +372,10 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
       { id: 'REINTEGRO', label: '3. Reintegro', desc: 'Entrevista de reintegro + Aptitud' },
       { id: 'RETIRO', label: '4. Retiro', desc: 'Evaluación de salida + Certificado' },
       { id: 'ACCIDENTES', label: '5. Accidente Laboral', desc: 'Reporte de accidente + Aptitud' },
-      { id: 'VACUNACIONES', label: '6a. Vacunación', desc: 'Dosis ocupacional + Aptitud' },
+      { id: 'VACUNACIONES', label: '6. Atención · Vacunación', desc: 'Registro PAI + Aptitud' },
       {
         id: 'CONSULTA_EXTERNA',
-        label: '6b. Consulta Externa (HCU-002)',
+        label: '6. Atención · Consulta Externa (HCU-002)',
         desc: 'Consulta general o especialidad + Receta',
       },
     ]
@@ -1109,29 +1113,20 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     {
       id: 'ACCIDENTES' as const,
       title: '5. Accidentes Laborales',
-      subtitle: 'Reporte de accidente IESS/SGRT · Signos vitales → Ficha de Aptitud + Certificado',
+      subtitle: 'Reporte de accidente IESS/SGRT (Res. C.D. 513) · Signos vitales → Ficha de Aptitud + Certificado',
       icon: ShieldAlert,
       accent: '#dc2626',
       soft: 'rgba(220, 38, 38, 0.08)',
       count: colAccidents.length,
     },
     {
-      id: 'VACUNACIONES' as const,
-      title: '6a. Atenciones Médicas · Vacunaciones',
-      subtitle: 'Esquema y dosis ocupacionales · Signos vitales → Ficha de Aptitud + Certificado',
-      icon: Syringe,
+      id: 'ATENCIONES_MEDICAS' as const,
+      title: '6. Atenciones Médicas',
+      subtitle: 'Vacunaciones (PAI), Consulta General o Atención por Especialidad (HCU-002) → Ficha de Aptitud + Certificado',
+      icon: ClipboardList,
       accent: '#0d9488',
       soft: 'rgba(13, 148, 136, 0.09)',
-      count: colVaccinations.length,
-    },
-    {
-      id: 'CONSULTA_EXTERNA' as const,
-      title: '6b. Atenciones Médicas · Especialidad / Consulta General',
-      subtitle: 'Ficha Consulta Externa (HCU-002) · Signos vitales + CIE-10 + Receta → Aptitud',
-      icon: ClipboardList,
-      accent: '#4f46e5',
-      soft: 'rgba(79, 70, 229, 0.08)',
-      count: colConsultations.length,
+      count: colVaccinations.length + colConsultations.length,
     },
   ]
 
@@ -1233,9 +1228,9 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     REINTEGRO: { label: '3. Reintegro', color: '#d97706', bg: 'rgba(217, 119, 6, 0.12)' },
     RETIRO: { label: '4. Retiro', color: '#475569', bg: 'rgba(71, 85, 105, 0.14)' },
     ACCIDENTES: { label: '5. Accidente Laboral', color: '#dc2626', bg: 'rgba(220, 38, 38, 0.10)' },
-    VACUNACIONES: { label: '6a. Vacunación', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.11)' },
+    VACUNACIONES: { label: 'Atención · Vacunación (PAI)', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.11)' },
     CONSULTA_EXTERNA: {
-      label: '6b. Consulta Externa (HCU-002)',
+      label: 'Atención · Consulta Externa (HCU-002)',
       color: '#4f46e5',
       bg: 'rgba(79, 70, 229, 0.10)',
     },
@@ -1387,12 +1382,18 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           >
             Accidentes Laborales y Atenciones Médicas
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {extraClinicalOptions.map(opt => (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => handleOpenFichaModal(opt.id)}
+                onClick={() => {
+                  if (opt.id === 'ATENCIONES_MEDICAS') {
+                    setMedicalAttentionPickerOpen(true)
+                  } else {
+                    handleOpenFichaModal(opt.id)
+                  }
+                }}
                 className="rounded-2xl border p-4 sm:p-5 text-left flex flex-col justify-between gap-3.5 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5"
                 style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
               >
@@ -2038,6 +2039,130 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
         />
       )}
 
+      {/* POP-UP SELECTOR: 6. ATENCIONES MÉDICAS (Vacunación / Consulta General / Especialidad) */}
+      {medicalAttentionPickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div
+            className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between gap-2"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-extrabold flex items-center gap-2">
+                  <Stethoscope className="w-5 h-5" style={{ color: 'var(--primary)' }} />
+                  6. Atenciones Médicas
+                </h2>
+                <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                  Selecciona el tipo de atención para{' '}
+                  <strong>
+                    {selectedCol.nombres} {selectedCol.apellidos}
+                  </strong>{' '}
+                  (HC N.° {selectedCol.cedula}):
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMedicalAttentionPickerOpen(false)}
+                className="p-1.5 rounded-lg cursor-pointer"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMedicalAttentionPickerOpen(false)
+                  setVaccineModalOpen(true)
+                }}
+                className="w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 cursor-pointer hover:border-teal-600 hover:shadow-sm transition-all"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: 'rgba(13, 148, 136, 0.12)', color: '#0d9488' }}
+                  >
+                    <Syringe className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-extrabold text-sm">Vacunación Ocupacional</p>
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Registro Nominal MSP PAI Adultos (dosis, lote, fabricante, sitio anatómico) +
+                      Aptitud
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0 text-teal-600" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMedicalAttentionPickerOpen(false)
+                  setConsultationInitialMode('CONSULTA_GENERAL')
+                  setConsultationModalOpen(true)
+                }}
+                className="w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 cursor-pointer hover:border-[#00529b] hover:shadow-sm transition-all"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: 'rgba(0, 82, 155, 0.10)', color: '#00529b' }}
+                  >
+                    <Stethoscope className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-extrabold text-sm">Consulta General</p>
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Formulario Consulta Externa (SNS-MSP / HCU-002 · Medicina General) + Receta +
+                      Aptitud
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--primary)' }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMedicalAttentionPickerOpen(false)
+                  setConsultationInitialMode('ESPECIALIDAD')
+                  setConsultationModalOpen(true)
+                }}
+                className="w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 cursor-pointer hover:border-indigo-600 hover:shadow-sm transition-all"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: 'rgba(79, 70, 229, 0.10)', color: '#4f46e5' }}
+                  >
+                    <ClipboardList className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-extrabold text-sm">
+                      Atención por Especialidad
+                    </p>
+                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Formulario Consulta Externa (SNS-MSP / HCU-002 · Traumatología, Cardiología,
+                      etc.) + Aptitud
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0 text-indigo-600" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {consultationModalOpen && (
         <ExternalConsultationModal
           collaborator={selectedCol}
@@ -2047,6 +2172,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           accidentsCount={colAccidents.length}
           vaccinesCount={colVaccinations.length}
           consultationsCount={colConsultations.length}
+          initialTipoAtencion={consultationInitialMode}
           onClose={() => setConsultationModalOpen(false)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
           onRecordCreated={record => setPrintingRecord({ kind: 'CONSULTA', record })}
