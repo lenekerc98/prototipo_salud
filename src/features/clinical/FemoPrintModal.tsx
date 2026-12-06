@@ -161,7 +161,10 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
               </div>
             </div>
             <div className="text-right shrink-0">
-              <p className="mono text-xs font-bold text-[#00529b]">{evaluation.folio}</p>
+              <p className="mono text-xs font-extrabold text-[#00529b]">
+                HC N.° {collaborator.cedula}
+              </p>
+              <p className="mono text-[10px] font-bold text-slate-600">{evaluation.folio}</p>
               <p className="text-[10px] font-bold text-slate-700 mt-0.5">
                 TIPO: {evalMeta.short.toUpperCase()}
               </p>
@@ -201,9 +204,9 @@ export function FemoPrintModal({ evaluation, collaborator, company, onClose }: P
                   {collaborator.nombres}
                 </p>
                 <p className="mono">
-                  <strong>Cédula:</strong> {collaborator.cedula} · <strong>Edad:</strong>{' '}
-                  {calculateAge(collaborator.fechaNacimiento)} años · <strong>Sexo:</strong>{' '}
-                  {collaborator.sexo}
+                  <strong>N.° Historia Clínica / Cédula:</strong> {collaborator.cedula} ·{' '}
+                  <strong>Edad:</strong> {calculateAge(collaborator.fechaNacimiento)} años ·{' '}
+                  <strong>Sexo:</strong> {collaborator.sexo}
                 </p>
                 <p>
                   <strong>Cargo Evaluado:</strong> {evaluation.puestoEvaluado} ({collaborator.area})

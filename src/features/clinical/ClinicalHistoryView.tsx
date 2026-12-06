@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardList,
-  FilePlus2,
   FlaskConical,
   FolderPlus,
   LogOut,
@@ -77,8 +76,8 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
 
   // Selected collaborator (null = clean main Historial Clínico screen; non-null = clean full-width employee hub)
   const [selectedColId, setSelectedColId] = useState<string | null>(null)
-  // Dedicated sub-window inside employee hub (null = clean menu of all 7 options)
-  const [activeOptionWindow, setActiveOptionWindow] = useState<OptionWindowId | null>(null)
+  // Filter for the unified "Atenciones y Fichas Realizadas" list inside an employee's Historial Clínico
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<'ALL' | OptionWindowId>('ALL')
 
   // Employees whose clinical history was explicitly created via "+ Nuevo Historial Clínico"
   const [openedHistoryIds, setOpenedHistoryIds] = useState<string[]>(() => loadOpenedHistoryIds())
@@ -114,7 +113,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
       const col = db.collaborators.find(c => c.id === selectedColId)
       if (col && col.companyId !== initialCompanyId) {
         setSelectedColId(null)
-        setActiveOptionWindow(null)
+        setHistoryTypeFilter('ALL')
       }
     }
   }, [initialCompanyId, selectedColId, db.collaborators])
@@ -243,12 +242,10 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
 
     markHistoryOpened(col.id)
     setSelectedColId(col.id)
+    setHistoryTypeFilter('ALL')
     setNewHistoryModalOpen(false)
 
-    if (pickerStartMode === 'HUB') {
-      setActiveOptionWindow(null)
-    } else {
-      setActiveOptionWindow(pickerStartMode)
+    if (pickerStartMode !== 'HUB') {
       if (
         pickerStartMode === 'INGRESO' ||
         pickerStartMode === 'PERIODICO' ||
@@ -278,7 +275,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     notify(
       'success',
       'Historial Clínico habilitado',
-      `Se abrió el expediente clínico de ${col.nombres} ${col.apellidos}.`,
+      `Expediente HC N.° ${col.cedula} · ${col.nombres} ${col.apellidos}.`,
     )
   }
 
@@ -459,7 +456,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar por nombre, cédula o cargo..."
+              placeholder="Buscar por nombre, N.° HC (cédula) o cargo..."
               className="w-full pl-10 pr-4 py-2 rounded-xl border text-xs outline-none"
               style={{
                 background: 'var(--card)',
@@ -491,7 +488,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                 onClick={() => {
                   markHistoryOpened(col.id)
                   setSelectedColId(col.id)
-                  setActiveOptionWindow(null)
+                  setHistoryTypeFilter('ALL')
                 }}
                 className="rounded-2xl border p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-[#00529b] hover:shadow-sm transition-all"
                 style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
@@ -508,7 +505,8 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                     )}
                   </div>
                   <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                    CI {col.cedula} · Ingreso: {col.fechaIngresoEmpresa || '—'}
+                    <strong style={{ color: 'var(--primary)' }}>HC N.° {col.cedula}</strong> ·
+                    Ingreso: {col.fechaIngresoEmpresa || '—'}
                   </p>
                   <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
                     {col.puestoTrabajo} · {getCompanyDisplayName(comp)}
@@ -686,7 +684,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                     <input
                       value={pickerSearch}
                       onChange={e => setPickerSearch(e.target.value)}
-                      placeholder="Buscar empleado por nombre, cédula, cargo o área..."
+                      placeholder="Buscar empleado por nombre, N.° HC / cédula, cargo o área..."
                       className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none"
                       style={{
                         background: 'var(--background)',
@@ -722,7 +720,8 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                               className="mono text-[10.5px] truncate"
                               style={{ color: 'var(--muted-foreground)' }}
                             >
-                              CI {col.cedula} · {col.puestoTrabajo} ({col.area}) · Ing:{' '}
+                              <strong style={{ color: 'var(--primary)' }}>HC N.° {col.cedula}</strong>{' '}
+                              · {col.puestoTrabajo} ({col.area}) · Ing:{' '}
                               {col.fechaIngresoEmpresa || '—'}
                             </p>
                           </div>
@@ -761,6 +760,20 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                 {/* Step 2: Optional initial action */}
                 {pickerSelectedCol && (
                   <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <div
+                      className="rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      style={{
+                        background: 'var(--primary-soft)',
+                        borderColor: 'rgba(0, 82, 155, 0.25)',
+                      }}
+                    >
+                      <span className="font-semibold" style={{ color: 'var(--foreground)' }}>
+                        N.° de Historial Clínico (Cédula):
+                      </span>
+                      <span className="mono font-extrabold text-sm" style={{ color: 'var(--primary)' }}>
+                        HC N.° {pickerSelectedCol.cedula}
+                      </span>
+                    </div>
                     <label
                       className="block text-xs font-extrabold uppercase tracking-wider"
                       style={{ color: 'var(--primary)' }}
@@ -832,8 +845,35 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
   }
 
   /* ═══════════════════════════════════════════════════════════════════════════
-     VIEW 2: CLEAN FULL-WIDTH EMPLOYEE CLINICAL HUB (All Options + Dedicated Window)
+     VIEW 2: CLEAN FULL-WIDTH EMPLOYEE CLINICAL HUB
+     - Clicking any of the 7 cards opens its Ficha modal directly
+     - Below the 7 cards: Unified chronological list of ALL atenciones/fichas realizadas
      ═══════════════════════════════════════════════════════════════════════════ */
+  function handleOpenFichaModal(optionId: OptionWindowId) {
+    if (!selectedCol) return
+    if (
+      optionId === 'INGRESO' ||
+      optionId === 'PERIODICO' ||
+      optionId === 'REINTEGRO' ||
+      optionId === 'RETIRO'
+    ) {
+      const matchingOpenOrder = colOrders.find(
+        o => o.evaluationType === optionId && o.status !== 'EVALUADO_CON_CERTIFICADO',
+      )
+      setFemoModalState({
+        collaboratorId: selectedCol.id,
+        evalType: optionId,
+        linkedOrder: matchingOpenOrder,
+      })
+    } else if (optionId === 'ACCIDENTES') {
+      setAccidentModalOpen(true)
+    } else if (optionId === 'VACUNACIONES') {
+      setVaccineModalOpen(true)
+    } else if (optionId === 'CONSULTA_EXTERNA') {
+      setConsultationModalOpen(true)
+    }
+  }
+
   const mainMspOptions = [
     {
       id: 'INGRESO' as const,
@@ -913,36 +953,128 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     },
   ]
 
+  const openOrders = colOrders.filter(o => o.status !== 'EVALUADO_CON_CERTIFICADO')
+
+  type UnifiedAttentionItem =
+    | { kind: 'FEMO'; category: EvaluationType; date: string; id: string; data: FemoEvaluation }
+    | {
+        kind: 'ACCIDENTE'
+        category: 'ACCIDENTES'
+        date: string
+        id: string
+        data: (typeof colAccidents)[number]
+      }
+    | {
+        kind: 'VACUNA'
+        category: 'VACUNACIONES'
+        date: string
+        id: string
+        data: (typeof colVaccinations)[number]
+      }
+    | {
+        kind: 'CONSULTA'
+        category: 'CONSULTA_EXTERNA'
+        date: string
+        id: string
+        data: (typeof colConsultations)[number]
+      }
+
+  const allAttentionItems: UnifiedAttentionItem[] = [
+    ...colEvaluations.map(ev => ({
+      kind: 'FEMO' as const,
+      category: ev.evaluationType,
+      date: ev.evaluationDate,
+      id: ev.id,
+      data: ev,
+    })),
+    ...colAccidents.map(acc => ({
+      kind: 'ACCIDENTE' as const,
+      category: 'ACCIDENTES' as const,
+      date: acc.eventDate,
+      id: acc.id,
+      data: acc,
+    })),
+    ...colVaccinations.map(vac => ({
+      kind: 'VACUNA' as const,
+      category: 'VACUNACIONES' as const,
+      date: vac.date,
+      id: vac.id,
+      data: vac,
+    })),
+    ...colConsultations.map(cons => ({
+      kind: 'CONSULTA' as const,
+      category: 'CONSULTA_EXTERNA' as const,
+      date: cons.date,
+      id: cons.id,
+      data: cons,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date))
+
+  const filteredAttentionItems =
+    historyTypeFilter === 'ALL'
+      ? allAttentionItems
+      : allAttentionItems.filter(item => item.category === historyTypeFilter)
+
+  const categoryFilterPills: { id: 'ALL' | OptionWindowId; label: string; count: number }[] = [
+    { id: 'ALL', label: 'Todas', count: allAttentionItems.length },
+    {
+      id: 'INGRESO',
+      label: 'Ingreso',
+      count: colEvaluations.filter(e => e.evaluationType === 'INGRESO').length,
+    },
+    {
+      id: 'PERIODICO',
+      label: 'Periódico',
+      count: colEvaluations.filter(e => e.evaluationType === 'PERIODICO').length,
+    },
+    {
+      id: 'REINTEGRO',
+      label: 'Reintegro',
+      count: colEvaluations.filter(e => e.evaluationType === 'REINTEGRO').length,
+    },
+    {
+      id: 'RETIRO',
+      label: 'Retiro',
+      count: colEvaluations.filter(e => e.evaluationType === 'RETIRO').length,
+    },
+    { id: 'ACCIDENTES', label: 'Accidentes', count: colAccidents.length },
+    { id: 'VACUNACIONES', label: 'Vacunaciones', count: colVaccinations.length },
+    { id: 'CONSULTA_EXTERNA', label: 'Consulta Externa', count: colConsultations.length },
+  ]
+
+  const categoryBadgeMeta: Record<
+    OptionWindowId,
+    { label: string; color: string; bg: string }
+  > = {
+    INGRESO: { label: '1. Ingreso', color: '#00529b', bg: 'rgba(0, 82, 155, 0.10)' },
+    PERIODICO: { label: '2. Periódico', color: '#7c3aed', bg: 'rgba(124, 58, 237, 0.10)' },
+    REINTEGRO: { label: '3. Reintegro', color: '#d97706', bg: 'rgba(217, 119, 6, 0.12)' },
+    RETIRO: { label: '4. Retiro', color: '#475569', bg: 'rgba(71, 85, 105, 0.14)' },
+    ACCIDENTES: { label: '5. Accidente Laboral', color: '#dc2626', bg: 'rgba(220, 38, 38, 0.10)' },
+    VACUNACIONES: { label: '6a. Vacunación', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.11)' },
+    CONSULTA_EXTERNA: {
+      label: '6b. Consulta Externa (HCU-002)',
+      color: '#4f46e5',
+      bg: 'rgba(79, 70, 229, 0.10)',
+    },
+  }
+
   return (
     <div className="space-y-5">
       {/* Clean Top Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          {activeOptionWindow ? (
-            <button
-              type="button"
-              onClick={() => setActiveOptionWindow(null)}
-              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-[#00529b]"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-              Volver a todas las opciones
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedColId(null)
-                setActiveOptionWindow(null)
-              }}
-              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-[#00529b]"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-              Volver a Historial Clínico
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedColId(null)
+            setHistoryTypeFilter('ALL')
+          }}
+          className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-[#00529b]"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <ArrowLeft className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+          Volver a Historial Clínico
+        </button>
 
         <span className="mono text-[11px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
           {getCompanyDisplayName(selectedComp)} · RUC {selectedComp.ruc}
@@ -960,8 +1092,16 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
               <h1 className="font-display text-2xl font-extrabold">
                 {selectedCol.nombres} {selectedCol.apellidos}
               </h1>
-              <span className="mono text-xs font-bold px-2.5 py-0.5 rounded-full badge-pendiente">
-                CI {selectedCol.cedula}
+              <span
+                className="mono text-xs font-extrabold px-2.5 py-0.5 rounded-full border"
+                style={{
+                  background: 'var(--primary-soft)',
+                  borderColor: 'rgba(0, 82, 155, 0.30)',
+                  color: 'var(--primary)',
+                }}
+                title="El N.° de Historial Clínico corresponde al número de cédula"
+              >
+                HC N.° {selectedCol.cedula}
               </span>
               <span
                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -991,312 +1131,346 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
         />
       </div>
 
-      {/* ═══ HUB SCREEN: ALL 7 OPTIONS CLEANLY LAID OUT ═══ */}
-      {!activeOptionWindow && (
-        <div className="space-y-6">
-          {/* Group 1: 4 Main MSP Occupational Evaluations */}
-          <div className="space-y-2.5">
-            <h2
-              className="text-xs font-extrabold uppercase tracking-wider"
-              style={{ color: 'var(--primary)' }}
-            >
-              Evaluaciones Ocupacionales Principales (MSP)
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {mainMspOptions.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setActiveOptionWindow(opt.id)}
-                  className="rounded-2xl border p-5 text-left flex flex-col justify-between gap-4 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ background: opt.soft, color: opt.accent }}
-                      >
-                        <opt.icon className="w-5 h-5" />
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {opt.hasReadyOrder && (
-                          <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso">
-                            Pendiente
-                          </span>
-                        )}
-                        <span
-                          className="mono text-[11px] font-extrabold px-2 py-0.5 rounded-full"
-                          style={{ background: opt.soft, color: opt.accent }}
-                        >
-                          {opt.count}
+      {/* ═══ ALL 7 CLINICAL OPTIONS (CLICK OPENS FICHA MODAL DIRECTLY) ═══ */}
+      <div className="space-y-5">
+        {/* Group 1: 4 Main MSP Occupational Evaluations */}
+        <div className="space-y-2.5">
+          <h2
+            className="text-xs font-extrabold uppercase tracking-wider"
+            style={{ color: 'var(--primary)' }}
+          >
+            Evaluaciones Ocupacionales Principales (MSP)
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {mainMspOptions.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleOpenFichaModal(opt.id)}
+                className="rounded-2xl border p-4 sm:p-5 text-left flex flex-col justify-between gap-3.5 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ background: opt.soft, color: opt.accent }}
+                    >
+                      <opt.icon className="w-5 h-5" />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {opt.hasReadyOrder && (
+                        <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-full badge-proceso">
+                          Exámenes listos
                         </span>
-                      </div>
-                    </div>
-                    <div>
-                      <h3 className="font-display font-extrabold text-base">{opt.title}</h3>
-                      <p
-                        className="text-[11px] mt-1 leading-snug"
-                        style={{ color: 'var(--muted-foreground)' }}
-                      >
-                        {opt.subtitle}
-                      </p>
-                    </div>
-                  </div>
-                  <div
-                    className="flex items-center justify-between text-xs font-bold pt-2 border-t"
-                    style={{ borderColor: 'var(--border)', color: opt.accent }}
-                  >
-                    <span>Abrir ventana</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Group 2: Accidents & Medical Care (Vaccinations + External Consultation HCU-002) */}
-          <div className="space-y-2.5">
-            <h2
-              className="text-xs font-extrabold uppercase tracking-wider"
-              style={{ color: 'var(--accent)' }}
-            >
-              Accidentes Laborales y Atenciones Médicas
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {extraClinicalOptions.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setActiveOptionWindow(opt.id)}
-                  className="rounded-2xl border p-5 text-left flex flex-col justify-between gap-4 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{ background: opt.soft, color: opt.accent }}
-                      >
-                        <opt.icon className="w-5 h-5" />
-                      </div>
+                      )}
                       <span
-                        className="mono text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                        className="mono text-[11px] font-extrabold px-2 py-0.5 rounded-full"
                         style={{ background: opt.soft, color: opt.accent }}
                       >
-                        {opt.count} reg.
+                        {opt.count}
                       </span>
                     </div>
-                    <div>
-                      <h3 className="font-display font-extrabold text-base">{opt.title}</h3>
-                      <p
-                        className="text-[11px] mt-1 leading-snug"
-                        style={{ color: 'var(--muted-foreground)' }}
-                      >
-                        {opt.subtitle}
-                      </p>
-                    </div>
                   </div>
-                  <div
-                    className="flex items-center justify-between text-xs font-bold pt-2 border-t"
-                    style={{ borderColor: 'var(--border)', color: opt.accent }}
-                  >
-                    <span>Abrir ventana</span>
-                    <ChevronRight className="w-4 h-4" />
+                  <div>
+                    <h3 className="font-display font-extrabold text-base">{opt.title}</h3>
+                    <p
+                      className="text-[11px] mt-1 leading-snug"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      {opt.subtitle}
+                    </p>
                   </div>
-                </button>
-              ))}
-            </div>
+                </div>
+                <div
+                  className="flex items-center justify-between text-xs font-bold pt-2 border-t"
+                  style={{ borderColor: 'var(--border)', color: opt.accent }}
+                >
+                  <span className="flex items-center gap-1">
+                    <Plus className="w-3.5 h-3.5" />
+                    Nueva ficha
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+            ))}
           </div>
+        </div>
+
+        {/* Group 2: Accidents & Medical Care (Vaccinations + External Consultation HCU-002) */}
+        <div className="space-y-2.5">
+          <h2
+            className="text-xs font-extrabold uppercase tracking-wider"
+            style={{ color: 'var(--accent)' }}
+          >
+            Accidentes Laborales y Atenciones Médicas
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {extraClinicalOptions.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleOpenFichaModal(opt.id)}
+                className="rounded-2xl border p-4 sm:p-5 text-left flex flex-col justify-between gap-3.5 cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5"
+                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ background: opt.soft, color: opt.accent }}
+                    >
+                      <opt.icon className="w-5 h-5" />
+                    </div>
+                    <span
+                      className="mono text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                      style={{ background: opt.soft, color: opt.accent }}
+                    >
+                      {opt.count} reg.
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-display font-extrabold text-base">{opt.title}</h3>
+                    <p
+                      className="text-[11px] mt-1 leading-snug"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      {opt.subtitle}
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="flex items-center justify-between text-xs font-bold pt-2 border-t"
+                  style={{ borderColor: 'var(--border)', color: opt.accent }}
+                >
+                  <span className="flex items-center gap-1">
+                    <Plus className="w-3.5 h-3.5" />
+                    Registrar atención
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Pending Lab Orders Strip (only shown if employee has open lab orders) */}
+      {openOrders.length > 0 && (
+        <div
+          className="rounded-2xl border p-4 space-y-2"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <p
+            className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5"
+            style={{ color: 'var(--accent)' }}
+          >
+            <FlaskConical className="w-4 h-4" />
+            Órdenes de Exámenes en Curso ({openOrders.length})
+          </p>
+          {openOrders.map(ord => (
+            <div
+              key={ord.id}
+              className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+            >
+              <div>
+                <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
+                  {ord.folio}
+                </span>{' '}
+                · <strong>{ord.packageName}</strong> ({EVALUATION_TYPE_META[ord.evaluationType].short}
+                ) · {ord.items.filter(i => i.status === 'COMPLETADO').length}/{ord.items.length}{' '}
+                exámenes · {ord.status.replace(/_/g, ' ')}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setFemoModalState({
+                    collaboratorId: selectedCol.id,
+                    evalType: ord.evaluationType,
+                    linkedOrder: ord,
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer"
+                style={{ background: 'var(--primary)' }}
+              >
+                Cargar en Ficha {EVALUATION_TYPE_META[ord.evaluationType].short} →
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* ═══ DEDICATED WINDOW: 1–4. INGRESO / PERIÓDICO / REINTEGRO / RETIRO ═══ */}
-      {(activeOptionWindow === 'INGRESO' ||
-        activeOptionWindow === 'PERIODICO' ||
-        activeOptionWindow === 'REINTEGRO' ||
-        activeOptionWindow === 'RETIRO') &&
-        (() => {
-          const tabEvals = colEvaluations.filter(e => e.evaluationType === activeOptionWindow)
-          const openOrdersForType = colOrders.filter(
-            o =>
-              o.evaluationType === activeOptionWindow && o.status !== 'EVALUADO_CON_CERTIFICADO',
-          )
-          const matchingOpenOrder = openOrdersForType[0]
+      {/* ═══ UNIFIED CHRONOLOGICAL LIST OF ALL ATENCIONES / FICHAS REALIZADAS ═══ */}
+      <div
+        className="rounded-2xl border p-5 space-y-4"
+        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-extrabold flex items-center gap-2">
+              <Stethoscope className="w-5 h-5" style={{ color: 'var(--primary)' }} />
+              Atenciones y Fichas Realizadas ({allAttentionItems.length})
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              Listado cronológico completo de todas las atenciones registradas en el historial{' '}
+              <span className="mono font-semibold">HC N.° {selectedCol.cedula}</span>.
+            </p>
+          </div>
+        </div>
 
-          return (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2
-                    className="font-display text-lg font-extrabold"
-                    style={{ color: 'var(--primary)' }}
+        {/* Category Filter Pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {categoryFilterPills.map(pill => {
+            const active = historyTypeFilter === pill.id
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setHistoryTypeFilter(pill.id)}
+                className="px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                style={{
+                  background: active ? 'var(--primary)' : 'var(--background)',
+                  borderColor: active ? 'var(--primary)' : 'var(--border)',
+                  color: active ? '#ffffff' : 'var(--muted-foreground)',
+                }}
+              >
+                <span>{pill.label}</span>
+                <span
+                  className="mono text-[10px] px-1.5 py-0.2 rounded-full"
+                  style={{
+                    background: active ? 'rgba(255,255,255,0.22)' : 'var(--muted)',
+                    color: active ? '#ffffff' : 'var(--muted-foreground)',
+                  }}
+                >
+                  {pill.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* List of Attentions */}
+        {filteredAttentionItems.length === 0 ? (
+          <div
+            className="rounded-xl border border-dashed p-8 text-center space-y-2"
+            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+          >
+            <Stethoscope className="w-7 h-7 mx-auto opacity-30" />
+            <p className="text-sm font-bold">
+              {historyTypeFilter === 'ALL'
+                ? 'Aún no hay atenciones ni fichas realizadas en este historial'
+                : `No hay fichas registradas en "${categoryBadgeMeta[historyTypeFilter].label}"`}
+            </p>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              Haz clic en cualquiera de las opciones superiores para abrir la ficha y registrar una
+              nueva atención.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredAttentionItems.map(item => {
+              const catMeta = categoryBadgeMeta[item.category]
+
+              if (item.kind === 'FEMO') {
+                const ev = item.data
+                const cert = ev.certificateId
+                  ? db.certificates.find(c => c.id === ev.certificateId)
+                  : undefined
+                const apt = APTITUDE_META[ev.aptitud]
+                return (
+                  <div
+                    key={`femo-${ev.id}`}
+                    className="rounded-xl border p-4 space-y-2.5 text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
                   >
-                    Ventana de {EVALUATION_TYPE_META[activeOptionWindow].short} ({tabEvals.length})
-                  </h2>
-                  <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    {activeOptionWindow === 'PERIODICO'
-                      ? 'Toma obligatoria de signos vitales y guardado en Historia Clínica (sin Certificado de Aptitud).'
-                      : 'Toma obligatoria de signos vitales, antecedentes desde el 1er día, Ficha de Aptitud y Certificado Automático.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFemoModalState({
-                      collaboratorId: selectedCol.id,
-                      evalType: activeOptionWindow,
-                      linkedOrder: matchingOpenOrder,
-                    })
-                  }
-                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  style={{ background: 'var(--primary)' }}
-                >
-                  <FilePlus2 className="w-4 h-4" />
-                  + Nueva Ficha de {EVALUATION_TYPE_META[activeOptionWindow].short}
-                </button>
-              </div>
-
-              {openOrdersForType.length > 0 && (
-                <div
-                  className="rounded-2xl border p-4 space-y-2"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <p
-                    className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    <FlaskConical className="w-4 h-4" />
-                    Órdenes de Exámenes en Curso para {EVALUATION_TYPE_META[activeOptionWindow].short}
-                  </p>
-                  {openOrdersForType.map(ord => (
-                    <div
-                      key={ord.id}
-                      className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                    >
-                      <div>
-                        <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
-                          {ord.folio}
-                        </span>{' '}
-                        · <strong>{ord.packageName}</strong> (
-                        {ord.items.filter(i => i.status === 'COMPLETADO').length}/{ord.items.length}{' '}
-                        exámenes · {ord.status.replace(/_/g, ' ')})
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFemoModalState({
-                            collaboratorId: selectedCol.id,
-                            evalType: ord.evaluationType,
-                            linkedOrder: ord,
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer"
-                        style={{ background: 'var(--primary)' }}
-                      >
-                        Abrir Ficha con estos Exámenes →
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {tabEvals.length === 0 ? (
-                <div
-                  className="rounded-2xl border p-10 text-center space-y-2"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <Stethoscope className="w-8 h-8 mx-auto opacity-35" />
-                  <p className="text-sm font-bold">
-                    No existen fichas de {EVALUATION_TYPE_META[activeOptionWindow].short} registradas aún
-                  </p>
-                  <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    Haz clic en el botón superior para registrar la primera ficha.
-                  </p>
-                </div>
-              ) : (
-                tabEvals.map(ev => {
-                  const cert = ev.certificateId
-                    ? db.certificates.find(c => c.id === ev.certificateId)
-                    : undefined
-                  const apt = APTITUDE_META[ev.aptitud]
-                  return (
-                    <div
-                      key={ev.id}
-                      className="rounded-2xl border p-4 sm:p-5 space-y-3"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="mono text-xs font-bold" style={{ color: 'var(--primary)' }}>
-                              {ev.folio}
-                            </span>
-                            {ev.evaluationType !== 'PERIODICO' && (
-                              <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${apt.badgeClass}`}>
-                                {apt.label}
-                              </span>
-                            )}
-                            {ev.status === 'BORRADOR' && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-neutro">
-                                BORRADOR
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs mt-1" style={{ color: 'var(--muted-foreground)' }}>
-                            Fecha: {ev.evaluationDate} · Cargo: {ev.puestoEvaluado} · {ev.medicoNombre}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFemoModalState({
-                                collaboratorId: selectedCol.id,
-                                evalType: ev.evaluationType,
-                                existingFemo: ev,
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer"
-                            style={{ borderColor: 'var(--border)', background: 'var(--background)' }}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
+                            style={{ background: catMeta.bg, color: catMeta.color }}
                           >
-                            Editar FEMO
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPrintingFemo(ev)}
-                            className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                            style={{
-                              borderColor: 'var(--primary)',
-                              color: 'var(--primary)',
-                              background: 'var(--primary-soft)',
-                            }}
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            Imprimir FEMO
-                          </button>
-                          {cert && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveCertificate(cert)}
-                              className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-                              style={{ background: 'var(--primary)' }}
+                            {catMeta.label}
+                          </span>
+                          <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
+                            {ev.folio}
+                          </span>
+                          <span className="mono text-[11px] font-semibold" style={{ color: 'var(--muted-foreground)' }}>
+                            {ev.evaluationDate}
+                          </span>
+                          {ev.evaluationType !== 'PERIODICO' ? (
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${apt.badgeClass}`}
                             >
-                              <Printer className="w-3.5 h-3.5" />
-                              Certificado
-                            </button>
+                              {apt.label}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-neutro">
+                              Historia Clínica · Sin Certificado
+                            </span>
+                          )}
+                          {ev.status === 'BORRADOR' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-neutro">
+                              BORRADOR
+                            </span>
                           )}
                         </div>
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          Cargo evaluado: <strong>{ev.puestoEvaluado}</strong> · Médico:{' '}
+                          {ev.medicoNombre}
+                        </p>
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFemoModalState({
+                              collaboratorId: selectedCol.id,
+                              evalType: ev.evaluationType,
+                              existingFemo: ev,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
+                          style={{ borderColor: 'var(--border)', background: 'var(--card)' }}
+                        >
+                          Editar FEMO
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrintingFemo(ev)}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          style={{
+                            borderColor: 'var(--primary)',
+                            color: 'var(--primary)',
+                            background: 'var(--primary-soft)',
+                          }}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Imprimir FEMO
+                        </button>
+                        {cert && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveCertificate(cert)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Certificado
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {ev.diagnosticos.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {ev.diagnosticos.map((dx, i) => (
                           <span
                             key={`${dx.code}-${i}`}
-                            className="text-[11px] px-2.5 py-1 rounded-lg border font-medium"
-                            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                            className="text-[10.5px] px-2 py-0.5 rounded-lg border font-medium"
+                            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                           >
                             <strong className="mono mr-1" style={{ color: 'var(--primary)' }}>
                               {dx.code}
@@ -1305,260 +1479,188 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                           </span>
                         ))}
                       </div>
-
-                      <p className="mono text-[11px] px-3 py-2 rounded-xl" style={{ background: 'var(--background)' }}>
-                        Signos Vitales: TA {ev.signosVitales.presionArterial} · FC{' '}
-                        {ev.signosVitales.frecuenciaCardiaca} · Temp {ev.signosVitales.temperatura}°C ·
-                        SatO2 {ev.signosVitales.saturacionO2}% · IMC {ev.signosVitales.imc}
-                      </p>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          )
-        })()}
-
-      {/* ═══ DEDICATED WINDOW 5: ACCIDENTES LABORALES ═══ */}
-      {activeOptionWindow === 'ACCIDENTES' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-extrabold text-red-600 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5" />
-                Ventana de Accidentes Laborales ({colAccidents.length})
-              </h2>
-              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                Incluye signos vitales obligatorios, reporte IESS/SGRT, Ficha de Aptitud y Certificado.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAccidentModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-              style={{ background: 'linear-gradient(135deg, #b45309 0%, #dc2626 100%)' }}
-            >
-              <Plus className="w-4 h-4" />
-              Registrar Accidente Laboral
-            </button>
-          </div>
-
-          {colAccidents.length === 0 ? (
-            <div
-              className="rounded-2xl border p-10 text-center space-y-2"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <ShieldAlert className="w-8 h-8 mx-auto opacity-35" />
-              <p className="text-sm font-bold">Sin accidentes laborales registrados</p>
-            </div>
-          ) : (
-            colAccidents.map(acc => {
-              const cert = acc.certificateId
-                ? db.certificates.find(c => c.id === acc.certificateId)
-                : undefined
-              return (
-                <div
-                  key={acc.id}
-                  className="rounded-2xl border p-4 space-y-2.5 text-xs"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="mono font-bold text-red-600">{acc.folio}</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-observacion">
-                          {acc.tipoEvento.replace(/_/g, ' ')}
-                        </span>
-                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[acc.aptitud].badgeClass}`}>
-                          {APTITUDE_META[acc.aptitud].label}
-                        </span>
-                      </div>
-                      <p className="font-bold mt-1">
-                        {acc.tipoLesion} · {acc.parteCuerpo} ({acc.areaLugar})
-                      </p>
-                      <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                        {acc.eventDate} {acc.eventTime} · Reposo: {acc.diasReposo} día(s) ·{' '}
-                        {acc.reportadoIess ? 'Reportado IESS' : 'Sin reporte IESS'}
-                      </p>
-                    </div>
-                    {cert && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveCertificate(cert)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
-                        style={{ background: 'var(--primary)' }}
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        Certificado
-                      </button>
                     )}
+
+                    <p
+                      className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
+                      style={{ background: 'var(--card)' }}
+                    >
+                      Signos Vitales: TA {ev.signosVitales.presionArterial} · FC{' '}
+                      {ev.signosVitales.frecuenciaCardiaca} · Temp {ev.signosVitales.temperatura}°C
+                      · SatO2 {ev.signosVitales.saturacionO2}% · IMC {ev.signosVitales.imc}
+                    </p>
                   </div>
-                  <p className="text-[11px]">{acc.descripcionEvento}</p>
-                  <p className="mono text-[10.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--background)' }}>
-                    Signos Vitales: TA {acc.signosVitales.presionArterial} · FC{' '}
-                    {acc.signosVitales.frecuenciaCardiaca} · Temp {acc.signosVitales.temperatura}°C ·
-                    SatO2 {acc.signosVitales.saturacionO2}% · IMC {acc.signosVitales.imc}
-                  </p>
-                </div>
-              )
-            })
-          )}
-        </div>
-      )}
+                )
+              }
 
-      {/* ═══ DEDICATED WINDOW 6a: VACUNACIONES ═══ */}
-      {activeOptionWindow === 'VACUNACIONES' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-extrabold text-teal-600 flex items-center gap-2">
-                <Syringe className="w-5 h-5" />
-                Ventana de Atenciones Médicas · Vacunaciones ({colVaccinations.length})
-              </h2>
-              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                Incluye signos vitales obligatorios, esquema de vacunación, Ficha de Aptitud y Certificado.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setVaccineModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-              style={{ background: 'linear-gradient(135deg, #0d9488 0%, #0284c7 100%)' }}
-            >
-              <Plus className="w-4 h-4" />
-              Registrar Vacunación
-            </button>
-          </div>
-
-          {colVaccinations.length === 0 ? (
-            <div
-              className="rounded-2xl border p-10 text-center space-y-2"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <Syringe className="w-8 h-8 mx-auto opacity-35" />
-              <p className="text-sm font-bold">Sin vacunaciones registradas</p>
-            </div>
-          ) : (
-            colVaccinations.map(vac => {
-              const cert = vac.certificateId
-                ? db.certificates.find(c => c.id === vac.certificateId)
-                : undefined
-              return (
-                <div
-                  key={vac.id}
-                  className="rounded-2xl border p-4 space-y-2 text-xs"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="mono font-bold text-teal-600">{vac.folio}</span>
-                        <span className="font-bold text-sm">{vac.vacunaNombre}</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-pendiente">
-                          {vac.dosis.replace(/_/g, ' ')}
-                        </span>
-                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[vac.aptitud].badgeClass}`}>
-                          {APTITUDE_META[vac.aptitud].label}
-                        </span>
+              if (item.kind === 'ACCIDENTE') {
+                const acc = item.data
+                const cert = acc.certificateId
+                  ? db.certificates.find(c => c.id === acc.certificateId)
+                  : undefined
+                return (
+                  <div
+                    key={`acc-${acc.id}`}
+                    className="rounded-xl border p-4 space-y-2 text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
+                            style={{ background: catMeta.bg, color: catMeta.color }}
+                          >
+                            {catMeta.label}
+                          </span>
+                          <span className="mono font-bold text-red-600">{acc.folio}</span>
+                          <span className="mono text-[11px] font-semibold" style={{ color: 'var(--muted-foreground)' }}>
+                            {acc.eventDate} {acc.eventTime}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[acc.aptitud].badgeClass}`}
+                          >
+                            {APTITUDE_META[acc.aptitud].label}
+                          </span>
+                        </div>
+                        <p className="font-bold">
+                          {acc.tipoLesion} · {acc.parteCuerpo} ({acc.areaLugar})
+                        </p>
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {acc.descripcionEvento} · Reposo: {acc.diasReposo} día(s) ·{' '}
+                          {acc.reportadoIess ? 'Reportado IESS' : 'Sin reporte IESS'}
+                        </p>
                       </div>
-                      <p className="text-[11px] mt-1" style={{ color: 'var(--muted-foreground)' }}>
-                        Fecha: {vac.date} · Lote: <span className="mono">{vac.lote}</span>
-                        {vac.proximaDosis ? ` · Próxima dosis: ${vac.proximaDosis}` : ''}
-                      </p>
+                      {cert && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveCertificate(cert)}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                          style={{ background: 'var(--primary)' }}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Certificado
+                        </button>
+                      )}
                     </div>
-                    {cert && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveCertificate(cert)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
-                        style={{ background: 'var(--primary)' }}
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        Certificado
-                      </button>
-                    )}
+                    <p
+                      className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
+                      style={{ background: 'var(--card)' }}
+                    >
+                      Signos Vitales: TA {acc.signosVitales.presionArterial} · FC{' '}
+                      {acc.signosVitales.frecuenciaCardiaca} · Temp {acc.signosVitales.temperatura}
+                      °C · SatO2 {acc.signosVitales.saturacionO2}% · IMC {acc.signosVitales.imc}
+                    </p>
                   </div>
-                  <p className="mono text-[10.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--background)' }}>
-                    Signos Vitales: TA {vac.signosVitales.presionArterial} · FC{' '}
-                    {vac.signosVitales.frecuenciaCardiaca} · Temp {vac.signosVitales.temperatura}°C ·
-                    SatO2 {vac.signosVitales.saturacionO2}%
-                  </p>
-                </div>
-              )
-            })
-          )}
-        </div>
-      )}
+                )
+              }
 
-      {/* ═══ DEDICATED WINDOW 6b: CONSULTA GENERAL / ESPECIALIDAD (HCU-002) ═══ */}
-      {activeOptionWindow === 'CONSULTA_EXTERNA' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-extrabold text-indigo-600 flex items-center gap-2">
-                <ClipboardList className="w-5 h-5" />
-                Ventana de Consulta General / Especialidad · Ficha Consulta Externa HCU-002 (
-                {colConsultations.length})
-              </h2>
-              <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                Incluye signos vitales obligatorios, CIE-10, prescripción/receta, Ficha de Aptitud y
-                Certificado.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setConsultationModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #4f46e5 100%)' }}
-            >
-              <Plus className="w-4 h-4" />
-              Nueva Consulta Externa (HCU-002)
-            </button>
-          </div>
+              if (item.kind === 'VACUNA') {
+                const vac = item.data
+                const cert = vac.certificateId
+                  ? db.certificates.find(c => c.id === vac.certificateId)
+                  : undefined
+                return (
+                  <div
+                    key={`vac-${vac.id}`}
+                    className="rounded-xl border p-4 space-y-2 text-xs"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
+                            style={{ background: catMeta.bg, color: catMeta.color }}
+                          >
+                            {catMeta.label}
+                          </span>
+                          <span className="mono font-bold text-teal-600">{vac.folio}</span>
+                          <span className="mono text-[11px] font-semibold" style={{ color: 'var(--muted-foreground)' }}>
+                            {vac.date}
+                          </span>
+                          <span
+                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[vac.aptitud].badgeClass}`}
+                          >
+                            {APTITUDE_META[vac.aptitud].label}
+                          </span>
+                        </div>
+                        <p className="font-bold">
+                          {vac.vacunaNombre} ({vac.dosis.replace(/_/g, ' ')}) · Lote:{' '}
+                          <span className="mono">{vac.lote}</span>
+                          {vac.proximaDosis ? ` · Próxima dosis: ${vac.proximaDosis}` : ''}
+                        </p>
+                      </div>
+                      {cert && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveCertificate(cert)}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                          style={{ background: 'var(--primary)' }}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Certificado
+                        </button>
+                      )}
+                    </div>
+                    <p
+                      className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
+                      style={{ background: 'var(--card)' }}
+                    >
+                      Signos Vitales: TA {vac.signosVitales.presionArterial} · FC{' '}
+                      {vac.signosVitales.frecuenciaCardiaca} · Temp {vac.signosVitales.temperatura}
+                      °C · SatO2 {vac.signosVitales.saturacionO2}%
+                    </p>
+                  </div>
+                )
+              }
 
-          {colConsultations.length === 0 ? (
-            <div
-              className="rounded-2xl border p-10 text-center space-y-2"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <ClipboardList className="w-8 h-8 mx-auto opacity-35" />
-              <p className="text-sm font-bold">Sin consultas externas registradas</p>
-            </div>
-          ) : (
-            colConsultations.map(cons => {
+              // CONSULTA EXTERNA HCU-002
+              const cons = item.data
               const cert = cons.certificateId
                 ? db.certificates.find(c => c.id === cons.certificateId)
                 : undefined
               return (
                 <div
-                  key={cons.id}
-                  className="rounded-2xl border p-4 space-y-2.5 text-xs"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  key={`cons-${cons.id}`}
+                  className="rounded-xl border p-4 space-y-2 text-xs"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
+                    <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full"
+                          style={{ background: catMeta.bg, color: catMeta.color }}
+                        >
+                          {catMeta.label}
+                        </span>
                         <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
                           {cons.folio}
+                        </span>
+                        <span className="mono text-[11px] font-semibold" style={{ color: 'var(--muted-foreground)' }}>
+                          {cons.date}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-proceso">
                           {cons.especialidad}
                         </span>
-                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[cons.aptitud].badgeClass}`}>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${APTITUDE_META[cons.aptitud].badgeClass}`}
+                        >
                           {APTITUDE_META[cons.aptitud].label}
                         </span>
                       </div>
-                      <p className="font-bold mt-1">Motivo: {cons.motivoConsulta}</p>
+                      <p className="font-bold">Motivo: {cons.motivoConsulta}</p>
                       <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                        Fecha: {cons.date} · {cons.formCode} · Reposo: {cons.diasReposo} día(s) ·{' '}
-                        {cons.medicoNombre}
+                        <strong>Plan / Receta:</strong> {cons.tratamientoReceta} · Reposo:{' '}
+                        {cons.diasReposo} día(s) · {cons.medicoNombre}
                       </p>
                     </div>
                     {cert && (
                       <button
                         type="button"
                         onClick={() => setActiveCertificate(cert)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
                         style={{ background: 'var(--primary)' }}
                       >
                         <Printer className="w-3.5 h-3.5" />
@@ -1569,26 +1671,29 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                   {cons.diagnosticos.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {cons.diagnosticos.map((d, i) => (
-                        <span key={i} className="text-[10px] font-bold px-2 py-0.5 rounded badge-pendiente">
+                        <span
+                          key={i}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded badge-pendiente"
+                        >
                           {d.code} · {d.description}
                         </span>
                       ))}
                     </div>
                   )}
-                  <p className="text-[11px]">
-                    <strong>Plan / Receta:</strong> {cons.tratamientoReceta}
-                  </p>
-                  <p className="mono text-[10.5px] px-3 py-2 rounded-xl" style={{ background: 'var(--background)' }}>
+                  <p
+                    className="mono text-[10.5px] px-3 py-1.5 rounded-lg"
+                    style={{ background: 'var(--card)' }}
+                  >
                     Signos Vitales: TA {cons.signosVitales.presionArterial} · FC{' '}
-                    {cons.signosVitales.frecuenciaCardiaca} · Temp {cons.signosVitales.temperatura}°C ·
-                    SatO2 {cons.signosVitales.saturacionO2}% · IMC {cons.signosVitales.imc}
+                    {cons.signosVitales.frecuenciaCardiaca} · Temp {cons.signosVitales.temperatura}
+                    °C · SatO2 {cons.signosVitales.saturacionO2}% · IMC {cons.signosVitales.imc}
                   </p>
                 </div>
               )
-            })
-          )}
-        </div>
-      )}
+            })}
+          </div>
+        )}
+      </div>
 
       {/* MODALS */}
       {femoModalState && femoModalCol && femoModalComp && (

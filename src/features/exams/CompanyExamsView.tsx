@@ -868,10 +868,10 @@ export function CompanyExamsView({
                         <td className="py-3 px-3">
                           <span
                             className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${isClosed
-                                ? 'badge-apto'
-                                : o.status === 'LISTO_PARA_MEDICO'
-                                  ? 'badge-proceso'
-                                  : 'badge-pendiente'
+                              ? 'badge-apto'
+                              : o.status === 'LISTO_PARA_MEDICO'
+                                ? 'badge-proceso'
+                                : 'badge-pendiente'
                               }`}
                           >
                             {o.status.replace(/_/g, ' ')}

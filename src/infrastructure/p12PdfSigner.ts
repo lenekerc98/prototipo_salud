@@ -392,7 +392,7 @@ export async function generateAndSignPadesPdf(
     font: fontBold,
     color: darkSlate,
   })
-  page.drawText(`Cedula / CI: ${docData.collaboratorCedula}`, {
+  page.drawText(`N. HC / Cedula: ${docData.collaboratorCedula}`, {
     x: 365,
     y,
     size: 9.5,

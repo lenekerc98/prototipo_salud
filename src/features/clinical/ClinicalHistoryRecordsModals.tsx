@@ -506,7 +506,7 @@ export function WorkAccidentModal({
             <ShieldAlert className="w-5 h-5" />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest opacity-90">
-                HISTORIAL CLÍNICO · ACCIDENTE LABORAL (IESS / SGRT)
+                HISTORIAL CLÍNICO HC N.° {collaborator.cedula} · ACCIDENTE LABORAL (IESS / SGRT)
               </p>
               <h2 className="font-display text-base font-extrabold">
                 Ficha de Accidente Laboral · {collaborator.nombres} {collaborator.apellidos}
@@ -857,7 +857,7 @@ export function VaccinationModal({
             <Syringe className="w-5 h-5" />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest opacity-90">
-                ATENCIONES MÉDICAS · ESQUEMA DE VACUNACIÓN OCUPACIONAL
+                HISTORIAL CLÍNICO HC N.° {collaborator.cedula} · ATENCIONES MÉDICAS · VACUNACIÓN
               </p>
               <h2 className="font-display text-base font-extrabold">
                 Registro de Vacunación · {collaborator.nombres} {collaborator.apellidos}
@@ -1140,7 +1140,8 @@ export function ExternalConsultationModal({
             <Stethoscope className="w-5 h-5" />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest opacity-90">
-                FORMULARIO SNS-MSP/HCU-002 · FICHA DE CONSULTA EXTERNA (GENERAL / ESPECIALIDAD)
+                HC N.° {collaborator.cedula} · FORMULARIO SNS-MSP/HCU-002 · FICHA DE CONSULTA
+                EXTERNA (GENERAL / ESPECIALIDAD)
               </p>
               <h2 className="font-display text-base font-extrabold">
                 Consulta Externa · {collaborator.nombres} {collaborator.apellidos} (

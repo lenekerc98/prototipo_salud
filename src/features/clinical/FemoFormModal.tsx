@@ -457,7 +457,7 @@ export function FemoFormModal({
               {collaborator.nombres} {collaborator.apellidos}
             </p>
             <p className="mono text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-              CI {collaborator.cedula} · {calculateAge(collaborator.fechaNacimiento)} años ·{' '}
+              HC N.° {collaborator.cedula} (CI) · {calculateAge(collaborator.fechaNacimiento)} años ·{' '}
               {collaborator.sexo} · {collaborator.tipoSangre}
             </p>
           </div>

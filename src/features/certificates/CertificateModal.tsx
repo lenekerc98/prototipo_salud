@@ -209,7 +209,9 @@ export function CertificateModal({ certificate, onClose }: Props) {
                 </p>
               </div>
               <div>
-                <p className="text-[10px] uppercase text-slate-500 font-semibold">Cédula / CI</p>
+                <p className="text-[10px] uppercase text-slate-500 font-semibold">
+                  N.° HC / Cédula
+                </p>
                 <p className="mono font-bold text-slate-900 mt-0.5">
                   {certificate.collaboratorCedula}
                 </p>
