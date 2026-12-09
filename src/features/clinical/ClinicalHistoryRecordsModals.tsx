@@ -422,6 +422,7 @@ export function WorkAccidentModal({
   accidentsCount,
   vaccinesCount,
   consultationsCount,
+  existingRecord,
   onClose,
   onCertificateEmitted,
   onRecordCreated,
@@ -433,39 +434,62 @@ export function WorkAccidentModal({
   accidentsCount: number
   vaccinesCount: number
   consultationsCount: number
+  existingRecord?: WorkAccidentRecord
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: WorkAccidentRecord, cert?: AptitudeCertificate) => void
 }) {
-  const { addWorkAccident } = useApp()
+  const { addWorkAccident, updateWorkAccident } = useApp()
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10))
-  const [eventTime, setEventTime] = useState('09:30')
-  const [areaLugar, setAreaLugar] = useState(collaborator.area)
+  const [eventDate, setEventDate] = useState(
+    existingRecord?.eventDate ?? new Date().toISOString().slice(0, 10),
+  )
+  const [eventTime, setEventTime] = useState(existingRecord?.eventTime ?? '09:30')
+  const [areaLugar, setAreaLugar] = useState(existingRecord?.areaLugar ?? collaborator.area)
   const [tipoEvento, setTipoEvento] = useState<
     'ACCIDENTE_TRABAJO' | 'INCIDENTE' | 'TRAYECTO_IN_ITINERE'
-  >('ACCIDENTE_TRABAJO')
-  const [parteCuerpo, setParteCuerpo] = useState('Mano / Extremidad superior')
-  const [tipoLesion, setTipoLesion] = useState('Contusión / Traumatismo leve')
-  const [agenteCausal, setAgenteCausal] = useState('Manipulación de herramienta / maquinaria')
-  const [descripcionEvento, setDescripcionEvento] = useState('')
-  const [atencionInicial, setAtencionInicial] = useState(
-    'Valoración médica ocupacional, control de signos vitales, curación y analgesia.',
+  >(existingRecord?.tipoEvento ?? 'ACCIDENTE_TRABAJO')
+  const [parteCuerpo, setParteCuerpo] = useState(
+    existingRecord?.parteCuerpo ?? 'Mano / Extremidad superior',
   )
-  const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
-  const [diasReposo, setDiasReposo] = useState(0)
-  const [reportadoIess, setReportadoIess] = useState(true)
-  const [usabaEpp, setUsabaEpp] = useState(true)
-  const [eppDetalle, setEppDetalle] = useState('Casco, guantes de seguridad y botas dieléctricas')
-  const [testigos, setTestigos] = useState('Supervisor de turno en área operativa')
-  const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>([])
+  const [tipoLesion, setTipoLesion] = useState(
+    existingRecord?.tipoLesion ?? 'Contusión / Traumatismo leve',
+  )
+  const [agenteCausal, setAgenteCausal] = useState(
+    existingRecord?.agenteCausal ?? 'Manipulación de herramienta / maquinaria',
+  )
+  const [descripcionEvento, setDescripcionEvento] = useState(existingRecord?.descripcionEvento ?? '')
+  const [atencionInicial, setAtencionInicial] = useState(
+    existingRecord?.atencionInicial ??
+      'Valoración médica ocupacional, control de signos vitales, curación y analgesia.',
+  )
+  const [vitals, setVitals] = useState<VitalSigns>(
+    existingRecord?.signosVitales ?? DEFAULT_CLINICAL_VITALS,
+  )
+  const [diasReposo, setDiasReposo] = useState(existingRecord?.diasReposo ?? 0)
+  const [reportadoIess, setReportadoIess] = useState(existingRecord?.reportadoIess ?? true)
+  const [usabaEpp, setUsabaEpp] = useState(existingRecord?.usabaEpp ?? true)
+  const [eppDetalle, setEppDetalle] = useState(
+    existingRecord?.eppDetalle ?? 'Casco, guantes de seguridad y botas dieléctricas',
+  )
+  const [testigos, setTestigos] = useState(
+    existingRecord?.testigos ?? 'Supervisor de turno en área operativa',
+  )
+  const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>(
+    existingRecord?.diagnosticos ?? [],
+  )
   const [cieQuery, setCieQuery] = useState('')
 
   // Step 2: Ficha de Aptitud
-  const [aptitud, setAptitud] = useState<AptitudeStatus>('APTO_OBSERVACION')
-  const [detalleLimitaciones, setDetalleLimitaciones] = useState('')
+  const [aptitud, setAptitud] = useState<AptitudeStatus>(
+    existingRecord?.aptitud ?? 'APTO_OBSERVACION',
+  )
+  const [detalleLimitaciones, setDetalleLimitaciones] = useState(
+    existingRecord?.detalleLimitaciones ?? '',
+  )
   const [recomendaciones, setRecomendaciones] = useState(
-    'Seguimiento ocupacional post-evento, reevaluación médica y cumplimiento estricto de EPP.',
+    existingRecord?.recomendaciones ??
+      'Seguimiento ocupacional post-evento, reevaluación médica y cumplimiento estricto de EPP.',
   )
 
   const filteredCie = CIE10_CATALOG.filter(item => {
@@ -475,7 +499,7 @@ export function WorkAccidentModal({
   })
 
   function handleFinalSubmit() {
-    const { record, certificate } = addWorkAccident({
+    const payload = {
       companyId: company.id,
       collaboratorId: collaborator.id,
       eventDate,
@@ -499,7 +523,13 @@ export function WorkAccidentModal({
       recomendaciones,
       medicoNombre: currentUser.name,
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
-    })
+    }
+    if (existingRecord) {
+      updateWorkAccident(existingRecord.id, payload)
+      onClose()
+      return
+    }
+    const { record, certificate } = addWorkAccident(payload)
     onClose()
     if (onRecordCreated) {
       onRecordCreated(record, certificate)
@@ -817,7 +847,9 @@ export function WorkAccidentModal({
               style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
             >
               <FileCheck2 className="w-4 h-4" />
-              Guardar Accidente y Emitir Certificado de Aptitud
+              {existingRecord
+                ? `Guardar Cambios (${existingRecord.folio})`
+                : 'Guardar Accidente y Emitir Certificado de Aptitud'}
             </button>
           )}
         </div>
@@ -837,6 +869,7 @@ export function VaccinationModal({
   accidentsCount,
   vaccinesCount,
   consultationsCount,
+  existingRecord,
   onClose,
   onCertificateEmitted,
   onRecordCreated,
@@ -848,33 +881,67 @@ export function VaccinationModal({
   accidentsCount: number
   vaccinesCount: number
   consultationsCount: number
+  existingRecord?: VaccinationRecord
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: VaccinationRecord, cert?: AptitudeCertificate) => void
 }) {
-  const { addVaccination } = useApp()
+  const { addVaccination, updateVaccination } = useApp()
+  const KNOWN_DOSES = ['1RA_DOSIS', '2DA_DOSIS', '3RA_DOSIS', 'REFUERZO', 'DOSIS_UNICA']
+  const existingVacInCatalog = existingRecord
+    ? VACCINE_OPTIONS.includes(existingRecord.vacunaNombre)
+    : true
+  const existingDoseInCatalog = existingRecord
+    ? KNOWN_DOSES.includes(existingRecord.dosis)
+    : true
+
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
-  const [vacunaNombre, setVacunaNombre] = useState(VACCINE_OPTIONS[0])
-  const [vacunaNombreManual, setVacunaNombreManual] = useState('')
-  const [dosis, setDosis] = useState<string>('1RA_DOSIS')
-  const [dosisManual, setDosisManual] = useState('')
-  const [lote, setLote] = useState('LOTE-EC-2026A')
-  const [laboratorioFabricante, setLaboratorioFabricante] = useState('Sanofi Pasteur / MSP PAI')
-  const [fechaCaducidad, setFechaCaducidad] = useState('2027-12-31')
-  const [viaAplicacion, setViaAplicacion] = useState<'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'>('INTRAMUSCULAR')
-  const [sitioAnatomico, setSitioAnatomico] = useState('Deltoides brazo izquierdo')
-  const [proximaDosis, setProximaDosis] = useState('')
-  const [reaccionAdversa, setReaccionAdversa] = useState('Ninguna reacción adversa inmediata.')
-  const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
+  const [date, setDate] = useState(existingRecord?.date ?? new Date().toISOString().slice(0, 10))
+  const [vacunaNombre, setVacunaNombre] = useState(
+    existingRecord
+      ? existingVacInCatalog
+        ? existingRecord.vacunaNombre
+        : 'Otra vacuna ocupacional'
+      : VACCINE_OPTIONS[0],
+  )
+  const [vacunaNombreManual, setVacunaNombreManual] = useState(
+    existingRecord && !existingVacInCatalog ? existingRecord.vacunaNombre : '',
+  )
+  const [dosis, setDosis] = useState<string>(
+    existingRecord ? (existingDoseInCatalog ? existingRecord.dosis : 'OTRA') : '1RA_DOSIS',
+  )
+  const [dosisManual, setDosisManual] = useState(
+    existingRecord && !existingDoseInCatalog ? existingRecord.dosis : '',
+  )
+  const [lote, setLote] = useState(existingRecord?.lote ?? 'LOTE-EC-2026A')
+  const [laboratorioFabricante, setLaboratorioFabricante] = useState(
+    existingRecord?.laboratorioFabricante ?? 'Sanofi Pasteur / MSP PAI',
+  )
+  const [fechaCaducidad, setFechaCaducidad] = useState(
+    existingRecord?.fechaCaducidad ?? '2027-12-31',
+  )
+  const [viaAplicacion, setViaAplicacion] = useState<'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'>(
+    existingRecord?.viaAplicacion ?? 'INTRAMUSCULAR',
+  )
+  const [sitioAnatomico, setSitioAnatomico] = useState(
+    existingRecord?.sitioAnatomico ?? 'Deltoides brazo izquierdo',
+  )
+  const [proximaDosis, setProximaDosis] = useState(existingRecord?.proximaDosis ?? '')
+  const [reaccionAdversa, setReaccionAdversa] = useState(
+    existingRecord?.reaccionAdversa ?? 'Ninguna reacción adversa inmediata.',
+  )
+  const [vitals, setVitals] = useState<VitalSigns>(
+    existingRecord?.signosVitales ?? DEFAULT_CLINICAL_VITALS,
+  )
 
   // Step 2: Ficha de Aptitud
-  const [aptitud, setAptitud] = useState<AptitudeStatus>('APTO')
+  const [aptitud, setAptitud] = useState<AptitudeStatus>(existingRecord?.aptitud ?? 'APTO')
   const [detalleLimitaciones, setDetalleLimitaciones] = useState(
     'Sin restricciones médicas posteriores a inmunización ocupacional.',
   )
   const [recomendaciones, setRecomendaciones] = useState(
-    'Mantener esquema de vacunación ocupacional al día y reportar cualquier síntoma local.',
+    existingRecord?.observaciones ??
+      'Mantener esquema de vacunación ocupacional al día y reportar cualquier síntoma local.',
   )
 
   const isCustomVaccine = vacunaNombre === 'Otra vacuna ocupacional'
@@ -888,7 +955,7 @@ export function VaccinationModal({
     const resolvedDosis =
       isCustomDose && dosisManual.trim() ? dosisManual.trim() : isCustomDose ? 'Otra dosis' : dosis
 
-    const { record, certificate } = addVaccination({
+    const payload = {
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
@@ -906,7 +973,13 @@ export function VaccinationModal({
       observaciones: recomendaciones,
       medicoNombre: currentUser.name,
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
-    })
+    }
+    if (existingRecord) {
+      updateVaccination(existingRecord.id, payload)
+      onClose()
+      return
+    }
+    const { record, certificate } = addVaccination(payload)
     onClose()
     if (onRecordCreated) {
       onRecordCreated(record, certificate)
@@ -1198,7 +1271,9 @@ export function VaccinationModal({
               style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
             >
               <FileCheck2 className="w-4 h-4" />
-              Guardar Vacunación y Emitir Certificado de Aptitud
+              {existingRecord
+                ? `Guardar Cambios (${existingRecord.folio})`
+                : 'Guardar Vacunación y Emitir Certificado de Aptitud'}
             </button>
           )}
         </div>
@@ -1220,6 +1295,7 @@ export function ExternalConsultationModal({
   consultationsCount,
   initialTipoAtencion = 'CONSULTA_GENERAL',
   initialMotivo = '',
+  existingRecord,
   onClose,
   onCertificateEmitted,
   onRecordCreated,
@@ -1233,47 +1309,60 @@ export function ExternalConsultationModal({
   consultationsCount: number
   initialTipoAtencion?: 'CONSULTA_GENERAL' | 'ESPECIALIDAD'
   initialMotivo?: string
+  existingRecord?: ExternalConsultationRecord
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: ExternalConsultationRecord, cert?: AptitudeCertificate) => void
 }) {
-  const { db, addExternalConsultation } = useApp()
+  const { db, addExternalConsultation, updateExternalConsultation } = useApp()
   const carryover = collectCollaboratorCarryoverProfile(collaborator, db)
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(existingRecord?.date ?? new Date().toISOString().slice(0, 10))
   const [tipoConsulta, setTipoConsulta] = useState<'PRIMERA_VEZ' | 'SUBSECUENTE'>(
-    consultationsCount > 0 ? 'SUBSECUENTE' : 'PRIMERA_VEZ',
+    existingRecord?.tipoConsulta ?? (consultationsCount > 0 ? 'SUBSECUENTE' : 'PRIMERA_VEZ'),
   )
   const [tipoAtencion, setTipoAtencion] = useState<'CONSULTA_GENERAL' | 'ESPECIALIDAD'>(
-    initialTipoAtencion,
+    existingRecord?.tipoAtencion ?? initialTipoAtencion,
   )
   const [especialidad, setEspecialidad] = useState(
-    initialTipoAtencion === 'ESPECIALIDAD' ? 'Traumatología y Ortopedia' : 'Medicina General',
+    existingRecord?.especialidad ??
+      (initialTipoAtencion === 'ESPECIALIDAD' ? 'Traumatología y Ortopedia' : 'Medicina General'),
   )
-  const [motivoConsulta, setMotivoConsulta] = useState(initialMotivo)
-  const [enfermedadActual, setEnfermedadActual] = useState('')
+  const [motivoConsulta, setMotivoConsulta] = useState(
+    existingRecord?.motivoConsulta ?? initialMotivo,
+  )
+  const [enfermedadActual, setEnfermedadActual] = useState(existingRecord?.enfermedadActual ?? '')
   const [vitals, setVitals] = useState<VitalSigns>(
-    carryover.latestVitals
-      ? {
-          ...DEFAULT_CLINICAL_VITALS,
-          pesoKg: carryover.latestVitals.pesoKg || DEFAULT_CLINICAL_VITALS.pesoKg,
-          tallaCm: carryover.latestVitals.tallaCm || DEFAULT_CLINICAL_VITALS.tallaCm,
-          imc: carryover.latestVitals.imc || DEFAULT_CLINICAL_VITALS.imc,
-          perimetroAbdominal:
-            carryover.latestVitals.perimetroAbdominal ?? DEFAULT_CLINICAL_VITALS.perimetroAbdominal,
-        }
-      : DEFAULT_CLINICAL_VITALS,
+    existingRecord?.signosVitales ??
+      (carryover.latestVitals
+        ? {
+            ...DEFAULT_CLINICAL_VITALS,
+            pesoKg: carryover.latestVitals.pesoKg || DEFAULT_CLINICAL_VITALS.pesoKg,
+            tallaCm: carryover.latestVitals.tallaCm || DEFAULT_CLINICAL_VITALS.tallaCm,
+            imc: carryover.latestVitals.imc || DEFAULT_CLINICAL_VITALS.imc,
+            perimetroAbdominal:
+              carryover.latestVitals.perimetroAbdominal ?? DEFAULT_CLINICAL_VITALS.perimetroAbdominal,
+          }
+        : DEFAULT_CLINICAL_VITALS),
   )
   const [revisionOrganosSistemas, setRevisionOrganosSistemas] = useState(
-    'Órganos de los sentidos, respiratorio, cardiovascular, digestivo, urinario y neurológico sin patología aparente.',
+    existingRecord?.revisionOrganosSistemas ??
+      'Órganos de los sentidos, respiratorio, cardiovascular, digestivo, urinario y neurológico sin patología aparente.',
   )
   const [examenFisicoResumen, setExamenFisicoResumen] = useState(
-    'Paciente consciente, orientado, cardiopulmonar sin ruidos sobreañadidos, abdomen blando depresible.',
+    existingRecord?.examenFisicoResumen ??
+      'Paciente consciente, orientado, cardiopulmonar sin ruidos sobreañadidos, abdomen blando depresible.',
   )
-  const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>([])
+  const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>(
+    existingRecord?.diagnosticos ?? [],
+  )
   const [cieQuery, setCieQuery] = useState('')
-  const [tratamientoReceta, setTratamientoReceta] = useState('')
-  const [medications, setMedications] = useState<PrescriptionMedication[]>([])
+  const [tratamientoReceta, setTratamientoReceta] = useState(
+    existingRecord?.tratamientoReceta ?? '',
+  )
+  const [medications, setMedications] = useState<PrescriptionMedication[]>(
+    existingRecord?.medications ?? [],
+  )
   const [medDraft, setMedDraft] = useState<PrescriptionMedication>({
     medicamento: '',
     concentracion: '500 mg',
@@ -1284,11 +1373,14 @@ export function ExternalConsultationModal({
     indicaciones: 'Tomar después de las comidas',
   })
   const [signosAlarma, setSignosAlarma] = useState(
-    'Acudir a emergencias ante fiebre > 38.5 °C persistente, disnea, dolor torácico o reacción alérgica.',
+    existingRecord?.signosAlarma ??
+      'Acudir a emergencias ante fiebre > 38.5 °C persistente, disnea, dolor torácico o reacción alérgica.',
   )
-  const [requestedExamIds, setRequestedExamIds] = useState<string[]>([])
+  const [requestedExamIds, setRequestedExamIds] = useState<string[]>(
+    existingRecord?.requestedExamIds ?? [],
+  )
   const [examSearchQuery, setExamSearchQuery] = useState('')
-  const [diasReposo, setDiasReposo] = useState(0)
+  const [diasReposo, setDiasReposo] = useState(existingRecord?.diasReposo ?? 0)
 
   // Helper to add days to an ISO date
   function addDaysIso(isoDate: string, days: number): string {
@@ -1301,19 +1393,31 @@ export function ExternalConsultationModal({
   // Step 2: Certificado a Emitir (Atención / Descanso Médico / Aptitud / Ninguno)
   const [certificateChoice, setCertificateChoice] = useState<
     'ATENCION' | 'DESCANSO_MEDICO' | 'APTITUD' | 'NINGUNO'
-  >('ATENCION')
-  const [reposoDesde, setReposoDesde] = useState(new Date().toISOString().slice(0, 10))
-  const [reposoHasta, setReposoHasta] = useState(new Date().toISOString().slice(0, 10))
-  const [tipoReposo, setTipoReposo] = useState<'ABSOLUTO' | 'RELATIVO'>('ABSOLUTO')
+  >(existingRecord?.certificateChoice ?? 'ATENCION')
+  const [reposoDesde, setReposoDesde] = useState(
+    existingRecord?.reposoDesde ?? new Date().toISOString().slice(0, 10),
+  )
+  const [reposoHasta, setReposoHasta] = useState(
+    existingRecord?.reposoHasta ?? new Date().toISOString().slice(0, 10),
+  )
+  const [tipoReposo, setTipoReposo] = useState<'ABSOLUTO' | 'RELATIVO'>(
+    existingRecord?.tipoReposo ?? 'ABSOLUTO',
+  )
   const [horaAtencion, setHoraAtencion] = useState(() => {
+    if (existingRecord?.horaAtencion) return existingRecord.horaAtencion
     const now = new Date()
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   })
-  const [incluirCie10EnCertificado, setIncluirCie10EnCertificado] = useState(true)
-  const [aptitud, setAptitud] = useState<AptitudeStatus>('APTO')
-  const [detalleLimitaciones, setDetalleLimitaciones] = useState('')
+  const [incluirCie10EnCertificado, setIncluirCie10EnCertificado] = useState(
+    existingRecord?.incluirCie10EnCertificado ?? true,
+  )
+  const [aptitud, setAptitud] = useState<AptitudeStatus>(existingRecord?.aptitud ?? 'APTO')
+  const [detalleLimitaciones, setDetalleLimitaciones] = useState(
+    existingRecord?.detalleLimitaciones ?? '',
+  )
   const [recomendaciones, setRecomendaciones] = useState(
-    'Cumplir tratamiento prescrito en consulta externa y control según evolución clínica.',
+    existingRecord?.recomendaciones ??
+      'Cumplir tratamiento prescrito en consulta externa y control según evolución clínica.',
   )
 
   function handleDiasReposoChange(nextDays: number) {
@@ -1333,7 +1437,7 @@ export function ExternalConsultationModal({
   })
 
   function handleFinalSubmit() {
-    const { record, certificate } = addExternalConsultation({
+    const payload = {
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
@@ -1367,7 +1471,13 @@ export function ExternalConsultationModal({
       recomendaciones,
       medicoNombre: currentUser.name,
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
-    })
+    }
+    if (existingRecord) {
+      updateExternalConsultation(existingRecord.id, payload)
+      onClose()
+      return
+    }
+    const { record, certificate } = addExternalConsultation(payload)
     onClose()
     if (onRecordCreated) {
       onRecordCreated(record, certificate)
@@ -2048,13 +2158,15 @@ export function ExternalConsultationModal({
               style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
             >
               <CheckCircle2 className="w-4 h-4" />
-              {certificateChoice === 'DESCANSO_MEDICO'
-                ? `Guardar HCU-002 y Emitir Certificado de Descanso (${Math.max(1, diasReposo || 1)} d)`
-                : certificateChoice === 'ATENCION'
-                  ? 'Guardar HCU-002 y Emitir Certificado de Atención'
-                  : certificateChoice === 'APTITUD'
-                    ? 'Guardar HCU-002 y Emitir Certificado de Aptitud'
-                    : 'Guardar Consulta HCU-002 (Sin Certificado)'}
+              {existingRecord
+                ? `Guardar Cambios (${existingRecord.folio})`
+                : certificateChoice === 'DESCANSO_MEDICO'
+                  ? `Guardar HCU-002 y Emitir Certificado de Descanso (${Math.max(1, diasReposo || 1)} d)`
+                  : certificateChoice === 'ATENCION'
+                    ? 'Guardar HCU-002 y Emitir Certificado de Atención'
+                    : certificateChoice === 'APTITUD'
+                      ? 'Guardar HCU-002 y Emitir Certificado de Aptitud'
+                      : 'Guardar Consulta HCU-002 (Sin Certificado)'}
             </button>
           )}
         </div>

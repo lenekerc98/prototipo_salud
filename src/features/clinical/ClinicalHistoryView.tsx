@@ -38,6 +38,8 @@ import type {
   ExternalConsultationRecord,
   FemoEvaluation,
   UserAccount,
+  VaccinationRecord,
+  WorkAccidentRecord,
 } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import { loadSignatureConfig } from '@/features/certificates/DoctorSignatureBox'
@@ -141,9 +143,14 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     existingFemo?: FemoEvaluation
   } | null>(null)
   const [accidentModalOpen, setAccidentModalOpen] = useState(false)
+  const [editingAccident, setEditingAccident] = useState<WorkAccidentRecord | null>(null)
   const [medicalAttentionPickerOpen, setMedicalAttentionPickerOpen] = useState(false)
   const [vaccineModalOpen, setVaccineModalOpen] = useState(false)
+  const [editingVaccine, setEditingVaccine] = useState<VaccinationRecord | null>(null)
   const [consultationModalOpen, setConsultationModalOpen] = useState(false)
+  const [editingConsultation, setEditingConsultation] = useState<ExternalConsultationRecord | null>(
+    null,
+  )
   const [consultationInitialMode, setConsultationInitialMode] = useState<
     'CONSULTA_GENERAL' | 'ESPECIALIDAD'
   >('CONSULTA_GENERAL')
@@ -1969,6 +1976,17 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => {
+                            setEditingAccident(acc)
+                            setAccidentModalOpen(true)
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
+                          style={{ borderColor: 'var(--border)', background: 'var(--card)' }}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setPrintingRecord({ kind: 'ACCIDENTE', record: acc })}
                           className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                           style={{
@@ -2051,6 +2069,17 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingVaccine(vac)
+                            setVaccineModalOpen(true)
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
+                          style={{ borderColor: 'var(--border)', background: 'var(--card)' }}
+                        >
+                          Editar
+                        </button>
                         <button
                           type="button"
                           onClick={() => setPrintingRecord({ kind: 'VACUNA', record: vac })}
@@ -2142,6 +2171,18 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => {
+                          setEditingConsultation(cons)
+                          setConsultationInitialMode(cons.tipoAtencion)
+                          setConsultationModalOpen(true)
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer"
+                        style={{ borderColor: 'var(--border)', background: 'var(--card)' }}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setPrintingRecord({ kind: 'CONSULTA', record: cons })}
                         className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         style={{
@@ -2225,7 +2266,11 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           accidentsCount={colAccidents.length}
           vaccinesCount={colVaccinations.length}
           consultationsCount={colConsultations.length}
-          onClose={() => setAccidentModalOpen(false)}
+          existingRecord={editingAccident ?? undefined}
+          onClose={() => {
+            setAccidentModalOpen(false)
+            setEditingAccident(null)
+          }}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
           onRecordCreated={record => setPrintingRecord({ kind: 'ACCIDENTE', record })}
         />
@@ -2240,7 +2285,11 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           accidentsCount={colAccidents.length}
           vaccinesCount={colVaccinations.length}
           consultationsCount={colConsultations.length}
-          onClose={() => setVaccineModalOpen(false)}
+          existingRecord={editingVaccine ?? undefined}
+          onClose={() => {
+            setVaccineModalOpen(false)
+            setEditingVaccine(null)
+          }}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
           onRecordCreated={record => setPrintingRecord({ kind: 'VACUNA', record })}
         />
@@ -2380,7 +2429,11 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           vaccinesCount={colVaccinations.length}
           consultationsCount={colConsultations.length}
           initialTipoAtencion={consultationInitialMode}
-          onClose={() => setConsultationModalOpen(false)}
+          existingRecord={editingConsultation ?? undefined}
+          onClose={() => {
+            setConsultationModalOpen(false)
+            setEditingConsultation(null)
+          }}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
           onRecordCreated={record => setPrintingRecord({ kind: 'CONSULTA', record })}
         />

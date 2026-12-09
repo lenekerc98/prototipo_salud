@@ -142,6 +142,21 @@ interface AppContextValue {
   addExternalConsultation: (
     input: Omit<ExternalConsultationRecord, 'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId'>,
   ) => { record: ExternalConsultationRecord; certificate?: AptitudeCertificate; examOrder?: ExamOrder }
+  updateWorkAccident: (
+    recordId: string,
+    input: Omit<WorkAccidentRecord, 'id' | 'folio' | 'createdAt' | 'certificateId' | 'signedScan'>,
+  ) => { record?: WorkAccidentRecord; certificate?: AptitudeCertificate }
+  updateVaccination: (
+    recordId: string,
+    input: Omit<VaccinationRecord, 'id' | 'folio' | 'createdAt' | 'certificateId' | 'signedScan'>,
+  ) => { record?: VaccinationRecord; certificate?: AptitudeCertificate }
+  updateExternalConsultation: (
+    recordId: string,
+    input: Omit<
+      ExternalConsultationRecord,
+      'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId' | 'signedScan' | 'prescriptionFolio'
+    >,
+  ) => { record?: ExternalConsultationRecord; certificate?: AptitudeCertificate }
   deleteWorkAccident: (recordId: string) => void
   deleteVaccination: (recordId: string) => void
   deleteExternalConsultation: (recordId: string) => void
@@ -1486,6 +1501,220 @@ export function AppProvider({
     return { record, certificate: cert, examOrder: createdExamOrder }
   }
 
+  function updateWorkAccident(
+    recordId: string,
+    input: Omit<WorkAccidentRecord, 'id' | 'folio' | 'createdAt' | 'certificateId' | 'signedScan'>,
+  ) {
+    const existing = (db.workAccidents ?? []).find(a => a.id === recordId)
+    if (!existing) return {}
+    const updated: WorkAccidentRecord = {
+      ...existing,
+      ...input,
+      id: existing.id,
+      folio: existing.folio,
+      createdAt: existing.createdAt,
+      certificateId: existing.certificateId,
+      signedScan: existing.signedScan,
+    }
+    const existingCert = existing.certificateId
+      ? db.certificates.find(c => c.id === existing.certificateId)
+      : undefined
+    const updatedCert: AptitudeCertificate | undefined = existingCert
+      ? {
+          ...existingCert,
+          issueDate: input.eventDate,
+          aptitud: input.aptitud,
+          detalleLimitaciones:
+            input.detalleLimitaciones ||
+            `Evento laboral (${input.tipoLesion} en ${input.parteCuerpo}). Reposo: ${input.diasReposo} día(s).`,
+          recomendacionesEmpresa: input.recomendaciones,
+          medicoNombre: input.medicoNombre,
+          medicoMsp: input.medicoMsp,
+        }
+      : undefined
+
+    setDb(prev => ({
+      ...prev,
+      workAccidents: (prev.workAccidents ?? []).map(a => (a.id === recordId ? updated : a)),
+      certificates: updatedCert
+        ? prev.certificates.map(c => (c.id === updatedCert.id ? updatedCert : c))
+        : prev.certificates,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'ACCIDENTES_LABORALES',
+        action: 'ACCIDENTE_EDITADO',
+        detail: `Actualizado registro de accidente laboral ${existing.folio}.`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', `Accidente ${existing.folio} actualizado`, 'Cambios guardados en el historial.')
+    return { record: updated, certificate: updatedCert }
+  }
+
+  function updateVaccination(
+    recordId: string,
+    input: Omit<VaccinationRecord, 'id' | 'folio' | 'createdAt' | 'certificateId' | 'signedScan'>,
+  ) {
+    const existing = (db.vaccinations ?? []).find(v => v.id === recordId)
+    if (!existing) return {}
+    const updated: VaccinationRecord = {
+      ...existing,
+      ...input,
+      id: existing.id,
+      folio: existing.folio,
+      createdAt: existing.createdAt,
+      certificateId: existing.certificateId,
+      signedScan: existing.signedScan,
+    }
+    const existingCert = existing.certificateId
+      ? db.certificates.find(c => c.id === existing.certificateId)
+      : undefined
+    const updatedCert: AptitudeCertificate | undefined = existingCert
+      ? {
+          ...existingCert,
+          issueDate: input.date,
+          aptitud: input.aptitud,
+          detalleLimitaciones: `Vacunación aplicada: ${input.vacunaNombre} (${input.dosis.replace(/_/g, ' ')}) · Lote ${input.lote}.`,
+          recomendacionesEmpresa:
+            input.observaciones ||
+            (input.proximaDosis
+              ? `Acudir a próxima dosis programada el ${input.proximaDosis}.`
+              : 'Esquema de inmunización registrado sin reacciones adversas.'),
+          originLabel: `Atención Médica · Vacunación (${input.vacunaNombre})`,
+          medicoNombre: input.medicoNombre,
+          medicoMsp: input.medicoMsp,
+        }
+      : undefined
+
+    setDb(prev => ({
+      ...prev,
+      vaccinations: (prev.vaccinations ?? []).map(v => (v.id === recordId ? updated : v)),
+      certificates: updatedCert
+        ? prev.certificates.map(c => (c.id === updatedCert.id ? updatedCert : c))
+        : prev.certificates,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'VACUNACION',
+        action: 'VACUNACION_EDITADA',
+        detail: `Actualizado registro de vacunación ${existing.folio} (${input.vacunaNombre}).`,
+        severity: 'INFO',
+      }),
+    }))
+    notify('success', `Vacunación ${existing.folio} actualizada`, `${input.vacunaNombre} · Lote ${input.lote}`)
+    return { record: updated, certificate: updatedCert }
+  }
+
+  function updateExternalConsultation(
+    recordId: string,
+    input: Omit<
+      ExternalConsultationRecord,
+      'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId' | 'signedScan' | 'prescriptionFolio'
+    >,
+  ) {
+    const existing = (db.externalConsultations ?? []).find(c => c.id === recordId)
+    if (!existing) return {}
+    const choice = input.certificateChoice ?? (input.diasReposo > 0 ? 'DESCANSO_MEDICO' : 'ATENCION')
+    const diagnosticoCertificado =
+      input.incluirCie10EnCertificado && input.diagnosticos.length > 0
+        ? input.diagnosticos.map(d => `${d.code} · ${d.description}`).join('; ')
+        : undefined
+
+    let nextCert: AptitudeCertificate | undefined
+    const existingCert = existing.certificateId
+      ? db.certificates.find(c => c.id === existing.certificateId)
+      : undefined
+
+    if (choice !== 'NINGUNO') {
+      if (existingCert) {
+        nextCert = {
+          ...existingCert,
+          certificateKind: choice,
+          issueDate: input.date,
+          validUntil:
+            choice === 'DESCANSO_MEDICO'
+              ? input.reposoHasta || input.date
+              : existingCert.validUntil,
+          aptitud: input.aptitud,
+          detalleLimitaciones: input.detalleLimitaciones,
+          recomendacionesEmpresa: input.recomendaciones,
+          medicoNombre: input.medicoNombre,
+          medicoMsp: input.medicoMsp,
+          medicoEspecialidad: input.especialidad,
+          diasReposo: choice === 'DESCANSO_MEDICO' ? Math.max(1, input.diasReposo || 1) : 0,
+          reposoDesde: choice === 'DESCANSO_MEDICO' ? input.reposoDesde || input.date : undefined,
+          reposoHasta: choice === 'DESCANSO_MEDICO' ? input.reposoHasta || input.date : undefined,
+          tipoReposo: choice === 'DESCANSO_MEDICO' ? input.tipoReposo ?? 'ABSOLUTO' : undefined,
+          horaAtencion: input.horaAtencion,
+          diagnosticoCertificado,
+        }
+      } else {
+        nextCert = buildAuxiliaryCertificate({
+          companyId: input.companyId,
+          collaboratorId: input.collaboratorId,
+          refId: existing.folio,
+          issueDate: input.date,
+          aptitud: input.aptitud,
+          detalleLimitaciones: input.detalleLimitaciones,
+          recomendaciones: input.recomendaciones,
+          medicoNombre: input.medicoNombre,
+          medicoMsp: input.medicoMsp,
+          medicoEspecialidad: input.especialidad,
+          certificateKind: choice,
+          diasReposo: choice === 'DESCANSO_MEDICO' ? Math.max(1, input.diasReposo || 1) : 0,
+          reposoDesde: choice === 'DESCANSO_MEDICO' ? input.reposoDesde || input.date : undefined,
+          reposoHasta: choice === 'DESCANSO_MEDICO' ? input.reposoHasta || input.date : undefined,
+          tipoReposo: choice === 'DESCANSO_MEDICO' ? input.tipoReposo ?? 'ABSOLUTO' : undefined,
+          horaAtencion: input.horaAtencion,
+          diagnosticoCertificado,
+          originLabel:
+            input.tipoAtencion === 'ESPECIALIDAD'
+              ? `Atención Médica · Especialidad (${input.especialidad})`
+              : 'Atención Médica · Consulta General (HCU-002)',
+        })
+      }
+    }
+
+    const updated: ExternalConsultationRecord = {
+      ...existing,
+      ...input,
+      id: existing.id,
+      folio: existing.folio,
+      formCode: existing.formCode,
+      prescriptionFolio: existing.prescriptionFolio,
+      createdAt: existing.createdAt,
+      signedScan: existing.signedScan,
+      certificateId: nextCert?.id,
+    }
+
+    setDb(prev => {
+      let nextCerts = prev.certificates
+      if (nextCert) {
+        const exists = prev.certificates.some(c => c.id === nextCert!.id)
+        nextCerts = exists
+          ? prev.certificates.map(c => (c.id === nextCert!.id ? nextCert! : c))
+          : [nextCert, ...prev.certificates]
+      } else if (existing.certificateId) {
+        nextCerts = prev.certificates.filter(c => c.id !== existing.certificateId)
+      }
+      return {
+        ...prev,
+        externalConsultations: (prev.externalConsultations ?? []).map(c =>
+          c.id === recordId ? updated : c,
+        ),
+        certificates: nextCerts,
+        auditLogs: appendAudit(prev, {
+          companyId: input.companyId,
+          module: 'CONSULTA_EXTERNA',
+          action: 'CONSULTA_EDITADA',
+          detail: `Actualizada consulta externa HCU-002 (${existing.folio}).`,
+          severity: 'INFO',
+        }),
+      }
+    })
+    notify('success', `Consulta ${existing.folio} actualizada`, 'Cambios guardados en el historial clínico.')
+    return { record: updated, certificate: nextCert }
+  }
+
   function deleteWorkAccident(recordId: string) {
     setDb(prev => {
       const target = (prev.workAccidents ?? []).find(a => a.id === recordId)
@@ -1912,6 +2141,9 @@ export function AppProvider({
       addWorkAccident,
       addVaccination,
       addExternalConsultation,
+      updateWorkAccident,
+      updateVaccination,
+      updateExternalConsultation,
       deleteWorkAccident,
       deleteVaccination,
       deleteExternalConsultation,
