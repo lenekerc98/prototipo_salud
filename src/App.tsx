@@ -146,6 +146,15 @@ export default function App() {
     return all.filter(item => roleDef.modules.includes(item.id))
   }, [currentUser, pendingLabCount, readyDoctorCount, pendingAppointmentsCount, rolesCatalog])
 
+  const allowedCompaniesForUser = useMemo(() => {
+    if (!currentUser) return []
+    return db.companies.filter(c =>
+      currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
+        ? true
+        : currentUser.companyIds.includes(c.id),
+    )
+  }, [db.companies, currentUser])
+
   if (showQrVerifier) {
     return (
       <SignatureVerificationPage
@@ -188,15 +197,6 @@ export default function App() {
   const effectiveView: NavView = navItems.some(n => n.id === activeView)
     ? activeView
     : navItems[0]?.id ?? 'dashboard'
-
-  const allowedCompaniesForUser = useMemo(() => {
-    if (!currentUser) return []
-    return db.companies.filter(c =>
-      currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
-        ? true
-        : currentUser.companyIds.includes(c.id),
-    )
-  }, [db.companies, currentUser])
 
   const activeCompanyId =
     focusedCompanyId && allowedCompaniesForUser.some(c => c.id === focusedCompanyId)
