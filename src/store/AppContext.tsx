@@ -1380,15 +1380,16 @@ export function AppProvider({
         ? input.diagnosticos.map(d => `${d.code} · ${d.description}`).join('; ')
         : undefined
 
-    // If doctor selected exams from catalog in Consulta Externa, automatically create a linked ExamOrder
+    // If doctor selected exams from the 23-section lab sheet or internal catalog, create a linked ExamOrder
     let createdExamOrder: ExamOrder | undefined
     const requestedIds = (input.requestedExamIds ?? []).filter(Boolean)
-    if (requestedIds.length > 0) {
+    const labOrderTests = input.labOrderRequest?.selectedTests ?? []
+    if (requestedIds.length > 0 || labOrderTests.length > 0) {
       const comp = db.companies.find(c => c.id === input.companyId)
       const orderSeq = db.examOrders.length + 101
       const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`
       const orderFolio = makeCode('ORD', orderSeq)
-      const items: ExamOrderItem[] = requestedIds
+      const catalogItems: ExamOrderItem[] = requestedIds
         .map(eid => db.examCatalog.find(ex => ex.id === eid))
         .filter((ex): ex is ExamCatalogItem => Boolean(ex))
         .map(
@@ -1403,6 +1404,23 @@ export function AppProvider({
             interpretation: 'PENDIENTE',
           }),
         )
+      const sheetItems: ExamOrderItem[] = labOrderTests.map((t, idx): ExamOrderItem => {
+        const matched = db.examCatalog.find(ex =>
+          ex.name.toLowerCase().includes(t.testName.toLowerCase().slice(0, 10)),
+        )
+        return {
+          examId: matched?.id ?? `lab-custom-${idx + 1}`,
+          examCode: matched?.code ?? `LAB-${String(idx + 1).padStart(2, '0')}`,
+          examName: t.testName,
+          category: matched?.category ?? 'Laboratorio',
+          status: 'PENDIENTE',
+          resultValue: '',
+          referenceRange: matched?.referenceRange ?? 'Según método de laboratorio',
+          interpretation: 'PENDIENTE',
+          observations: t.section,
+        }
+      })
+      const items = sheetItems.length > 0 ? sheetItems : catalogItems
 
       if (items.length > 0) {
         createdExamOrder = {
@@ -1411,7 +1429,7 @@ export function AppProvider({
           companyId: input.companyId,
           collaboratorId: input.collaboratorId,
           evaluationType: 'REINTEGRO',
-          packageName: `Solicitud Médica Consulta (${folio})`,
+          packageName: `Orden Laboratorio Consulta (${folio})`,
           periodKey: `CEX-${input.date}`,
           periodLabel: `Consulta ${input.date}`,
           scheduledDate: input.date,
@@ -1419,12 +1437,29 @@ export function AppProvider({
           status: 'PROGRAMADO',
           items,
           vitals: input.signosVitales,
-          notes: `Pruebas solicitadas por ${input.medicoNombre} en Consulta Externa ${folio}.`,
+          notes: `Pruebas solicitadas por ${input.medicoNombre} en Consulta Externa ${folio} (${input.labOrderRequest?.prioridad ?? 'RUTINA'}).`,
           createdAt: todayIso(),
           createdBy: input.medicoNombre,
         }
       }
     }
+
+    const labOrderWithFolio =
+      input.labOrderRequest &&
+      (input.labOrderRequest.selectedTests.length > 0 || input.labOrderRequest.otrosExamenes?.trim())
+        ? {
+            ...input.labOrderRequest,
+            folio: input.labOrderRequest.folio || makeCode('ORD-LAB', seq),
+          }
+        : undefined
+
+    const physioPlanWithFolio =
+      input.physioPlan && input.physioPlan.selectedItems.length > 0
+        ? {
+            ...input.physioPlan,
+            folio: input.physioPlan.folio || makeCode('TER-FIS', seq),
+          }
+        : undefined
 
     const cert =
       choice === 'NINGUNO'
@@ -1464,6 +1499,8 @@ export function AppProvider({
       prescriptionFolio,
       formCode: 'SNS-MSP/HCU-002',
       requestedExamOrderId: createdExamOrder?.id,
+      labOrderRequest: labOrderWithFolio,
+      physioPlan: physioPlanWithFolio,
       certificateChoice: choice,
       certificateId: cert?.id,
       createdAt: todayIso(),

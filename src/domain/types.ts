@@ -433,6 +433,23 @@ export interface PrescriptionMedication {
   indicaciones?: string
 }
 
+export interface ConsultationLabOrderRequest {
+  folio?: string
+  servicio: 'CONSULTA_EXTERNA' | 'EMERGENCIA' | 'HOSPITALIZACION'
+  prioridad: 'RUTINA' | 'URGENTE'
+  medicamentosAdministrados?: string
+  recibeAnticoagulantes?: 'SI' | 'NO' | 'NO_APLICA'
+  selectedTests: { section: string; testName: string }[]
+  otrosExamenes?: string
+}
+
+export interface PhysiotherapyPlan {
+  folio?: string
+  numTerapias: number
+  selectedItems: { group: string; item: string }[]
+  observaciones?: string
+}
+
 export interface MedicalAppointment {
   id: string
   folio: string
@@ -472,6 +489,8 @@ export interface ExternalConsultationRecord {
   signosAlarma?: string
   requestedExamIds?: string[]
   requestedExamOrderId?: string
+  labOrderRequest?: ConsultationLabOrderRequest
+  physioPlan?: PhysiotherapyPlan
   diasReposo: number
   certificateChoice?: 'NINGUNO' | CertificateKind
   reposoDesde?: string

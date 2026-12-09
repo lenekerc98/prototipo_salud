@@ -20,6 +20,7 @@ import {
   calculateImc,
   CIE10_CATALOG,
 } from '@/domain/catalogs'
+import { LAB_ORDER_SECTIONS, PHYSIO_PLAN_GROUPS } from '@/domain/clinicalOrdersCatalog'
 import { ALERT_LEVEL_META, evaluateVitalSignsAlerts } from '@/domain/examEvaluator'
 import type {
   AptitudeCertificate,
@@ -1380,6 +1381,40 @@ export function ExternalConsultationModal({
     existingRecord?.requestedExamIds ?? [],
   )
   const [examSearchQuery, setExamSearchQuery] = useState('')
+  const [labPickerOpen, setLabPickerOpen] = useState(
+    Boolean(existingRecord?.labOrderRequest?.selectedTests?.length),
+  )
+  const [labSectionFilter, setLabSectionFilter] = useState<string>(LAB_ORDER_SECTIONS[0].id)
+  const [labServicio, setLabServicio] = useState<'CONSULTA_EXTERNA' | 'EMERGENCIA' | 'HOSPITALIZACION'>(
+    existingRecord?.labOrderRequest?.servicio ?? 'CONSULTA_EXTERNA',
+  )
+  const [labPrioridad, setLabPrioridad] = useState<'RUTINA' | 'URGENTE'>(
+    existingRecord?.labOrderRequest?.prioridad ?? 'RUTINA',
+  )
+  const [labAnticoagulantes, setLabAnticoagulantes] = useState<'SI' | 'NO' | 'NO_APLICA'>(
+    existingRecord?.labOrderRequest?.recibeAnticoagulantes ?? 'NO_APLICA',
+  )
+  const [labMedsAdmin, setLabMedsAdmin] = useState(
+    existingRecord?.labOrderRequest?.medicamentosAdministrados ?? '',
+  )
+  const [labOtros, setLabOtros] = useState(existingRecord?.labOrderRequest?.otrosExamenes ?? '')
+  const [selectedLabTests, setSelectedLabTests] = useState<{ section: string; testName: string }[]>(
+    existingRecord?.labOrderRequest?.selectedTests ?? [],
+  )
+
+  // Plan de Terapia Física y Rehabilitación
+  const [physioOpen, setPhysioOpen] = useState(
+    Boolean(existingRecord?.physioPlan?.selectedItems?.length),
+  )
+  const [physioNumTerapias, setPhysioNumTerapias] = useState<number>(
+    existingRecord?.physioPlan?.numTerapias ?? 10,
+  )
+  const [physioObservaciones, setPhysioObservaciones] = useState(
+    existingRecord?.physioPlan?.observaciones ?? '',
+  )
+  const [selectedPhysioItems, setSelectedPhysioItems] = useState<{ group: string; item: string }[]>(
+    existingRecord?.physioPlan?.selectedItems ?? [],
+  )
   const [diasReposo, setDiasReposo] = useState(existingRecord?.diasReposo ?? 0)
 
   // Helper to add days to an ISO date
@@ -1458,6 +1493,27 @@ export function ExternalConsultationModal({
       medications: medications.length > 0 ? medications : undefined,
       signosAlarma: signosAlarma.trim() || undefined,
       requestedExamIds: requestedExamIds.length > 0 ? requestedExamIds : undefined,
+      labOrderRequest:
+        selectedLabTests.length > 0 || labOtros.trim()
+          ? {
+              folio: existingRecord?.labOrderRequest?.folio,
+              servicio: labServicio,
+              prioridad: labPrioridad,
+              medicamentosAdministrados: labMedsAdmin.trim() || undefined,
+              recibeAnticoagulantes: labAnticoagulantes,
+              selectedTests: selectedLabTests,
+              otrosExamenes: labOtros.trim() || undefined,
+            }
+          : undefined,
+      physioPlan:
+        selectedPhysioItems.length > 0
+          ? {
+              folio: existingRecord?.physioPlan?.folio,
+              numTerapias: Math.max(1, physioNumTerapias || 1),
+              selectedItems: selectedPhysioItems,
+              observaciones: physioObservaciones.trim() || undefined,
+            }
+          : undefined,
       diasReposo:
         certificateChoice === 'DESCANSO_MEDICO' ? Math.max(1, diasReposo || 1) : diasReposo,
       certificateChoice,
@@ -1848,65 +1904,372 @@ export function ExternalConsultationModal({
                 </div>
               </div>
 
-              {/* SOLICITUD DE EXÁMENES COMPLEMENTARIOS (El médico selecciona del catálogo de pruebas) */}
+              {/* 1. ORDEN DE EXÁMENES DE LABORATORIO CLÍNICO (23 secciones · Catálogo completo) */}
               <div
-                className="rounded-xl border p-3.5 space-y-2"
+                className="rounded-xl border p-3.5 space-y-3"
                 style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-extrabold text-xs" style={{ color: 'var(--accent)' }}>
-                    Solicitar Exámenes / Pruebas Complementarias ({requestedExamIds.length} seleccionadas)
-                  </p>
-                  <input
-                    value={examSearchQuery}
-                    onChange={e => setExamSearchQuery(e.target.value)}
-                    placeholder="Filtrar pruebas del catálogo..."
-                    className="px-2.5 py-1 rounded-lg border text-[11px] w-48"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
+                  <div>
+                    <p className="font-extrabold text-xs" style={{ color: 'var(--primary)' }}>
+                      Orden de Exámenes de Laboratorio Clínico ({selectedLabTests.length} pruebas seleccionadas)
+                    </p>
+                    <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Busca y marca los exámenes del listado completo (23 secciones) para generar la orden oficial firmada.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLabPickerOpen(v => !v)}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer"
+                    style={{
+                      background: labPickerOpen ? 'var(--primary)' : 'var(--card)',
+                      color: labPickerOpen ? '#fff' : 'var(--primary)',
+                      borderColor: 'var(--primary)',
+                    }}
+                  >
+                    {labPickerOpen
+                      ? 'Ocultar listado de exámenes'
+                      : `+ Seleccionar exámenes (${selectedLabTests.length})`}
+                  </button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto">
-                  {db.examCatalog
-                    .filter(ex => {
-                      const q = examSearchQuery.toLowerCase().trim()
-                      if (!q) return true
-                      return (
-                        ex.name.toLowerCase().includes(q) ||
-                        ex.code.toLowerCase().includes(q) ||
-                        ex.category.toLowerCase().includes(q)
-                      )
-                    })
-                    .map(ex => {
-                      const checked = requestedExamIds.includes(ex.id)
-                      return (
-                        <label
-                          key={ex.id}
-                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer"
-                          style={{
-                            background: checked ? 'var(--primary-soft)' : 'var(--card)',
-                            borderColor: checked ? 'var(--primary)' : 'var(--border)',
-                          }}
+
+                {/* Selected lab exam chips */}
+                {selectedLabTests.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedLabTests.map(t => (
+                      <span
+                        key={`${t.section}::${t.testName}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border"
+                        style={{
+                          background: 'var(--primary-soft)',
+                          borderColor: 'rgba(0, 82, 155, 0.3)',
+                          color: 'var(--primary)',
+                        }}
+                      >
+                        {t.testName}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedLabTests(prev =>
+                              prev.filter(
+                                x => !(x.section === t.section && x.testName === t.testName),
+                              ),
+                            )
+                          }
+                          className="ml-0.5 hover:text-red-600 cursor-pointer"
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setRequestedExamIds(prev =>
-                                checked ? prev.filter(id => id !== ex.id) : [...prev, ex.id],
-                              )
-                            }
-                            className="accent-[#00529b]"
-                          />
-                          <span className="truncate font-medium">
-                            <span className="mono font-bold mr-1" style={{ color: 'var(--primary)' }}>
-                              {ex.code}
-                            </span>
-                            {ex.name}
-                          </span>
-                        </label>
-                      )
-                    })}
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {labPickerOpen && (
+                  <div className="space-y-3 pt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold mb-1">Servicio</label>
+                        <select
+                          value={labServicio}
+                          onChange={e =>
+                            setLabServicio(
+                              e.target.value as 'CONSULTA_EXTERNA' | 'EMERGENCIA' | 'HOSPITALIZACION',
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          <option value="CONSULTA_EXTERNA">Consulta Externa</option>
+                          <option value="EMERGENCIA">Emergencia</option>
+                          <option value="HOSPITALIZACION">Hospitalización</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold mb-1">Prioridad</label>
+                        <select
+                          value={labPrioridad}
+                          onChange={e => setLabPrioridad(e.target.value as 'RUTINA' | 'URGENTE')}
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          <option value="RUTINA">Rutina</option>
+                          <option value="URGENTE">Urgente</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold mb-1">¿Anticoagulantes orales?</label>
+                        <select
+                          value={labAnticoagulantes}
+                          onChange={e =>
+                            setLabAnticoagulantes(e.target.value as 'SI' | 'NO' | 'NO_APLICA')
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          <option value="NO_APLICA">No aplica</option>
+                          <option value="NO">No</option>
+                          <option value="SI">Sí</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold mb-1">Medicamentos administrados</label>
+                        <input
+                          value={labMedsAdmin}
+                          onChange={e => setLabMedsAdmin(e.target.value)}
+                          placeholder="Opcional..."
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[11px]"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        value={examSearchQuery}
+                        onChange={e => setExamSearchQuery(e.target.value)}
+                        placeholder="Buscar en todas las 23 secciones (ej. Hemograma, Glucosa, TSH, Plomo, Orina, Panel 5 drogas)..."
+                        className="flex-1 px-3 py-1.5 rounded-lg border text-xs"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                      {!examSearchQuery.trim() && (
+                        <select
+                          value={labSectionFilter}
+                          onChange={e => setLabSectionFilter(e.target.value)}
+                          className="sm:w-64 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        >
+                          {LAB_ORDER_SECTIONS.map(sec => (
+                            <option key={sec.id} value={sec.id}>
+                              [{sec.face}] {sec.title} ({sec.tests.length})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-1">
+                      {(() => {
+                        const q = examSearchQuery.toLowerCase().trim()
+                        const visibleTests = q
+                          ? LAB_ORDER_SECTIONS.flatMap(sec =>
+                              sec.tests
+                                .filter(
+                                  t =>
+                                    t.toLowerCase().includes(q) ||
+                                    sec.title.toLowerCase().includes(q),
+                                )
+                                .map(testName => ({ section: sec.title, testName })),
+                            )
+                          : (
+                              LAB_ORDER_SECTIONS.find(s => s.id === labSectionFilter) ??
+                              LAB_ORDER_SECTIONS[0]
+                            ).tests.map(testName => ({
+                              section: (
+                                LAB_ORDER_SECTIONS.find(s => s.id === labSectionFilter) ??
+                                LAB_ORDER_SECTIONS[0]
+                              ).title,
+                              testName,
+                            }))
+
+                        if (visibleTests.length === 0) {
+                          return (
+                            <p
+                              className="col-span-full text-center py-4 text-[11px]"
+                              style={{ color: 'var(--muted-foreground)' }}
+                            >
+                              No se encontraron pruebas con "{examSearchQuery}". Puedes escribirla en
+                              "Otros exámenes".
+                            </p>
+                          )
+                        }
+
+                        return visibleTests.map(entry => {
+                          const checked = selectedLabTests.some(
+                            x => x.section === entry.section && x.testName === entry.testName,
+                          )
+                          return (
+                            <label
+                              key={`${entry.section}::${entry.testName}`}
+                              className="flex items-start gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer"
+                              style={{
+                                background: checked ? 'var(--primary-soft)' : 'var(--card)',
+                                borderColor: checked ? 'var(--primary)' : 'var(--border)',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setSelectedLabTests(prev =>
+                                    checked
+                                      ? prev.filter(
+                                          x =>
+                                            !(
+                                              x.section === entry.section &&
+                                              x.testName === entry.testName
+                                            ),
+                                        )
+                                      : [...prev, entry],
+                                  )
+                                }
+                                className="accent-[#00529b] mt-0.5 shrink-0"
+                              />
+                              <span className="leading-snug">
+                                <span className="font-semibold block">{entry.testName}</span>
+                                {q && (
+                                  <span
+                                    className="text-[9.5px] block"
+                                    style={{ color: 'var(--muted-foreground)' }}
+                                  >
+                                    {entry.section}
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          )
+                        })
+                      })()}
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold mb-1">
+                        Otros exámenes / especificaciones adicionales
+                      </label>
+                      <input
+                        value={labOtros}
+                        onChange={e => setLabOtros(e.target.value)}
+                        placeholder="Ej. Espirometría, Rayos X columna lumbar AP y lateral, etc."
+                        className="w-full px-3 py-1.5 rounded-lg border text-[11px]"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. PLAN DE TRATAMIENTO DE TERAPIA FÍSICA Y REHABILITACIÓN (5 bloques · 45 ítems) */}
+              <div
+                className="rounded-xl border p-3.5 space-y-3"
+                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-extrabold text-xs text-teal-700">
+                      Plan de Tratamiento de Terapia Física y Rehabilitación ({selectedPhysioItems.length} seleccionadas)
+                    </p>
+                    <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Opcional: selecciona medios físicos, columna, mecanoterapia y rehabilitación para generar la orden oficial.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPhysioOpen(v => !v)}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer"
+                    style={{
+                      background: physioOpen ? '#0d9488' : 'var(--card)',
+                      color: physioOpen ? '#fff' : '#0d9488',
+                      borderColor: '#0d9488',
+                    }}
+                  >
+                    {physioOpen
+                      ? 'Ocultar Plan de Terapia Física'
+                      : `+ Incluir Plan de Terapia Física (${selectedPhysioItems.length})`}
+                  </button>
                 </div>
+
+                {selectedPhysioItems.length > 0 && !physioOpen && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-teal-600 text-white">
+                      {physioNumTerapias} sesión(es)
+                    </span>
+                    {selectedPhysioItems.map(p => (
+                      <span
+                        key={`${p.group}::${p.item}`}
+                        className="px-2 py-0.5 rounded-full text-[10.5px] font-bold border border-teal-500/40 bg-teal-500/10 text-teal-800"
+                      >
+                        {p.item}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {physioOpen && (
+                  <div className="space-y-3 pt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[10.5px] font-bold mb-1">N.° de Terapias *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          value={physioNumTerapias}
+                          onChange={e => setPhysioNumTerapias(Number(e.target.value))}
+                          className="w-full px-3 py-1.5 rounded-lg border text-xs mono font-bold"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10.5px] font-bold mb-1">
+                          Observaciones de Rehabilitación
+                        </label>
+                        <input
+                          value={physioObservaciones}
+                          onChange={e => setPhysioObservaciones(e.target.value)}
+                          placeholder="Ej. Enfocarse en región lumbar L4-L5, frecuencia 3 veces por semana..."
+                          className="w-full px-3 py-1.5 rounded-lg border text-xs"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                      {PHYSIO_PLAN_GROUPS.map(grp => (
+                        <div
+                          key={grp.id}
+                          className="rounded-lg border p-2.5 space-y-1.5"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        >
+                          <p className="text-[10px] font-extrabold uppercase tracking-wide text-teal-700 border-b pb-1" style={{ borderColor: 'var(--border)' }}>
+                            {grp.title}
+                          </p>
+                          <div className="space-y-1">
+                            {grp.items.map(item => {
+                              const checked = selectedPhysioItems.some(
+                                x => x.group === grp.title && x.item === item,
+                              )
+                              return (
+                                <label
+                                  key={item}
+                                  className="flex items-center gap-2 text-[11px] cursor-pointer hover:text-[#00529b]"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setSelectedPhysioItems(prev =>
+                                        checked
+                                          ? prev.filter(
+                                              x => !(x.group === grp.title && x.item === item),
+                                            )
+                                          : [...prev, { group: grp.title, item }],
+                                      )
+                                    }
+                                    className="accent-teal-600 shrink-0"
+                                  />
+                                  <span className={checked ? 'font-bold text-teal-800' : ''}>
+                                    {item}
+                                  </span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           ) : (

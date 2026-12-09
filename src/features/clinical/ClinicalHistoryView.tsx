@@ -1162,26 +1162,26 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
   type UnifiedAttentionItem =
     | { kind: 'FEMO'; category: EvaluationType; date: string; id: string; data: FemoEvaluation }
     | {
-        kind: 'ACCIDENTE'
-        category: 'ACCIDENTES'
-        date: string
-        id: string
-        data: (typeof colAccidents)[number]
-      }
+      kind: 'ACCIDENTE'
+      category: 'ACCIDENTES'
+      date: string
+      id: string
+      data: (typeof colAccidents)[number]
+    }
     | {
-        kind: 'VACUNA'
-        category: 'VACUNACIONES'
-        date: string
-        id: string
-        data: (typeof colVaccinations)[number]
-      }
+      kind: 'VACUNA'
+      category: 'VACUNACIONES'
+      date: string
+      id: string
+      data: (typeof colVaccinations)[number]
+    }
     | {
-        kind: 'CONSULTA'
-        category: 'CONSULTA_EXTERNA'
-        date: string
-        id: string
-        data: (typeof colConsultations)[number]
-      }
+      kind: 'CONSULTA'
+      category: 'CONSULTA_EXTERNA'
+      date: string
+      id: string
+      data: (typeof colConsultations)[number]
+    }
 
   const allAttentionItems: UnifiedAttentionItem[] = [
     ...colEvaluations.map(ev => ({
@@ -1400,9 +1400,8 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                 HC N.° {selectedCol.cedula}
               </span>
               <span
-                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                  selectedCol.estadoLaboral === 'RETIRADO' ? 'badge-neutro' : 'badge-apto'
-                }`}
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${selectedCol.estadoLaboral === 'RETIRADO' ? 'badge-neutro' : 'badge-apto'
+                  }`}
               >
                 Ingreso: {selectedCol.fechaIngresoEmpresa || '—'}
                 {selectedCol.fechaSalidaEmpresa
