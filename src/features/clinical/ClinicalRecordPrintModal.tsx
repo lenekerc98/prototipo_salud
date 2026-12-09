@@ -24,6 +24,10 @@ import {
   DoctorSignatureBox,
   loadSignatureConfig,
 } from '@/features/certificates/DoctorSignatureBox'
+import {
+  MspHcu002GridSheet,
+  MspHcu083GridSheet,
+} from '@/features/clinical/MspOfficialGridPreview'
 import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
   generateOfficialHcu002Pdf,
@@ -351,7 +355,7 @@ export function ClinicalRecordPrintModal({
 
   return createPortal(
     <div className="print-document-overlay fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-slate-950/65 backdrop-blur-xs overflow-y-auto">
-      <div className="print-document-sheet w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden bg-white text-slate-900 border-slate-200 my-auto">
+      <div className="print-document-sheet w-full max-w-5xl rounded-2xl border shadow-2xl overflow-hidden bg-white text-slate-900 border-slate-200 my-auto">
         {/* Top Action Bar (Hidden on print) */}
         <div
           data-print-hide
@@ -393,7 +397,13 @@ export function ClinicalRecordPrintModal({
               className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <FileDown className="w-3.5 h-3.5" />
-              {signingTop ? 'Firmando...' : 'PDF Firmado (.p12)'}
+              {signingTop
+                ? 'Generando PDF Oficial...'
+                : item.kind === 'CONSULTA'
+                  ? 'Descargar HCU-002 Oficial (PDF)'
+                  : item.kind === 'VACUNA'
+                    ? 'Descargar HCU-083 Oficial (PDF)'
+                    : 'PDF Firmado (.p12)'}
             </button>
             <button
               type="button"
@@ -426,6 +436,55 @@ export function ClinicalRecordPrintModal({
         />
 
         {/* Printable Official A4 Sheet */}
+        {item.kind === 'CONSULTA' && liveConsultation ? (
+          <div className="p-4 sm:p-6 print:p-2 max-h-[75vh] overflow-y-auto print:max-h-none print:overflow-visible">
+            <MspHcu002GridSheet
+              consultation={liveConsultation}
+              collaborator={collaborator}
+              company={company}
+              db={db}
+              doctorSignatureSlot={
+                <DoctorSignatureBox
+                  medicoNombre={liveConsultation.medicoNombre}
+                  medicoEspecialidad={liveConsultation.especialidad}
+                  medicoMsp={liveConsultation.medicoMsp}
+                  documentFolio={liveConsultation.folio}
+                  issueDate={liveConsultation.date}
+                  signedAt={formatEcuadorIsoTimestamp(new Date())}
+                  collaboratorName={`${collaborator.nombres} ${collaborator.apellidos}`}
+                  collaboratorCedula={collaborator.cedula}
+                  companyName={company.razonSocial}
+                  aptitudLabel={aptMeta.label}
+                  signedPdfPayload={signedPdfPayload}
+                />
+              }
+            />
+          </div>
+        ) : item.kind === 'VACUNA' && liveVaccine ? (
+          <div className="p-4 sm:p-6 print:p-2 max-h-[75vh] overflow-y-auto print:max-h-none print:overflow-visible">
+            <MspHcu083GridSheet
+              focusVaccination={liveVaccine}
+              collaborator={collaborator}
+              company={company}
+              db={db}
+              doctorSignatureSlot={
+                <DoctorSignatureBox
+                  medicoNombre={liveVaccine.medicoNombre}
+                  medicoEspecialidad="Medicina del Trabajo · PAI Ocupacional"
+                  medicoMsp={liveVaccine.medicoMsp}
+                  documentFolio={liveVaccine.folio}
+                  issueDate={liveVaccine.date}
+                  signedAt={formatEcuadorIsoTimestamp(new Date())}
+                  collaboratorName={`${collaborator.nombres} ${collaborator.apellidos}`}
+                  collaboratorCedula={collaborator.cedula}
+                  companyName={company.razonSocial}
+                  aptitudLabel={aptMeta.label}
+                  signedPdfPayload={signedPdfPayload}
+                />
+              }
+            />
+          </div>
+        ) : (
         <div className="p-6 sm:p-8 print:p-3 space-y-4 print:space-y-2 max-h-[70vh] overflow-y-auto print:max-h-none print:overflow-visible text-xs">
           {/* Official Header */}
           <div className="flex items-start justify-between gap-4 border-b-2 border-[#00529b] pb-3 print:pb-2">
@@ -740,6 +799,7 @@ export function ClinicalRecordPrintModal({
             </p>
           </div>
         </div>
+        )}
       </div>
     </div>,
     document.body,
