@@ -4,6 +4,7 @@ import {
   ClipboardList,
   FileCheck2,
   FileDown,
+  Pill,
   Printer,
   ShieldAlert,
   ShieldCheck,
@@ -25,7 +26,12 @@ import {
 } from '@/features/certificates/DoctorSignatureBox'
 import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
+  generateOfficialHcu002Pdf,
+  generateOfficialHcu083Pdf,
+} from '@/infrastructure/mspOfficialPdfTemplates'
+import {
   generateAndSignPadesPdf,
+  triggerPdfDownload,
   type SignedDocumentPayload,
 } from '@/infrastructure/p12PdfSigner'
 import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
@@ -41,6 +47,7 @@ interface Props {
   company: Company
   linkedCertificate?: AptitudeCertificate
   onOpenCertificate?: (cert: AptitudeCertificate) => void
+  onOpenPrescription?: (consultation: ExternalConsultationRecord) => void
   onClose: () => void
 }
 
@@ -50,6 +57,7 @@ export function ClinicalRecordPrintModal({
   company,
   linkedCertificate,
   onOpenCertificate,
+  onOpenPrescription,
   onClose,
 }: Props) {
   const { db } = useApp()
@@ -282,30 +290,60 @@ export function ClinicalRecordPrintModal({
 
   async function handleDownloadSignedPdf() {
     const cfg = loadSignatureConfig()
-    if (!cfg.p12Creds) {
-      window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
-      return
-    }
     setSigningTop(true)
     try {
+      const nowIso = formatEcuadorIsoTimestamp(new Date())
+      if (item.kind === 'CONSULTA' && liveConsultation) {
+        const { bytes, fileName } = await generateOfficialHcu002Pdf({
+          collaborator,
+          company,
+          db,
+          consultation: liveConsultation,
+          medico: {
+            name: liveConsultation.medicoNombre,
+            specialty: liveConsultation.especialidad,
+            mspRegistration: liveConsultation.medicoMsp,
+          },
+          creds: cfg.mode === 'FIRMA_EC' ? cfg.p12Creds : undefined,
+          doctorManualSignatureDataUrl: cfg.mode === 'IMAGE' ? cfg.imageDataUrl : undefined,
+          signedAtIso: nowIso,
+        })
+        triggerPdfDownload(bytes, fileName)
+        return
+      }
+      if (item.kind === 'VACUNA' && liveVaccine) {
+        const { bytes, fileName } = await generateOfficialHcu083Pdf({
+          collaborator,
+          company,
+          db,
+          focusVaccination: liveVaccine,
+          medico: {
+            name: liveVaccine.medicoNombre,
+            specialty: 'Medicina del Trabajo · PAI Ocupacional',
+            mspRegistration: liveVaccine.medicoMsp,
+          },
+          creds: cfg.mode === 'FIRMA_EC' ? cfg.p12Creds : undefined,
+          doctorManualSignatureDataUrl: cfg.mode === 'IMAGE' ? cfg.imageDataUrl : undefined,
+          signedAtIso: nowIso,
+        })
+        triggerPdfDownload(bytes, fileName)
+        return
+      }
+      // ACCIDENTE LABORAL (IESS SGRT)
+      if (!cfg.p12Creds) {
+        window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
+        return
+      }
       const pdfBytes = await generateAndSignPadesPdf(
         {
           ...signedPdfPayload,
-          signedAtIso: formatEcuadorIsoTimestamp(new Date()),
+          signedAtIso: nowIso,
         },
         cfg.p12Creds,
       )
-      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${meta.folio}-firmado.pdf`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+      triggerPdfDownload(pdfBytes, `${meta.folio}-firmado.pdf`)
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Error al generar PDF firmado.')
+      window.alert(err instanceof Error ? err.message : 'Error al generar PDF oficial.')
     } finally {
       setSigningTop(false)
     }
@@ -324,6 +362,16 @@ export function ClinicalRecordPrintModal({
             <span className="text-xs font-bold text-slate-800 truncate">{meta.topBarTitle}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {item.kind === 'CONSULTA' && liveConsultation && onOpenPrescription && (
+              <button
+                type="button"
+                onClick={() => onOpenPrescription(liveConsultation)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Pill className="w-3.5 h-3.5" />
+                Receta Médica (.p12) →
+              </button>
+            )}
             {linkedCertificate && onOpenCertificate && (
               <button
                 type="button"
@@ -331,7 +379,11 @@ export function ClinicalRecordPrintModal({
                 className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-[#00529b] hover:bg-[#003f7a] flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <FileCheck2 className="w-3.5 h-3.5" />
-                Ir al Certificado de Aptitud →
+                {linkedCertificate.certificateKind === 'DESCANSO_MEDICO'
+                  ? `Ir a Cert. Descanso (${linkedCertificate.diasReposo ?? 1} d) →`
+                  : linkedCertificate.certificateKind === 'ATENCION'
+                    ? 'Ir a Cert. de Atención →'
+                    : 'Ir al Certificado de Aptitud →'}
               </button>
             )}
             <button

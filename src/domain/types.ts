@@ -9,8 +9,10 @@ export type UserRole = BuiltinUserRole | (string & {})
 
 export type AppModuleId =
   | 'dashboard'
+  | 'epidemiology'
   | 'companies'
   | 'payroll'
+  | 'appointments'
   | 'exams'
   | 'lab'
   | 'clinical'
@@ -148,6 +150,7 @@ export interface Collaborator {
   tipoSangre: string
   estadoLaboral: 'ACTIVO' | 'EN_INGRESO' | 'REINTEGRO' | 'RETIRADO'
   alergias: string
+  consentScan?: ScannedSignedDocument
   createdAt: string
 }
 
@@ -260,6 +263,7 @@ export interface ScannedSignedDocument {
   uploadedAt: string
   uploadedBy: string
   sizeKb: number
+  signatureSource?: 'SCAN' | 'MANUAL_PAD'
 }
 
 export interface FemoEvaluation {
@@ -322,11 +326,14 @@ export interface FemoEvaluation {
   updatedAt: string
 }
 
+export type CertificateKind = 'APTITUD' | 'ATENCION' | 'DESCANSO_MEDICO'
+
 export interface AptitudeCertificate {
   id: string
   folio: string
   verificationCode: string
   femoId: string
+  certificateKind?: CertificateKind
   companyId: string
   companyRuc: string
   companyName: string
@@ -350,6 +357,13 @@ export interface AptitudeCertificate {
   medicoEspecialidad: string
   sucursal: string
   originLabel?: string
+  // Campos específicos para Certificado de Descanso Médico o Certificado de Atención
+  diasReposo?: number
+  reposoDesde?: string
+  reposoHasta?: string
+  tipoReposo?: 'ABSOLUTO' | 'RELATIVO'
+  horaAtencion?: string
+  diagnosticoCertificado?: string
   signedScan?: ScannedSignedDocument
 }
 
@@ -391,7 +405,7 @@ export interface VaccinationRecord {
   collaboratorId: string
   date: string
   vacunaNombre: string
-  dosis: '1RA_DOSIS' | '2DA_DOSIS' | '3RA_DOSIS' | 'REFUERZO' | 'UNICA'
+  dosis: string
   lote: string
   laboratorioFabricante?: string
   fechaCaducidad?: string
@@ -406,6 +420,33 @@ export interface VaccinationRecord {
   signedScan?: ScannedSignedDocument
   medicoNombre: string
   medicoMsp: string
+  createdAt: string
+}
+
+export interface PrescriptionMedication {
+  medicamento: string
+  concentracion: string
+  dosis: string
+  via: string
+  frecuencia: string
+  duracion: string
+  indicaciones?: string
+}
+
+export interface MedicalAppointment {
+  id: string
+  folio: string
+  companyId: string
+  collaboratorId: string
+  date: string
+  time: string
+  branch: string
+  motivoMolestia: string
+  sintomasDetalle?: string
+  prioridad: 'NORMAL' | 'PRIORITARIO'
+  status: 'PENDIENTE' | 'EN_ATENCION' | 'ATENDIDO' | 'CANCELADA'
+  requestedBy: 'COLABORADOR' | 'MEDICO' | 'EMPRESA'
+  consultationId?: string
   createdAt: string
 }
 
@@ -426,7 +467,18 @@ export interface ExternalConsultationRecord {
   examenFisicoResumen: string
   diagnosticos: FemoDiagnosis[]
   tratamientoReceta: string
+  prescriptionFolio?: string
+  medications?: PrescriptionMedication[]
+  signosAlarma?: string
+  requestedExamIds?: string[]
+  requestedExamOrderId?: string
   diasReposo: number
+  certificateChoice?: 'NINGUNO' | CertificateKind
+  reposoDesde?: string
+  reposoHasta?: string
+  tipoReposo?: 'ABSOLUTO' | 'RELATIVO'
+  horaAtencion?: string
+  incluirCie10EnCertificado?: boolean
   aptitud: AptitudeStatus
   detalleLimitaciones: string
   recomendaciones: string
@@ -449,6 +501,17 @@ export interface AuditLogEntry {
   severity: 'INFO' | 'SUCCESS' | 'WARN'
 }
 
+export interface ThFollowUpNotice {
+  id: string
+  companyId: string
+  collaboratorId: string
+  sentAt: string
+  sentBy: string
+  channel: 'CORREO_TH' | 'MENSAJE_COPIADO' | 'REGISTRO_INTERNO'
+  messagePreview: string
+  reasonSummaryForDoctor: string
+}
+
 export interface AppDatabase {
   users: UserAccount[]
   roles?: RoleDefinition[]
@@ -463,5 +526,7 @@ export interface AppDatabase {
   workAccidents?: WorkAccidentRecord[]
   vaccinations?: VaccinationRecord[]
   externalConsultations?: ExternalConsultationRecord[]
+  appointments?: MedicalAppointment[]
+  thFollowUpNotices?: ThFollowUpNotice[]
   auditLogs: AuditLogEntry[]
 }

@@ -22,9 +22,11 @@ import type {
   ExamOrderItem,
   ExternalConsultationRecord,
   FemoEvaluation,
+  MedicalAppointment,
   RoleDefinition,
   ScannedLabPhoto,
   ScannedSignedDocument,
+  ThFollowUpNotice,
   UserAccount,
   VaccinationRecord,
   VitalSigns,
@@ -71,6 +73,8 @@ interface AppContextValue {
   // Data lifecycle
   resetToSeed: () => void
   clearOperations: () => void
+  exportDatabaseBackupJson: () => void
+  importDatabaseBackupJson: (rawJson: string) => boolean
   // Companies & Clinic Branches
   clinicBranches: string[]
   addClinicBranch: (branchName: string) => void
@@ -137,9 +141,25 @@ interface AppContextValue {
   ) => { record: VaccinationRecord; certificate?: AptitudeCertificate }
   addExternalConsultation: (
     input: Omit<ExternalConsultationRecord, 'id' | 'folio' | 'formCode' | 'createdAt' | 'certificateId'>,
-  ) => { record: ExternalConsultationRecord; certificate?: AptitudeCertificate }
+  ) => { record: ExternalConsultationRecord; certificate?: AptitudeCertificate; examOrder?: ExamOrder }
+  deleteWorkAccident: (recordId: string) => void
+  deleteVaccination: (recordId: string) => void
+  deleteExternalConsultation: (recordId: string) => void
+  // Appointments (Agendamiento por Molestia)
+  addAppointment: (
+    input: Omit<MedicalAppointment, 'id' | 'folio' | 'status' | 'createdAt'>,
+  ) => MedicalAppointment
+  updateAppointmentStatus: (
+    appointmentId: string,
+    status: MedicalAppointment['status'],
+    consultationId?: string,
+  ) => void
+  deleteAppointment: (appointmentId: string) => void
+  recordThFollowUpNotice: (
+    input: Omit<ThFollowUpNotice, 'id' | 'sentAt'>,
+  ) => ThFollowUpNotice
   attachSignedScan: (
-    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO',
+    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO' | 'CONSENTIMIENTO',
     recordId: string,
     scan: ScannedSignedDocument | undefined,
   ) => void
@@ -299,7 +319,18 @@ export function AppProvider({
     const saved = db.roles ?? []
     const merged: RoleDefinition[] = DEFAULT_ROLES.map(def => {
       const override = saved.find(r => r.id === def.id)
-      return override ? { ...def, ...override, isSystem: true } : def
+      if (!override) return def
+      let ensuredModules = [...override.modules]
+      if (def.id === 'superadmin' && !ensuredModules.includes('appointments')) {
+        ensuredModules = [...ensuredModules, 'appointments']
+      }
+      if (
+        (def.id === 'superadmin' || def.id === 'medico') &&
+        !ensuredModules.includes('epidemiology')
+      ) {
+        ensuredModules = [...ensuredModules, 'epidemiology']
+      }
+      return { ...def, ...override, modules: ensuredModules, isSystem: true }
     })
     for (const custom of saved) {
       if (!merged.some(m => m.id === custom.id)) {
@@ -528,53 +559,53 @@ export function AppProvider({
     setDb(prev => {
       const nextOrders = syncPendingOrders
         ? prev.examOrders.map(o => {
-            if (
-              o.packageId !== pkg.id ||
-              (o.status !== 'PROGRAMADO' && o.status !== 'EN_LABORATORIO')
-            ) {
-              return o
-            }
-            syncedOrdersCount++
-            // Conserva resultados ya completados; sincroniza los exámenes pendientes con el plan actualizado
-            const existingById = new Map(o.items.map(it => [it.examId, it]))
-            const nextItems: ExamOrderItem[] = []
+          if (
+            o.packageId !== pkg.id ||
+            (o.status !== 'PROGRAMADO' && o.status !== 'EN_LABORATORIO')
+          ) {
+            return o
+          }
+          syncedOrdersCount++
+          // Conserva resultados ya completados; sincroniza los exámenes pendientes con el plan actualizado
+          const existingById = new Map(o.items.map(it => [it.examId, it]))
+          const nextItems: ExamOrderItem[] = []
 
-            for (const eid of pkg.examIds) {
-              const found = existingById.get(eid)
-              if (found) {
-                nextItems.push(found)
-              } else {
-                const ex = prev.examCatalog.find(e => e.id === eid)
-                if (ex) {
-                  nextItems.push({
-                    examId: ex.id,
-                    examCode: ex.code,
-                    examName: ex.name,
-                    category: ex.category,
-                    status: 'PENDIENTE',
-                    resultValue: '',
-                    unit: ex.unit,
-                    referenceRange: ex.referenceRange,
-                    interpretation: 'PENDIENTE',
-                  })
-                }
+          for (const eid of pkg.examIds) {
+            const found = existingById.get(eid)
+            if (found) {
+              nextItems.push(found)
+            } else {
+              const ex = prev.examCatalog.find(e => e.id === eid)
+              if (ex) {
+                nextItems.push({
+                  examId: ex.id,
+                  examCode: ex.code,
+                  examName: ex.name,
+                  category: ex.category,
+                  status: 'PENDIENTE',
+                  resultValue: '',
+                  unit: ex.unit,
+                  referenceRange: ex.referenceRange,
+                  interpretation: 'PENDIENTE',
+                })
               }
             }
+          }
 
-            // Mantener cualquier examen ya completado aunque se haya quitado del plan
-            for (const oldItem of o.items) {
-              if (oldItem.status === 'COMPLETADO' && !nextItems.some(x => x.examId === oldItem.examId)) {
-                nextItems.push(oldItem)
-              }
+          // Mantener cualquier examen ya completado aunque se haya quitado del plan
+          for (const oldItem of o.items) {
+            if (oldItem.status === 'COMPLETADO' && !nextItems.some(x => x.examId === oldItem.examId)) {
+              nextItems.push(oldItem)
             }
+          }
 
-            return {
-              ...o,
-              packageName: pkg.name,
-              evaluationType: pkg.evaluationTypes[0] ?? o.evaluationType,
-              items: nextItems,
-            }
-          })
+          return {
+            ...o,
+            packageName: pkg.name,
+            evaluationType: pkg.evaluationTypes[0] ?? o.evaluationType,
+            items: nextItems,
+          }
+        })
         : prev.examOrders
 
       return {
@@ -585,9 +616,8 @@ export function AppProvider({
           companyId: pkg.companyId,
           module: 'EXAMENES_EMPRESA',
           action: 'PAQUETE_ACTUALIZADO',
-          detail: `Actualizado plan "${pkg.name}" (${pkg.examIds.length} exámenes)${
-            syncedOrdersCount > 0 ? ` · sincronizadas ${syncedOrdersCount} orden(es) pendientes` : ''
-          }.`,
+          detail: `Actualizado plan "${pkg.name}" (${pkg.examIds.length} exámenes)${syncedOrdersCount > 0 ? ` · sincronizadas ${syncedOrdersCount} orden(es) pendientes` : ''
+            }.`,
           severity: 'INFO',
         }),
       }
@@ -738,9 +768,8 @@ export function AppProvider({
           companyId,
           module: 'NOMINA',
           action: 'CARGA_MASIVA_NOMINA',
-          detail: `Importados ${newCollaborators.length} colaboradores para ${getCompanyDisplayName(company) || companyId}${
-            newOrders.length > 0 ? ` y generadas ${newOrders.length} órdenes de exámenes (${pkg?.name})` : ''
-          }.`,
+          detail: `Importados ${newCollaborators.length} colaboradores para ${getCompanyDisplayName(company) || companyId}${newOrders.length > 0 ? ` y generadas ${newOrders.length} órdenes de exámenes (${pkg?.name})` : ''
+            }.`,
           severity: 'SUCCESS',
         }),
       }))
@@ -815,11 +844,11 @@ export function AppProvider({
 
     const existingDuplicate = input.packageId
       ? db.examOrders.find(
-          o =>
-            o.collaboratorId === input.collaboratorId &&
-            o.packageId === input.packageId &&
-            resolveOrderPeriodKey(o, pkg) === targetPeriodKey,
-        )
+        o =>
+          o.collaboratorId === input.collaboratorId &&
+          o.packageId === input.packageId &&
+          resolveOrderPeriodKey(o, pkg) === targetPeriodKey,
+      )
       : undefined
 
     if (existingDuplicate) {
@@ -883,9 +912,8 @@ export function AppProvider({
         companyId: input.companyId,
         module: 'EXAMENES_EMPRESA',
         action: 'ORDEN_GENERADA',
-        detail: `Orden ${order.folio} (${input.evaluationType}) con ${items.length} exámenes para ${
-          col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId
-        }.`,
+        detail: `Orden ${order.folio} (${input.evaluationType}) con ${items.length} exámenes para ${col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId
+          }.`,
         severity: 'SUCCESS',
       }),
     }))
@@ -907,11 +935,11 @@ export function AppProvider({
       examOrders: prev.examOrders.map(o =>
         o.id === orderId
           ? {
-              ...o,
-              scheduledDate: patch.scheduledDate,
-              branch: patch.branch,
-              notes: patch.notes,
-            }
+            ...o,
+            scheduledDate: patch.scheduledDate,
+            branch: patch.branch,
+            notes: patch.notes,
+          }
           : o,
       ),
       auditLogs: appendAudit(prev, {
@@ -942,21 +970,20 @@ export function AppProvider({
       examOrders: prev.examOrders.map(o =>
         o.id === orderId
           ? {
-              ...o,
-              items,
-              vitals,
-              scannedPhotos: scannedPhotos ?? o.scannedPhotos,
-              status: nextStatus,
-            }
+            ...o,
+            items,
+            vitals,
+            scannedPhotos: scannedPhotos ?? o.scannedPhotos,
+            status: nextStatus,
+          }
           : o,
       ),
       auditLogs: appendAudit(prev, {
         companyId: order?.companyId,
         module: 'LABORATORIO',
         action: nextStatus === 'LISTO_PARA_MEDICO' ? 'RESULTADOS_ENVIADOS_MEDICO' : 'RESULTADOS_GUARDADOS',
-        detail: `Actualizados resultados de exámenes para orden ${order?.folio ?? orderId} (${
-          items.filter(i => i.status === 'COMPLETADO').length
-        }/${items.length} completados).`,
+        detail: `Actualizados resultados de exámenes para orden ${order?.folio ?? orderId} (${items.filter(i => i.status === 'COMPLETADO').length
+          }/${items.length} completados).`,
         severity: nextStatus === 'LISTO_PARA_MEDICO' ? 'SUCCESS' : 'INFO',
       }),
     }))
@@ -1072,29 +1099,29 @@ export function AppProvider({
       const nextOrders =
         femo.orderId && femo.status === 'EMITIDO'
           ? prev.examOrders.map(o =>
-              o.id === femo.orderId ? { ...o, status: 'EVALUADO_CON_CERTIFICADO' as const } : o,
-            )
+            o.id === femo.orderId ? { ...o, status: 'EVALUADO_CON_CERTIFICADO' as const } : o,
+          )
           : prev.examOrders
 
       const nextCollaborators =
         femo.status === 'EMITIDO'
           ? prev.collaborators.map(c => {
-              if (c.id !== femo.collaboratorId) return c
-              if (femo.evaluationType === 'INGRESO' && femo.aptitud !== 'NO_APTO') {
-                return { ...c, estadoLaboral: 'ACTIVO' as const }
+            if (c.id !== femo.collaboratorId) return c
+            if (femo.evaluationType === 'INGRESO' && femo.aptitud !== 'NO_APTO') {
+              return { ...c, estadoLaboral: 'ACTIVO' as const }
+            }
+            if (femo.evaluationType === 'REINTEGRO' && femo.aptitud !== 'NO_APTO') {
+              return { ...c, estadoLaboral: 'ACTIVO' as const }
+            }
+            if (femo.evaluationType === 'RETIRO') {
+              return {
+                ...c,
+                estadoLaboral: 'RETIRADO' as const,
+                fechaSalidaEmpresa: c.fechaSalidaEmpresa || femo.evaluationDate || todayIso(),
               }
-              if (femo.evaluationType === 'REINTEGRO' && femo.aptitud !== 'NO_APTO') {
-                return { ...c, estadoLaboral: 'ACTIVO' as const }
-              }
-              if (femo.evaluationType === 'RETIRO') {
-                return {
-                  ...c,
-                  estadoLaboral: 'RETIRADO' as const,
-                  fechaSalidaEmpresa: c.fechaSalidaEmpresa || femo.evaluationDate || todayIso(),
-                }
-              }
-              return c
-            })
+            }
+            return c
+          })
           : prev.collaborators
 
       return {
@@ -1109,9 +1136,8 @@ export function AppProvider({
           action: femo.status === 'EMITIDO' ? 'FEMO_Y_CERTIFICADO_EMITIDOS' : 'FEMO_BORRADOR_GUARDADO',
           detail:
             femo.status === 'EMITIDO'
-              ? `Emitida ficha ${femo.folio} (${femo.evaluationType}) para ${
-                  collaborator ? `${collaborator.nombres} ${collaborator.apellidos}` : femo.collaboratorId
-                } · Certificado ${generatedCert?.folio ?? ''} (${femo.aptitud}).`
+              ? `Emitida ficha ${femo.folio} (${femo.evaluationType}) para ${collaborator ? `${collaborator.nombres} ${collaborator.apellidos}` : femo.collaboratorId
+              } · Certificado ${generatedCert?.folio ?? ''} (${femo.aptitud}).`
               : `Guardado borrador de ficha ${femo.folio}.`,
           severity: femo.status === 'EMITIDO' ? 'SUCCESS' : 'INFO',
         }),
@@ -1149,17 +1175,33 @@ export function AppProvider({
     recomendaciones: string
     medicoNombre: string
     medicoMsp: string
+    medicoEspecialidad?: string
     originLabel: string
+    certificateKind?: AptitudeCertificate['certificateKind']
+    diasReposo?: number
+    reposoDesde?: string
+    reposoHasta?: string
+    tipoReposo?: 'ABSOLUTO' | 'RELATIVO'
+    horaAtencion?: string
+    diagnosticoCertificado?: string
   }): AptitudeCertificate | undefined {
     const company = db.companies.find(c => c.id === params.companyId)
     const collaborator = db.collaborators.find(c => c.id === params.collaboratorId)
     if (!company || !collaborator) return undefined
 
+    const kind = params.certificateKind ?? 'APTITUD'
     const seq = db.certificates.length + 301
     const certId = `cert-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`
-    const folio = makeCode('CERT-MSP', seq)
+    const prefix =
+      kind === 'DESCANSO_MEDICO' ? 'CMD-MSP' : kind === 'ATENCION' ? 'CMA-MSP' : 'CERT-MSP'
+    const folio = makeCode(prefix, seq)
     const initials = `${collaborator.nombres[0] ?? 'X'}${collaborator.apellidos[0] ?? 'X'}`.toUpperCase()
-    const aptShort = params.aptitud.slice(0, 4).toUpperCase()
+    const aptShort =
+      kind === 'DESCANSO_MEDICO'
+        ? 'DESC'
+        : kind === 'ATENCION'
+          ? 'ATEN'
+          : params.aptitud.slice(0, 4).toUpperCase()
     const verificationCode = `S123-${params.issueDate.slice(2, 7).replace('-', '')}-${initials}${collaborator.cedula.slice(-2)}-${aptShort}`
 
     return {
@@ -1167,6 +1209,7 @@ export function AppProvider({
       folio,
       verificationCode,
       femoId: params.refId,
+      certificateKind: kind,
       companyId: company.id,
       companyRuc: company.ruc,
       companyName: company.razonSocial,
@@ -1181,7 +1224,10 @@ export function AppProvider({
       originLabel: params.originLabel,
       issueDate: params.issueDate,
       signedAt: formatEcuadorIsoTimestamp(new Date()),
-      validUntil: addMonthsIso(params.issueDate, 6),
+      validUntil:
+        kind === 'DESCANSO_MEDICO' && params.reposoHasta
+          ? params.reposoHasta
+          : addMonthsIso(params.issueDate, 6),
       aptitud: params.aptitud,
       detalleLimitaciones:
         params.detalleLimitaciones.trim() ||
@@ -1192,8 +1238,15 @@ export function AppProvider({
       eppRecomendado: [],
       medicoNombre: params.medicoNombre,
       medicoMsp: params.medicoMsp,
-      medicoEspecialidad: 'Medicina del Trabajo y Salud Ocupacional',
+      medicoEspecialidad:
+        params.medicoEspecialidad ?? 'Medicina del Trabajo y Salud Ocupacional',
       sucursal: company.sucursalVeris,
+      diasReposo: params.diasReposo,
+      reposoDesde: params.reposoDesde,
+      reposoHasta: params.reposoHasta,
+      tipoReposo: params.tipoReposo,
+      horaAtencion: params.horaAtencion,
+      diagnosticoCertificado: params.diagnosticoCertificado,
     }
   }
 
@@ -1304,49 +1357,332 @@ export function AppProvider({
     const seq = (db.externalConsultations?.length ?? 0) + 1
     const id = `cex-${Date.now()}`
     const folio = makeCode('HCU002', seq)
-    const cert = buildAuxiliaryCertificate({
-      companyId: input.companyId,
-      collaboratorId: input.collaboratorId,
-      refId: folio,
-      issueDate: input.date,
-      aptitud: input.aptitud,
-      detalleLimitaciones: input.detalleLimitaciones,
-      recomendaciones: input.recomendaciones,
-      medicoNombre: input.medicoNombre,
-      medicoMsp: input.medicoMsp,
-      originLabel:
-        input.tipoAtencion === 'ESPECIALIDAD'
-          ? `Consulta Externa · Especialidad (${input.especialidad})`
-          : 'Consulta Externa · Medicina General',
-    })
+    const prescriptionFolio = makeCode('RX-MSP', seq)
+    const choice = input.certificateChoice ?? (input.diasReposo > 0 ? 'DESCANSO_MEDICO' : 'ATENCION')
+
+    const diagnosticoCertificado =
+      input.incluirCie10EnCertificado && input.diagnosticos.length > 0
+        ? input.diagnosticos.map(d => `${d.code} · ${d.description}`).join('; ')
+        : undefined
+
+    // If doctor selected exams from catalog in Consulta Externa, automatically create a linked ExamOrder
+    let createdExamOrder: ExamOrder | undefined
+    const requestedIds = (input.requestedExamIds ?? []).filter(Boolean)
+    if (requestedIds.length > 0) {
+      const comp = db.companies.find(c => c.id === input.companyId)
+      const orderSeq = db.examOrders.length + 101
+      const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`
+      const orderFolio = makeCode('ORD', orderSeq)
+      const items: ExamOrderItem[] = requestedIds
+        .map(eid => db.examCatalog.find(ex => ex.id === eid))
+        .filter((ex): ex is ExamCatalogItem => Boolean(ex))
+        .map(
+          (ex): ExamOrderItem => ({
+            examId: ex.id,
+            examCode: ex.code,
+            examName: ex.name,
+            category: ex.category,
+            status: 'PENDIENTE',
+            resultValue: '',
+            referenceRange: ex.referenceRange,
+            interpretation: 'PENDIENTE',
+          }),
+        )
+
+      if (items.length > 0) {
+        createdExamOrder = {
+          id: orderId,
+          folio: orderFolio,
+          companyId: input.companyId,
+          collaboratorId: input.collaboratorId,
+          evaluationType: 'REINTEGRO',
+          packageName: `Solicitud Médica Consulta (${folio})`,
+          periodKey: `CEX-${input.date}`,
+          periodLabel: `Consulta ${input.date}`,
+          scheduledDate: input.date,
+          branch: comp?.sucursalVeris ?? clinicBranches[0] ?? 'Central Guayaquil · Kennedy Norte',
+          status: 'PROGRAMADO',
+          items,
+          vitals: input.signosVitales,
+          notes: `Pruebas solicitadas por ${input.medicoNombre} en Consulta Externa ${folio}.`,
+          createdAt: todayIso(),
+          createdBy: input.medicoNombre,
+        }
+      }
+    }
+
+    const cert =
+      choice === 'NINGUNO'
+        ? undefined
+        : buildAuxiliaryCertificate({
+          companyId: input.companyId,
+          collaboratorId: input.collaboratorId,
+          refId: folio,
+          issueDate: input.date,
+          aptitud: input.aptitud,
+          detalleLimitaciones: input.detalleLimitaciones,
+          recomendaciones: input.recomendaciones,
+          medicoNombre: input.medicoNombre,
+          medicoMsp: input.medicoMsp,
+          medicoEspecialidad: input.especialidad,
+          certificateKind: choice,
+          diasReposo: choice === 'DESCANSO_MEDICO' ? Math.max(1, input.diasReposo || 1) : 0,
+          reposoDesde: choice === 'DESCANSO_MEDICO' ? input.reposoDesde || input.date : undefined,
+          reposoHasta: choice === 'DESCANSO_MEDICO' ? input.reposoHasta : undefined,
+          tipoReposo: choice === 'DESCANSO_MEDICO' ? input.tipoReposo ?? 'ABSOLUTO' : undefined,
+          horaAtencion: input.horaAtencion,
+          diagnosticoCertificado,
+          originLabel:
+            choice === 'DESCANSO_MEDICO'
+              ? `Certificado de Descanso Médico (${Math.max(1, input.diasReposo || 1)} día(s)) · ${input.especialidad}`
+              : choice === 'ATENCION'
+                ? `Certificado Médico de Atención · ${input.especialidad}`
+                : input.tipoAtencion === 'ESPECIALIDAD'
+                  ? `Consulta Externa · Especialidad (${input.especialidad})`
+                  : 'Consulta Externa · Medicina General',
+        })
 
     const record: ExternalConsultationRecord = {
       ...input,
       id,
       folio,
+      prescriptionFolio,
       formCode: 'SNS-MSP/HCU-002',
+      requestedExamOrderId: createdExamOrder?.id,
+      certificateChoice: choice,
       certificateId: cert?.id,
       createdAt: todayIso(),
     }
 
+    const certLabel =
+      choice === 'DESCANSO_MEDICO'
+        ? `Certificado de Descanso Médico (${Math.max(1, input.diasReposo || 1)} día(s))`
+        : choice === 'ATENCION'
+          ? 'Certificado Médico de Atención'
+          : choice === 'APTITUD'
+            ? 'Certificado de Aptitud'
+            : 'Sin certificado adicional'
+
     setDb(prev => ({
       ...prev,
       externalConsultations: [record, ...(prev.externalConsultations ?? [])],
+      examOrders: createdExamOrder ? [createdExamOrder, ...prev.examOrders] : prev.examOrders,
       certificates: cert ? [cert, ...prev.certificates] : prev.certificates,
       auditLogs: appendAudit(prev, {
         companyId: input.companyId,
         module: 'CONSULTA_EXTERNA',
-        action: 'CONSULTA_HCU002_Y_APTITUD_EMITIDAS',
-        detail: `Registrada ficha de Consulta Externa ${folio} (${input.especialidad}) con signos vitales y certificado ${cert?.folio ?? ''}.`,
+        action: 'CONSULTA_HCU002_EMITIDA',
+        detail: `Registrada Consulta Externa ${folio} (${input.especialidad}) · Receta ${prescriptionFolio} · ${certLabel} ${cert?.folio ?? ''}${createdExamOrder ? ` · Orden Lab ${createdExamOrder.folio} (${createdExamOrder.items.length} pruebas)` : ''}.`,
         severity: 'SUCCESS',
       }),
     }))
     notify(
       'success',
-      `Consulta Externa ${folio} y Certificado de Aptitud emitidos`,
-      `${input.especialidad} · Guardado en historial clínico.`,
+      cert ? `Consulta ${folio}, Receta ${prescriptionFolio} y ${certLabel}` : `Consulta ${folio} y Receta ${prescriptionFolio} guardadas`,
+      createdExamOrder
+        ? `Orden de Laboratorio ${createdExamOrder.folio} (${createdExamOrder.items.length} pruebas) enviada a Laboratorio.`
+        : `${input.especialidad} · Guardado en historial clínico.`,
     )
-    return { record, certificate: cert }
+    return { record, certificate: cert, examOrder: createdExamOrder }
+  }
+
+  function deleteWorkAccident(recordId: string) {
+    setDb(prev => {
+      const target = (prev.workAccidents ?? []).find(a => a.id === recordId)
+      return {
+        ...prev,
+        workAccidents: (prev.workAccidents ?? []).filter(a => a.id !== recordId),
+        certificates: target?.certificateId
+          ? prev.certificates.filter(c => c.id !== target.certificateId)
+          : prev.certificates,
+        auditLogs: appendAudit(prev, {
+          companyId: target?.companyId,
+          module: 'ACCIDENTES_LABORALES',
+          action: 'ACCIDENTE_ELIMINADO',
+          detail: `Eliminado registro de accidente ${target?.folio ?? recordId}.`,
+          severity: 'WARN',
+        }),
+      }
+    })
+    notify('warn', 'Registro de accidente eliminado')
+  }
+
+  function deleteVaccination(recordId: string) {
+    setDb(prev => {
+      const target = (prev.vaccinations ?? []).find(v => v.id === recordId)
+      return {
+        ...prev,
+        vaccinations: (prev.vaccinations ?? []).filter(v => v.id !== recordId),
+        certificates: target?.certificateId
+          ? prev.certificates.filter(c => c.id !== target.certificateId)
+          : prev.certificates,
+        auditLogs: appendAudit(prev, {
+          companyId: target?.companyId,
+          module: 'VACUNACION',
+          action: 'VACUNACION_ELIMINADA',
+          detail: `Eliminado registro de vacunación ${target?.folio ?? recordId}.`,
+          severity: 'WARN',
+        }),
+      }
+    })
+    notify('warn', 'Registro de vacunación eliminado')
+  }
+
+  function deleteExternalConsultation(recordId: string) {
+    setDb(prev => {
+      const target = (prev.externalConsultations ?? []).find(c => c.id === recordId)
+      return {
+        ...prev,
+        externalConsultations: (prev.externalConsultations ?? []).filter(c => c.id !== recordId),
+        certificates: target?.certificateId
+          ? prev.certificates.filter(c => c.id !== target.certificateId)
+          : prev.certificates,
+        auditLogs: appendAudit(prev, {
+          companyId: target?.companyId,
+          module: 'CONSULTA_EXTERNA',
+          action: 'CONSULTA_ELIMINADA',
+          detail: `Eliminada consulta externa ${target?.folio ?? recordId}.`,
+          severity: 'WARN',
+        }),
+      }
+    })
+    notify('warn', 'Consulta externa eliminada')
+  }
+
+  function addAppointment(
+    input: Omit<MedicalAppointment, 'id' | 'folio' | 'status' | 'createdAt'>,
+  ): MedicalAppointment {
+    const seq = (db.appointments?.length ?? 0) + 1
+    const appt: MedicalAppointment = {
+      ...input,
+      id: `cit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      folio: makeCode('CITA', seq),
+      status: 'PENDIENTE',
+      createdAt: nowStamp(),
+    }
+    const col = db.collaborators.find(c => c.id === input.collaboratorId)
+    setDb(prev => ({
+      ...prev,
+      appointments: [appt, ...(prev.appointments ?? [])],
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'AGENDAMIENTO',
+        action: 'CITA_MOLESTIA_AGENDADA',
+        detail: `Cita ${appt.folio} agendada para ${col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId} (${input.date} ${input.time}) · Molestia: ${input.motivoMolestia}.`,
+        severity: input.prioridad === 'PRIORITARIO' ? 'WARN' : 'INFO',
+      }),
+    }))
+    notify(
+      'success',
+      `Cita ${appt.folio} agendada`,
+      `${input.date} ${input.time} · ${input.motivoMolestia}`,
+    )
+    return appt
+  }
+
+  function updateAppointmentStatus(
+    appointmentId: string,
+    status: MedicalAppointment['status'],
+    consultationId?: string,
+  ) {
+    setDb(prev => {
+      const target = (prev.appointments ?? []).find(a => a.id === appointmentId)
+      return {
+        ...prev,
+        appointments: (prev.appointments ?? []).map(a =>
+          a.id === appointmentId
+            ? { ...a, status, consultationId: consultationId ?? a.consultationId }
+            : a,
+        ),
+        auditLogs: appendAudit(prev, {
+          companyId: target?.companyId,
+          module: 'AGENDAMIENTO',
+          action: `CITA_${status}`,
+          detail: `Cita ${target?.folio ?? appointmentId} actualizada a ${status}.`,
+          severity: status === 'ATENDIDO' ? 'SUCCESS' : 'INFO',
+        }),
+      }
+    })
+  }
+
+  function deleteAppointment(appointmentId: string) {
+    setDb(prev => ({
+      ...prev,
+      appointments: (prev.appointments ?? []).filter(a => a.id !== appointmentId),
+    }))
+    notify('warn', 'Cita eliminada')
+  }
+
+  function recordThFollowUpNotice(
+    input: Omit<ThFollowUpNotice, 'id' | 'sentAt'>,
+  ): ThFollowUpNotice {
+    const notice: ThFollowUpNotice = {
+      ...input,
+      id: `thn-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      sentAt: nowStamp(),
+    }
+    const col = db.collaborators.find(c => c.id === input.collaboratorId)
+    setDb(prev => ({
+      ...prev,
+      thFollowUpNotices: [notice, ...(prev.thFollowUpNotices ?? [])],
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'VIGILANCIA_MEDICA',
+        action: 'AVISO_CONFIDENCIAL_TH_ENVIADO',
+        detail: `Comunicado a Talento Humano (LOPDP sin diagnóstico) para citar a seguimiento a ${col ? `${col.nombres} ${col.apellidos} (HC N.° ${col.cedula})` : input.collaboratorId}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify(
+      'success',
+      'Comunicación a TH registrada',
+      col ? `Seguimiento notificado para ${col.nombres} ${col.apellidos} (sin exponer diagnóstico).` : undefined,
+    )
+    return notice
+  }
+
+  function exportDatabaseBackupJson() {
+    const json = JSON.stringify(db, null, 2)
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `salud123_respaldo_${todayIso()}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    notify('success', 'Respaldo descargado', `salud123_respaldo_${todayIso()}.json`)
+  }
+
+  function importDatabaseBackupJson(rawJson: string): boolean {
+    try {
+      const parsed = JSON.parse(rawJson) as Partial<AppDatabase>
+      if (!Array.isArray(parsed.companies) || !Array.isArray(parsed.collaborators)) {
+        notify('error', 'Archivo de respaldo inválido', 'El JSON no corresponde a Salud123.')
+        return false
+      }
+      setDb({
+        users: parsed.users ?? db.users,
+        roles: parsed.roles ?? db.roles,
+        clinicBranches: parsed.clinicBranches ?? db.clinicBranches,
+        companies: parsed.companies,
+        examCatalog: parsed.examCatalog ?? db.examCatalog,
+        examPackages: parsed.examPackages ?? [],
+        collaborators: parsed.collaborators,
+        examOrders: parsed.examOrders ?? [],
+        evaluations: parsed.evaluations ?? [],
+        certificates: parsed.certificates ?? [],
+        workAccidents: parsed.workAccidents ?? [],
+        vaccinations: parsed.vaccinations ?? [],
+        externalConsultations: parsed.externalConsultations ?? [],
+        appointments: parsed.appointments ?? [],
+        auditLogs: parsed.auditLogs ?? [],
+      })
+      notify('success', 'Respaldo restaurado correctamente')
+      return true
+    } catch {
+      notify('error', 'No se pudo importar el respaldo', 'Verifica que sea un archivo .json válido.')
+      return false
+    }
   }
 
   // ─── Users & Roles ─────────────────────────────────────────────────────────
@@ -1442,7 +1778,7 @@ export function AppProvider({
   }
 
   function attachSignedScan(
-    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO',
+    targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO' | 'CONSENTIMIENTO',
     recordId: string,
     scan: ScannedSignedDocument | undefined,
   ) {
@@ -1478,6 +1814,12 @@ export function AppProvider({
         if (target) detailLabel = `Certificado ${target.folio}`
         next.certificates = prev.certificates.map(c =>
           c.id === recordId ? { ...c, signedScan: scan } : c,
+        )
+      } else if (targetType === 'CONSENTIMIENTO') {
+        const target = prev.collaborators.find(c => c.id === recordId)
+        if (target) detailLabel = `Consentimiento LOPDP HC N.° ${target.cedula}`
+        next.collaborators = prev.collaborators.map(c =>
+          c.id === recordId ? { ...c, consentScan: scan } : c,
         )
       }
 
@@ -1543,6 +1885,8 @@ export function AppProvider({
       logout,
       resetToSeed,
       clearOperations,
+      exportDatabaseBackupJson,
+      importDatabaseBackupJson,
       clinicBranches,
       addClinicBranch,
       updateClinicBranch,
@@ -1568,6 +1912,13 @@ export function AppProvider({
       addWorkAccident,
       addVaccination,
       addExternalConsultation,
+      deleteWorkAccident,
+      deleteVaccination,
+      deleteExternalConsultation,
+      addAppointment,
+      updateAppointmentStatus,
+      deleteAppointment,
+      recordThFollowUpNotice,
       attachSignedScan,
       rolesCatalog,
       addUser,

@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import {
   BarChart3,
   Building2,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   FileCheck2,
   FileSpreadsheet,
   FlaskConical,
+  HeartPulse,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -23,11 +25,13 @@ import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
 import { getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
 import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/admin/UsersRolesView'
+import { AppointmentsView } from '@/features/appointments/AppointmentsView'
 import { AuditComplianceView } from '@/features/audit/AuditComplianceView'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { CertificatesListView } from '@/features/certificates/CertificatesListView'
 import { SignatureVerificationPage } from '@/features/certificates/SignatureVerificationPage'
 import { ClinicalHistoryView } from '@/features/clinical/ClinicalHistoryView'
+import { MedicalEpidemiologyDashboard } from '@/features/clinical/MedicalEpidemiologyDashboard'
 import { CollaboratorPortal } from '@/features/collaborator/CollaboratorPortal'
 import { CompaniesView } from '@/features/companies/CompaniesView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
@@ -71,6 +75,9 @@ export default function App() {
     o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
   ).length
   const readyDoctorCount = db.examOrders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+  const pendingAppointmentsCount = (db.appointments ?? []).filter(
+    a => a.status === 'PENDIENTE' || a.status === 'EN_ATENCION',
+  ).length
 
   const navItems = useMemo<NavItem[]>(() => {
     const all: NavItem[] = [
@@ -78,6 +85,11 @@ export default function App() {
         id: 'dashboard',
         label: 'Resumen General',
         icon: LayoutDashboard,
+      },
+      {
+        id: 'epidemiology',
+        label: 'Dashboard Médico',
+        icon: HeartPulse,
       },
       {
         id: 'companies',
@@ -88,6 +100,12 @@ export default function App() {
         id: 'payroll',
         label: 'Nómina',
         icon: FileSpreadsheet,
+      },
+      {
+        id: 'appointments',
+        label: 'Agendamiento / Citas',
+        icon: CalendarClock,
+        badge: pendingAppointmentsCount || undefined,
       },
       {
         id: 'exams',
@@ -108,7 +126,7 @@ export default function App() {
       },
       {
         id: 'certificates',
-        label: 'Certificados de Aptitud',
+        label: 'Certificados Médicos',
         icon: FileCheck2,
       },
       {
@@ -126,7 +144,7 @@ export default function App() {
     if (!currentUser) return []
     const roleDef = getRoleMeta(currentUser.role, rolesCatalog)
     return all.filter(item => roleDef.modules.includes(item.id))
-  }, [currentUser, pendingLabCount, readyDoctorCount, rolesCatalog])
+  }, [currentUser, pendingLabCount, readyDoctorCount, pendingAppointmentsCount, rolesCatalog])
 
   if (showQrVerifier) {
     return (
@@ -218,9 +236,8 @@ export default function App() {
       {/* Sidebar */}
       <aside
         data-print-hide
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 border-r flex flex-col transition-transform lg:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 border-r flex flex-col transition-transform lg:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
         <div
@@ -537,6 +554,13 @@ export default function App() {
             />
           )}
 
+          {effectiveView === 'epidemiology' && (
+            <MedicalEpidemiologyDashboard
+              currentUser={currentUser}
+              initialCompanyId={activeCompanyId}
+            />
+          )}
+
           {effectiveView === 'companies' && (
             <CompaniesView
               currentUser={currentUser}
@@ -560,6 +584,13 @@ export default function App() {
             />
           )}
 
+          {effectiveView === 'appointments' && (
+            <AppointmentsView
+              currentUser={currentUser}
+              initialCompanyId={activeCompanyId}
+            />
+          )}
+
           {effectiveView === 'exams' && (
             <CompanyExamsView
               currentUser={currentUser}
@@ -577,7 +608,10 @@ export default function App() {
           )}
 
           {effectiveView === 'certificates' && (
-            <CertificatesListView currentUser={currentUser} />
+            <CertificatesListView
+              currentUser={currentUser}
+              initialCompanyId={activeCompanyId}
+            />
           )}
 
           {effectiveView === 'audit' && <AuditComplianceView />}

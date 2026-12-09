@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
+  CalendarClock,
   FileCheck2,
   FileSpreadsheet,
   FlaskConical,
+  HeartPulse,
   Printer,
   ShieldCheck,
   Stethoscope,
   Users,
 } from 'lucide-react'
-import { APTITUDE_META, EVALUATION_TYPE_META, ROLE_META } from '@/domain/catalogs'
+import { APTITUDE_META, EVALUATION_TYPE_META, getRoleMeta } from '@/domain/catalogs'
 import type { AptitudeCertificate, UserAccount } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
 import { useApp } from '@/store/AppContext'
@@ -21,7 +24,7 @@ interface Props {
 }
 
 export function DashboardView({ currentUser, onNavigate }: Props) {
-  const { db } = useApp()
+  const { db, rolesCatalog } = useApp()
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
   const isCompanyScoped = currentUser.role === 'admin_empresa'
@@ -68,7 +71,31 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
     RETIRO: evaluations.filter(e => e.evaluationType === 'RETIRO').length,
   }
 
-  const roleMeta = ROLE_META[currentUser.role]
+  // Operational Alerts & Expirations
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const in30DaysDate = new Date()
+  in30DaysDate.setDate(in30DaysDate.getDate() + 30)
+  const in30DaysIso = in30DaysDate.toISOString().slice(0, 10)
+
+  const expiringCertsCount = certificates.filter(
+    c => (c.certificateKind ?? 'APTITUD') === 'APTITUD' && c.validUntil <= in30DaysIso,
+  ).length
+  const expiredCertsCount = certificates.filter(
+    c => (c.certificateKind ?? 'APTITUD') === 'APTITUD' && c.validUntil < todayIso,
+  ).length
+  const pendingAppointmentsCount = (db.appointments ?? []).filter(
+    a =>
+      (scopedIds ? scopedIds.includes(a.companyId) : true) &&
+      (a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'),
+  ).length
+  const pendingIessAccidentsCount = (db.workAccidents ?? []).filter(
+    a => (scopedIds ? scopedIds.includes(a.companyId) : true) && !a.reportadoIess,
+  ).length
+  const pendingPatientScansCount =
+    evaluations.filter(e => !e.signedScan).length +
+    certificates.filter(c => !c.signedScan).length
+
+  const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
 
   return (
     <div className="space-y-6">
@@ -115,14 +142,32 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
             </>
           )}
           {(currentUser.role === 'superadmin' || currentUser.role === 'medico') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('clinical')}
-              className="px-3.5 py-2 rounded-xl bg-white text-[#00529b] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-sky-50"
-            >
-              <Stethoscope className="w-3.5 h-3.5" />
-              Cola Médica FEMO ({readyForDoctorCount})
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('epidemiology')}
+                className="px-3.5 py-2 rounded-xl bg-white text-[#00529b] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-sky-50"
+              >
+                <HeartPulse className="w-3.5 h-3.5" />
+                Dashboard Médico
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('clinical')}
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                Historial Clínico ({readyForDoctorCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('appointments')}
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                Citas Molestias ({pendingAppointmentsCount})
+              </button>
+            </>
           )}
           {currentUser.role === 'laboratorio' && (
             <button
@@ -194,6 +239,70 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
           </div>
         ))}
       </div>
+
+      {/* Operational Alerts & Deadlines Strip */}
+      {(expiringCertsCount > 0 ||
+        pendingAppointmentsCount > 0 ||
+        pendingIessAccidentsCount > 0 ||
+        pendingPatientScansCount > 0) && (
+          <div
+            className="rounded-2xl border p-4 space-y-2.5"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <p className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-amber-600">
+              <AlertTriangle className="w-4 h-4" />
+              Alertas de Seguimiento, Vencimientos y Firmas Pendientes
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => onNavigate('appointments')}
+                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <p className="mono text-lg font-extrabold" style={{ color: 'var(--primary)' }}>
+                  {pendingAppointmentsCount}
+                </p>
+                <p className="font-bold text-[11px]">Citas por molestia pendientes</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('certificates')}
+                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <p className="mono text-lg font-extrabold text-amber-600">
+                  {expiringCertsCount}
+                </p>
+                <p className="font-bold text-[11px]">
+                  Certificados por vencer ≤ 30d ({expiredCertsCount} venc.)
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('clinical')}
+                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <p className="mono text-lg font-extrabold text-red-600">
+                  {pendingIessAccidentsCount}
+                </p>
+                <p className="font-bold text-[11px]">Accidentes sin reporte IESS (10 días)</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('clinical')}
+                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <p className="mono text-lg font-extrabold text-indigo-600">
+                  {pendingPatientScansCount}
+                </p>
+                <p className="font-bold text-[11px]">Docs. pendientes de escaneo atendido</p>
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Middle Analytics & Distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

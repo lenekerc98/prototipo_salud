@@ -1,30 +1,84 @@
-import { useMemo, useState } from 'react'
-import { BarChart3, ShieldCheck, Activity } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { BarChart3, Download, ShieldCheck, Activity, Upload } from 'lucide-react'
 import { getCompanyDisplayName, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
 import { useApp } from '@/store/AppContext'
 
 export function AuditComplianceView() {
-  const { db } = useApp()
+  const { db, exportDatabaseBackupJson, importDatabaseBackupJson } = useApp()
   const [moduleFilter, setModuleFilter] = useState('ALL')
+  const importInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Anonymized Morbidity Stats per Acuerdo Ministerial 00025-2025
+  // Anonymized Morbidity Stats (FEMO + Accidentes + Consultas Externas HCU-002)
   const topDiagnoses = useMemo(() => {
     const counts = new Map<string, { code: string; desc: string; count: number; workRelated: number }>()
-    for (const ev of db.evaluations) {
-      for (const dx of ev.diagnosticos) {
-        const cur = counts.get(dx.code) ?? {
-          code: dx.code,
-          desc: dx.description,
-          count: 0,
-          workRelated: 0,
-        }
-        cur.count++
-        if (dx.relatedToWork) cur.workRelated++
-        counts.set(dx.code, cur)
+    const recordDx = (dx: { code: string; description: string; relatedToWork: boolean }) => {
+      const cur = counts.get(dx.code) ?? {
+        code: dx.code,
+        desc: dx.description,
+        count: 0,
+        workRelated: 0,
+      }
+      cur.count++
+      if (dx.relatedToWork) cur.workRelated++
+      counts.set(dx.code, cur)
+    }
+    for (const ev of db.evaluations) ev.diagnosticos.forEach(recordDx)
+    for (const acc of db.workAccidents ?? []) acc.diagnosticos.forEach(recordDx)
+    for (const cons of db.externalConsultations ?? []) cons.diagnosticos.forEach(recordDx)
+    return [...counts.values()].sort((a, b) => b.count - a.count)
+  }, [db.evaluations, db.workAccidents, db.externalConsultations])
+
+  const totalRestDays = useMemo(() => {
+    const accDays = (db.workAccidents ?? []).reduce((s, a) => s + (a.diasReposo || 0), 0)
+    const consDays = (db.externalConsultations ?? []).reduce((s, c) => s + (c.diasReposo || 0), 0)
+    return accDays + consDays
+  }, [db.workAccidents, db.externalConsultations])
+
+  const scannedDocsStats = useMemo(() => {
+    const totalDocs =
+      db.evaluations.length +
+      db.certificates.length +
+      (db.workAccidents?.length ?? 0) +
+      (db.vaccinations?.length ?? 0) +
+      (db.externalConsultations?.length ?? 0)
+    const scanned =
+      db.evaluations.filter(e => e.signedScan).length +
+      db.certificates.filter(c => c.signedScan).length +
+      (db.workAccidents ?? []).filter(a => a.signedScan).length +
+      (db.vaccinations ?? []).filter(v => v.signedScan).length +
+      (db.externalConsultations ?? []).filter(c => c.signedScan).length
+    return { totalDocs, scanned }
+  }, [db])
+
+  function handleExportMspCsv() {
+    const header = 'CodigoCIE10;Descripcion;CasosTotales;RelacionadosConTrabajo'
+    const rows = topDiagnoses.map(d =>
+      [d.code, d.desc, d.count, d.workRelated]
+        .map(v => `"${String(v).replace(/"/g, '""')}"`)
+        .join(';'),
+    )
+    const csv = '\uFEFF' + [header, ...rows].join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `reporte_morbilidad_msp_${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function handleBackupFileImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        importDatabaseBackupJson(reader.result)
       }
     }
-    return [...counts.values()].sort((a, b) => b.count - a.count)
-  }, [db.evaluations])
+    reader.readAsText(file)
+  }
 
   const filteredLogs = db.auditLogs.filter(l =>
     moduleFilter === 'ALL' ? true : l.module === moduleFilter,
@@ -32,14 +86,99 @@ export function AuditComplianceView() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-extrabold">
-          Cumplimiento MSP y Auditoría SSO
-        </h1>
-        <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-          Reporte estadístico anonimizado ({MSP_AGREEMENT_LABEL}) para remisión a la Autoridad
-          Sanitaria y bitácora completa de trazabilidad.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold">
+            Cumplimiento MSP y Auditoría SSO
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+            Reporte estadístico anonimizado ({MSP_AGREEMENT_LABEL}), siniestralidad, ausentismo,
+            control de escaneos y respaldo completo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json"
+            onChange={handleBackupFileImport}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={handleExportMspCsv}
+            className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+            Exportar Morbilidad CSV
+          </button>
+          <button
+            type="button"
+            onClick={exportDatabaseBackupJson}
+            className="px-3 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--primary)' }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            Respaldo (.json)
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <Upload className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+            Restaurar
+          </button>
+        </div>
+      </div>
+
+      {/* Compliance KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+            Expedientes con Firma Completa
+          </p>
+          <p className="mono text-2xl font-extrabold text-emerald-600 mt-1">
+            {scannedDocsStats.scanned}/{scannedDocsStats.totalDocs}
+          </p>
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Médico (.p12) + Atendido escaneado
+          </p>
+        </div>
+        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+            Ausentismo / Días de Reposo
+          </p>
+          <p className="mono text-2xl font-extrabold text-amber-600 mt-1">{totalRestDays} días</p>
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Accidentes + Descanso Médico HCU-002
+          </p>
+        </div>
+        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+            Accidentes Laborales
+          </p>
+          <p className="mono text-2xl font-extrabold text-red-600 mt-1">
+            {db.workAccidents?.length ?? 0}
+          </p>
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            {(db.workAccidents ?? []).filter(a => !a.reportadoIess).length} pendiente(s) reporte IESS
+          </p>
+        </div>
+        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+            Atenciones / Vacunas / Citas
+          </p>
+          <p className="mono text-2xl font-extrabold" style={{ color: 'var(--primary)' }}>
+            {(db.externalConsultations?.length ?? 0) + (db.vaccinations?.length ?? 0)}
+          </p>
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            {db.appointments?.length ?? 0} cita(s) agendadas por molestia
+          </p>
+        </div>
       </div>
 
       {/* Company Compliance Matrix */}
@@ -166,9 +305,15 @@ export function AuditComplianceView() {
             <option value="ALL">Todos los módulos</option>
             <option value="AUTH">Autenticación</option>
             <option value="NOMINA">Nómina</option>
+            <option value="AGENDAMIENTO">Agendamiento / Citas</option>
             <option value="EXAMENES_EMPRESA">Exámenes Empresa</option>
             <option value="LABORATORIO">Laboratorio</option>
             <option value="FEMO_MSP">Fichas FEMO MSP</option>
+            <option value="HISTORIA_CLINICA">Historial / Escaneos</option>
+            <option value="VIGILANCIA_MEDICA">Vigilancia Médica / Avisos TH</option>
+            <option value="ACCIDENTES_LABORALES">Accidentes Laborales</option>
+            <option value="VACUNACION">Vacunaciones PAI</option>
+            <option value="CONSULTA_EXTERNA">Consulta Externa HCU-002</option>
             <option value="EMPRESAS">Empresas</option>
             <option value="USUARIOS">Usuarios y Roles</option>
           </select>
@@ -209,13 +354,12 @@ export function AuditComplianceView() {
                   </td>
                   <td className="py-2.5 px-3">
                     <span
-                      className={`mono text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        log.severity === 'SUCCESS'
+                      className={`mono text-[10px] font-bold px-2 py-0.5 rounded-full ${log.severity === 'SUCCESS'
                           ? 'badge-apto'
                           : log.severity === 'WARN'
                             ? 'badge-observacion'
                             : 'badge-pendiente'
-                      }`}
+                        }`}
                     >
                       {log.module}
                     </span>

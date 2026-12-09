@@ -46,6 +46,10 @@ import type {
   UserAccount,
   VitalSigns,
 } from '@/domain/types'
+import {
+  collectCollaboratorCarryoverProfile,
+  collectCollaboratorLatestExams,
+} from '@/infrastructure/mspOfficialPdfTemplates'
 import { useApp } from '@/store/AppContext'
 
 interface Props {
@@ -94,13 +98,9 @@ export function FemoFormModal({
 }: Props) {
   const { db, saveFemoEvaluation } = useApp()
 
-  // Si es una nueva ficha (ej. Periódico, Reintegro o Retiro) y el colaborador ya tiene fichas previas,
-  // hereda automáticamente sus antecedentes clínicos, quirúrgicos, familiares, hábitos, riesgos y EPP.
-  const latestPreviousFemo = !existingFemo
-    ? [...db.evaluations]
-        .filter(e => e.collaboratorId === collaborator.id)
-        .sort((a, b) => b.evaluationDate.localeCompare(a.evaluationDate))[0]
-    : undefined
+  // Arrastra automáticamente antecedentes, exámenes de laboratorio recientes, accidentes y antropometría del colaborador
+  const carryover = collectCollaboratorCarryoverProfile(collaborator, db)
+  const latestPreviousFemo = !existingFemo ? carryover.latestFemo : undefined
 
   const initialExams: FemoExamSnapshot[] = existingFemo
     ? existingFemo.resultadosExamenes
@@ -122,7 +122,7 @@ export function FemoFormModal({
             observations: it.observations,
           }
         })
-      : []
+      : collectCollaboratorLatestExams(collaborator.id, db)
 
   const evaluationType: EvaluationType =
     existingFemo?.evaluationType ?? linkedOrder?.evaluationType ?? initialEvaluationType
@@ -178,6 +178,7 @@ export function FemoFormModal({
   )
   const [accidentesLaboralesPrevios, setAccidentesLaboralesPrevios] = useState(
     existingFemo?.accidentesLaboralesPrevios ??
+      carryover.accidentsSummary ??
       latestPreviousFemo?.accidentesLaboralesPrevios ??
       'Ninguno reportado.',
   )
@@ -190,7 +191,18 @@ export function FemoFormModal({
     existingFemo?.factoresRiesgo ?? latestPreviousFemo?.factoresRiesgo ?? EMPTY_RISKS,
   )
   const [signosVitales, setSignosVitales] = useState<VitalSigns>(
-    existingFemo?.signosVitales ?? linkedOrder?.vitals ?? DEFAULT_VITALS,
+    existingFemo?.signosVitales ??
+      linkedOrder?.vitals ??
+      (carryover.latestVitals
+        ? {
+            ...DEFAULT_VITALS,
+            pesoKg: carryover.latestVitals.pesoKg || DEFAULT_VITALS.pesoKg,
+            tallaCm: carryover.latestVitals.tallaCm || DEFAULT_VITALS.tallaCm,
+            imc: carryover.latestVitals.imc || DEFAULT_VITALS.imc,
+            perimetroAbdominal:
+              carryover.latestVitals.perimetroAbdominal ?? DEFAULT_VITALS.perimetroAbdominal,
+          }
+        : DEFAULT_VITALS),
   )
   const [examenFisico, setExamenFisico] = useState(
     existingFemo?.examenFisico ?? createDefaultPhysicalExam(),

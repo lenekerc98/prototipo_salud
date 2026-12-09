@@ -32,12 +32,18 @@ export function getCompanyDisplayName(
 
 export const APP_MODULES_CATALOG: { id: AppModuleId; label: string; desc: string }[] = [
   { id: 'dashboard', label: 'Resumen General', desc: 'KPIs globales y accesos rápidos' },
+  {
+    id: 'epidemiology',
+    label: 'Dashboard Médico · Vigilancia',
+    desc: 'Atenciones por las 6 opciones, % glucosa/colesterol/TA/IMC y comunicación a TH (Exclusivo Médico)',
+  },
   { id: 'companies', label: 'Empresas Convenio', desc: 'Gestión de empresas cliente' },
   { id: 'payroll', label: 'Nómina', desc: 'Registro y datos de empleados activos y retirados' },
+  { id: 'appointments', label: 'Agendamiento / Citas', desc: 'Citas médicas cuando un empleado presenta molestias o síntomas' },
   { id: 'exams', label: 'Exámenes por Empresa', desc: 'Planes/baterías y órdenes de exámenes' },
   { id: 'lab', label: 'Laboratorio / Resultados', desc: 'Signos vitales, OCR y resultados clínicos' },
   { id: 'clinical', label: 'Historial Clínico', desc: 'Historiales médicos por empleado, fichas FEMO, accidentes y atenciones' },
-  { id: 'certificates', label: 'Certificados de Aptitud', desc: 'Descarga e impresión de certificados' },
+  { id: 'certificates', label: 'Certificados Médicos', desc: 'Certificados de Aptitud, Descanso Médico y Atención' },
   { id: 'audit', label: 'Cumplimiento y Auditoría', desc: 'Bitácora de acciones y métricas MSP' },
   { id: 'users', label: 'Usuarios y Roles', desc: 'Administración de cuentas y permisos RBAC' },
 ]
@@ -53,8 +59,10 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     border: 'rgba(0, 82, 155, 0.30)',
     modules: [
       'dashboard',
+      'epidemiology',
       'companies',
       'payroll',
+      'appointments',
       'exams',
       'lab',
       'clinical',
@@ -72,7 +80,16 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     color: '#0d9488',
     bg: 'rgba(13, 148, 136, 0.10)',
     border: 'rgba(13, 148, 136, 0.30)',
-    modules: ['dashboard', 'companies', 'payroll', 'lab', 'clinical', 'certificates'],
+    modules: [
+      'dashboard',
+      'epidemiology',
+      'companies',
+      'payroll',
+      'appointments',
+      'lab',
+      'clinical',
+      'certificates',
+    ],
     isSystem: true,
   },
   {
@@ -94,7 +111,7 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     color: '#d97706',
     bg: 'rgba(217, 119, 6, 0.10)',
     border: 'rgba(217, 119, 6, 0.32)',
-    modules: ['dashboard', 'payroll', 'exams', 'certificates'],
+    modules: ['dashboard', 'payroll', 'appointments', 'exams', 'certificates'],
     isSystem: true,
   },
   {

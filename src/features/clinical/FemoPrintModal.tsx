@@ -17,7 +17,10 @@ import {
 } from '@/features/certificates/DoctorSignatureBox'
 import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
-  generateAndSignPadesPdf,
+  generateOfficialFemo123Pdf,
+} from '@/infrastructure/mspOfficialPdfTemplates'
+import {
+  triggerPdfDownload,
   type SignedDocumentPayload,
 } from '@/infrastructure/p12PdfSigner'
 import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
@@ -137,30 +140,25 @@ export function FemoPrintModal({
 
   async function handleTopDownloadSignedPdf() {
     const cfg = loadSignatureConfig()
-    if (!cfg.p12Creds) {
-      window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
-      return
-    }
     setSigningTop(true)
     try {
-      const pdfBytes = await generateAndSignPadesPdf(
-        {
-          ...signedPdfPayload,
-          signedAtIso: evaluation.signedAt || formatEcuadorIsoTimestamp(new Date()),
+      const { bytes, fileName } = await generateOfficialFemo123Pdf({
+        collaborator,
+        company,
+        db,
+        evaluation: liveEval,
+        medico: {
+          name: liveEval.medicoNombre,
+          specialty: liveEval.medicoEspecialidad,
+          mspRegistration: liveEval.medicoMsp,
         },
-        cfg.p12Creds,
-      )
-      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${evaluation.folio}-firmado.pdf`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+        creds: cfg.mode === 'FIRMA_EC' ? cfg.p12Creds : undefined,
+        doctorManualSignatureDataUrl: cfg.mode === 'IMAGE' ? cfg.imageDataUrl : undefined,
+        signedAtIso: liveEval.signedAt || formatEcuadorIsoTimestamp(new Date()),
+      })
+      triggerPdfDownload(bytes, fileName)
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Error al generar PDF firmado.')
+      window.alert(err instanceof Error ? err.message : 'Error al generar PDF oficial FEMO.')
     } finally {
       setSigningTop(false)
     }
@@ -199,7 +197,7 @@ export function FemoPrintModal({
               title="Descarga el PDF firmado criptográficamente con tu archivo .p12 (PAdES) para validarlo en FirmaEC 5.3.0"
             >
               <FileDown className="w-3.5 h-3.5" />
-              {signingTop ? 'Firmando PDF...' : 'Descargar PDF Firmado (.p12 FirmaEC)'}
+              {signingTop ? 'Generando PDF Oficial...' : 'Descargar FEMO Oficial (HCU-123/2025 PDF)'}
             </button>
             <button
               type="button"

@@ -5,12 +5,14 @@ import {
   FileDown,
   KeyRound,
   Lock,
+  PenTool,
   QrCode,
   RotateCcw,
   ShieldCheck,
   Upload,
 } from 'lucide-react'
 import QRCode from 'qrcode'
+import { ManualSignaturePadModal } from '@/features/clinical/ManualSignaturePadModal'
 import {
   buildFirmaEcOfficialQrText,
   generateAndSignPadesPdf,
@@ -196,6 +198,7 @@ export function DoctorSignatureBox({
   const [p12Loading, setP12Loading] = useState(false)
   const [verifyPreviewOpen, setVerifyPreviewOpen] = useState(false)
   const [downloadingSignedPdf, setDownloadingSignedPdf] = useState(false)
+  const [manualPadOpen, setManualPadOpen] = useState(false)
 
   // Captura la fecha y hora exacta en que se emite o visualiza la firma
   const [liveTimestamp] = useState<string>(() => formatEcuadorIsoTimestamp(new Date()))
@@ -362,12 +365,21 @@ export function DoctorSignatureBox({
           >
             QR Web
           </button>
-          <label
+          <button
+            type="button"
+            onClick={() => setManualPadOpen(true)}
             className={`px-2 py-0.5 rounded-md font-bold flex items-center gap-1 cursor-pointer transition-colors ${
               config.mode === 'IMAGE'
                 ? 'bg-[#00529b] text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
+            title="Dibujar firma manual del médico con mouse o pantalla táctil"
+          >
+            <PenTool className="w-3 h-3" />
+            Firma Manual
+          </button>
+          <label
+            className="px-2 py-0.5 rounded-md font-bold flex items-center gap-1 cursor-pointer transition-colors text-slate-600 hover:text-slate-900"
             title="Subir captura o imagen PNG/JPG de tu firma"
           >
             <Upload className="w-3 h-3" />
@@ -601,6 +613,21 @@ export function DoctorSignatureBox({
           Reg. MSP: {medicoMsp}
         </p>
       </div>
+      {manualPadOpen && (
+        <ManualSignaturePadModal
+          title="Firma Manual del Médico Ocupacional"
+          subtitle="Tu trazo se guardará para aplicarlo automáticamente en impresiones y PDFs oficiales MSP"
+          signerLabel={`Dr(a). ${medicoNombre} · Reg. MSP: ${medicoMsp}`}
+          onSave={pngDataUrl => {
+            updateConfig({
+              mode: 'IMAGE',
+              imageDataUrl: pngDataUrl,
+            })
+            setManualPadOpen(false)
+          }}
+          onClose={() => setManualPadOpen(false)}
+        />
+      )}
     </div>
   )
 }

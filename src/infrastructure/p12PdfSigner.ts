@@ -175,7 +175,7 @@ function toPdfDate(d: Date): string {
  * Replaces Unicode symbols outside the WinAnsi (Windows-1252) charset (like ≥, ≤, →, ✓)
  * so pdf-lib's StandardFonts (Helvetica / Courier) never throw "WinAnsi cannot encode".
  */
-function toWinAnsiSafe(text: string): string {
+export function toWinAnsiSafe(text: string): string {
   if (!text) return ''
   return (
     text
@@ -199,11 +199,13 @@ function toWinAnsiSafe(text: string): string {
 
 export interface SignedDocumentPayload {
   documentType:
-    | 'CERTIFICADO_APTITUD'
-    | 'FICHA_FEMO'
-    | 'FICHA_ACCIDENTE'
-    | 'REGISTRO_VACUNACION'
-    | 'CONSULTA_EXTERNA_HCU002'
+  | 'CERTIFICADO_APTITUD'
+  | 'FICHA_FEMO'
+  | 'FICHA_ACCIDENTE'
+  | 'REGISTRO_VACUNACION'
+  | 'CONSULTA_EXTERNA_HCU002'
+  | 'RECETA_MEDICA'
+  | 'CONSENTIMIENTO_INFORMADO'
   documentTitle?: string
   documentSubtitle?: string
   hideAptitudeSection?: boolean
@@ -234,6 +236,165 @@ export interface SignedDocumentPayload {
  * Generates an A4 PDF and embeds a real cryptographic PKCS#7 / CMS detached signature (/SubFilter /adbe.pkcs7.detached)
  * signed with the user's real .p12 private key and certificate chain so FirmaEC & Adobe Acrobat validate it with zero errors.
  */
+export interface PadesSignMeta {
+  signedAtIso: string
+  reason: string
+  location?: string
+}
+
+/**
+ * Embeds a real cryptographic PKCS#7 / CMS detached signature (/SubFilter /adbe.pkcs7.detached)
+ * into ANY pdf-lib PDFDocument (1 or multiple pages) so FirmaEC 5.3.0 & Adobe Acrobat validate it cleanly.
+ */
+export async function signPdfDocumentWithP12(
+  pdfDoc: PDFDocument,
+  targetPage: ReturnType<PDFDocument['getPages']>[number],
+  sigRect: [number, number, number, number],
+  creds: UnlockedP12Credentials,
+  meta: PadesSignMeta,
+): Promise<Uint8Array> {
+  const safeSignerCn = toWinAnsiSafe(creds.cn)
+  const SIGNATURE_HEX_MAX_LEN = 24576 // 12 KB DER signature buffer
+  const BYTE_RANGE_PLACEHOLDER_NUM = 1234567890
+  const byteRangePlaceholder = PDFArray.withContext(pdfDoc.context)
+  byteRangePlaceholder.push(PDFNumber.of(0))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
+  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
+
+  const signingDate = new Date(meta.signedAtIso)
+  const validSigningDate = Number.isNaN(signingDate.getTime()) ? new Date() : signingDate
+
+  const sigDict = pdfDoc.context.obj({
+    Type: PDFName.of('Sig'),
+    Filter: PDFName.of('Adobe.PPKLite'),
+    SubFilter: PDFName.of('adbe.pkcs7.detached'),
+    ByteRange: byteRangePlaceholder,
+    Contents: PDFHexString.of('0'.repeat(SIGNATURE_HEX_MAX_LEN)),
+    Name: PDFString.of(safeSignerCn),
+    Reason: PDFString.of(toWinAnsiSafe(meta.reason)),
+    Location: PDFString.of(toWinAnsiSafe(meta.location ?? 'Guayaquil - Ecuador')),
+    M: PDFString.of(toPdfDate(validSigningDate)),
+  })
+  const sigDictRef = pdfDoc.context.register(sigDict)
+
+  const widgetDict = pdfDoc.context.obj({
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('Widget'),
+    FT: PDFName.of('Sig'),
+    Rect: sigRect,
+    V: sigDictRef,
+    T: PDFString.of('Signature1'),
+    F: 4,
+    P: targetPage.ref,
+  })
+  const widgetRef = pdfDoc.context.register(widgetDict)
+
+  targetPage.node.set(PDFName.of('Annots'), pdfDoc.context.obj([widgetRef]))
+  pdfDoc.catalog.set(
+    PDFName.of('AcroForm'),
+    pdfDoc.context.obj({
+      SigFlags: 3,
+      Fields: [widgetRef],
+    }),
+  )
+
+  const pdfBytes = await pdfDoc.save({ useObjectStreams: false })
+  let pdfLatin1 = ''
+  for (let i = 0; i < pdfBytes.length; i++) {
+    pdfLatin1 += String.fromCharCode(pdfBytes[i])
+  }
+
+  const contentsTag = `<${'0'.repeat(SIGNATURE_HEX_MAX_LEN)}>`
+  const contentsStart = pdfLatin1.indexOf(contentsTag)
+  if (contentsStart === -1) {
+    throw new Error('No se encontró el marcador /Contents de firma dentro del PDF.')
+  }
+  const contentsEnd = contentsStart + contentsTag.length
+
+  const brRegex =
+    /\/ByteRange\s*\[\s*0\s+1234567890\s+1234567890\s+1234567890\s*\]/
+  const brMatch = brRegex.exec(pdfLatin1)
+  if (!brMatch) {
+    throw new Error('No se encontró el marcador /ByteRange dentro del PDF.')
+  }
+
+  const brOriginal = brMatch[0]
+  const range0 = 0
+  const range1 = contentsStart
+  const range2 = contentsEnd
+  const range3 = pdfBytes.length - contentsEnd
+  const brReplacementRaw = `/ByteRange [${range0} ${range1} ${range2} ${range3}]`
+  const paddedBr = brReplacementRaw.padEnd(brOriginal.length, ' ')
+  pdfLatin1 =
+    pdfLatin1.slice(0, brMatch.index) +
+    paddedBr +
+    pdfLatin1.slice(brMatch.index + brOriginal.length)
+
+  const signedDataBinary = pdfLatin1.slice(0, contentsStart) + pdfLatin1.slice(contentsEnd)
+
+  const privateKey = forge.pki.privateKeyFromPem(creds.privateKeyPem)
+  const certificates = creds.certChainPem.map(pem => forge.pki.certificateFromPem(pem))
+  const leafCert = certificates[0]
+
+  const p7 = forge.pkcs7.createSignedData()
+  p7.content = forge.util.createBuffer(signedDataBinary, 'raw')
+  for (const cert of certificates) {
+    p7.addCertificate(cert)
+  }
+  p7.addSigner({
+    key: privateKey as forge.pki.rsa.PrivateKey,
+    certificate: leafCert,
+    digestAlgorithm: forge.pki.oids.sha256,
+    authenticatedAttributes: [
+      {
+        type: forge.pki.oids.contentType,
+        value: forge.pki.oids.data,
+      },
+      {
+        type: forge.pki.oids.messageDigest,
+      },
+      {
+        type: forge.pki.oids.signingTime,
+        value: validSigningDate as unknown as string,
+      },
+    ],
+  })
+  p7.sign({ detached: true })
+
+  const derBytes = forge.asn1.toDer(p7.toAsn1()).getBytes()
+  const hexSig = forge.util.bytesToHex(derBytes).toUpperCase()
+
+  if (hexSig.length > SIGNATURE_HEX_MAX_LEN) {
+    throw new Error('La cadena de certificados excede el bloque reservado para la firma PAdES.')
+  }
+
+  const paddedHexSig = `<${hexSig.padEnd(SIGNATURE_HEX_MAX_LEN, '0')}>`
+  const finalPdfStr =
+    pdfLatin1.slice(0, contentsStart) + paddedHexSig + pdfLatin1.slice(contentsEnd)
+
+  const finalBytes = new Uint8Array(finalPdfStr.length)
+  for (let i = 0; i < finalPdfStr.length; i++) {
+    finalBytes[i] = finalPdfStr.charCodeAt(i)
+  }
+  return finalBytes
+}
+
+/**
+ * Triggers browser download of a generated PDF Uint8Array.
+ */
+export function triggerPdfDownload(pdfBytes: Uint8Array, fileName: string) {
+  const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
 export async function generateAndSignPadesPdf(
   rawDocData: SignedDocumentPayload,
   creds: UnlockedP12Credentials,
@@ -302,7 +463,11 @@ export async function generateAndSignPadesPdf(
           ? 'REGISTRO NOMINAL DE INMUNIZACIONES (MSP - PAI)'
           : docData.documentType === 'CONSULTA_EXTERNA_HCU002'
             ? 'FORMULARIO DE CONSULTA EXTERNA (SNS-MSP / HCU-002)'
-            : 'FORMULARIO DE EVALUACION MEDICA OCUPACIONAL (FEMO)'
+            : docData.documentType === 'RECETA_MEDICA'
+              ? 'RECETA MEDICA OFICIAL (PRESCRIPCION FARMACOLOGICA)'
+              : docData.documentType === 'CONSENTIMIENTO_INFORMADO'
+                ? 'CONSENTIMIENTO INFORMADO OCUPACIONAL (LOPDP / MSP)'
+                : 'FORMULARIO DE EVALUACION MEDICA OCUPACIONAL (FEMO)'
 
   const defaultSubtitle =
     docData.documentType === 'FICHA_ACCIDENTE'
@@ -311,7 +476,11 @@ export async function generateAndSignPadesPdf(
         ? 'Salud123 · Programa Ampliado de Inmunizaciones (PAI Adultos MSP · eq. HCU-083)'
         : docData.documentType === 'CONSULTA_EXTERNA_HCU002'
           ? 'Salud123 · Historia Clinica Unica MSP · Formulario SNS-MSP/HCU-form.002'
-          : 'Salud123 · Acuerdo Ministerial MSP Nro. 00025-2025 (FEMO)'
+          : docData.documentType === 'RECETA_MEDICA'
+            ? 'Salud123 · Prescripcion Medica Firmada Electronicamente (.p12 FirmaEC)'
+            : docData.documentType === 'CONSENTIMIENTO_INFORMADO'
+              ? 'Salud123 · Acuerdo Ministerial MSP 00025-2025 y Ley Organica de Proteccion de Datos'
+              : 'Salud123 · Acuerdo Ministerial MSP Nro. 00025-2025 (FEMO)'
 
   page.drawText((docData.documentTitle || defaultTitle).slice(0, 56), {
     x: 45,
@@ -733,132 +902,9 @@ export async function generateAndSignPadesPdf(
   )
 
   // ─── Embed AcroForm Signature Dictionary (/Type /Sig /SubFilter /adbe.pkcs7.detached) ───
-  const SIGNATURE_HEX_MAX_LEN = 24576 // 12 KB DER signature buffer
-  const BYTE_RANGE_PLACEHOLDER_NUM = 1234567890
-  const byteRangePlaceholder = PDFArray.withContext(pdfDoc.context)
-  byteRangePlaceholder.push(PDFNumber.of(0))
-  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
-  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
-  byteRangePlaceholder.push(PDFNumber.of(BYTE_RANGE_PLACEHOLDER_NUM))
-
-  const signingDate = new Date(docData.signedAtIso)
-  const validSigningDate = Number.isNaN(signingDate.getTime()) ? new Date() : signingDate
-
-  // IMPORTANT: Use PDFName.of(...) for Type, Filter, SubFilter, FT, Subtype so pdf-lib serializes /Sig instead of (Sig)!
-  const sigDict = pdfDoc.context.obj({
-    Type: PDFName.of('Sig'),
-    Filter: PDFName.of('Adobe.PPKLite'),
-    SubFilter: PDFName.of('adbe.pkcs7.detached'),
-    ByteRange: byteRangePlaceholder,
-    Contents: PDFHexString.of('0'.repeat(SIGNATURE_HEX_MAX_LEN)),
-    Name: PDFString.of(safeSignerCn),
-    Reason: PDFString.of('Certificado Medico Ocupacional MSP'),
-    Location: PDFString.of('Guayaquil - Ecuador'),
-    M: PDFString.of(toPdfDate(validSigningDate)),
+  return signPdfDocumentWithP12(pdfDoc, page, [45, boxY, 290, boxY + 115], creds, {
+    signedAtIso: docData.signedAtIso,
+    reason: docData.documentTitle || 'Documento Medico Ocupacional MSP',
+    location: 'Guayaquil - Ecuador',
   })
-  const sigDictRef = pdfDoc.context.register(sigDict)
-
-  const widgetDict = pdfDoc.context.obj({
-    Type: PDFName.of('Annot'),
-    Subtype: PDFName.of('Widget'),
-    FT: PDFName.of('Sig'),
-    Rect: [45, boxY, 290, boxY + 115],
-    V: sigDictRef,
-    T: PDFString.of('Signature1'),
-    F: 4,
-    P: page.ref,
-  })
-  const widgetRef = pdfDoc.context.register(widgetDict)
-
-  page.node.set(PDFName.of('Annots'), pdfDoc.context.obj([widgetRef]))
-  pdfDoc.catalog.set(
-    PDFName.of('AcroForm'),
-    pdfDoc.context.obj({
-      SigFlags: 3,
-      Fields: [widgetRef],
-    }),
-  )
-
-  const pdfBytes = await pdfDoc.save({ useObjectStreams: false })
-  let pdfLatin1 = ''
-  for (let i = 0; i < pdfBytes.length; i++) {
-    pdfLatin1 += String.fromCharCode(pdfBytes[i])
-  }
-
-  // Locate ByteRange & Contents placeholder inside the serialized PDF
-  const contentsTag = `<${'0'.repeat(SIGNATURE_HEX_MAX_LEN)}>`
-  const contentsStart = pdfLatin1.indexOf(contentsTag)
-  if (contentsStart === -1) {
-    throw new Error('No se encontró el marcador /Contents de firma dentro del PDF.')
-  }
-  const contentsEnd = contentsStart + contentsTag.length
-
-  const brRegex =
-    /\/ByteRange\s*\[\s*0\s+1234567890\s+1234567890\s+1234567890\s*\]/
-  const brMatch = brRegex.exec(pdfLatin1)
-  if (!brMatch) {
-    throw new Error('No se encontró el marcador /ByteRange dentro del PDF.')
-  }
-
-  const brOriginal = brMatch[0]
-  const range0 = 0
-  const range1 = contentsStart
-  const range2 = contentsEnd
-  const range3 = pdfBytes.length - contentsEnd
-  const brReplacementRaw = `/ByteRange [${range0} ${range1} ${range2} ${range3}]`
-  const paddedBr = brReplacementRaw.padEnd(brOriginal.length, ' ')
-  pdfLatin1 =
-    pdfLatin1.slice(0, brMatch.index) +
-    paddedBr +
-    pdfLatin1.slice(brMatch.index + brOriginal.length)
-
-  // Extract the signed byte ranges (everything except the <000...000> hex placeholder)
-  const signedDataBinary = pdfLatin1.slice(0, contentsStart) + pdfLatin1.slice(contentsEnd)
-
-  // Build PKCS#7 / CMS SignedData detached signature using node-forge
-  const privateKey = forge.pki.privateKeyFromPem(creds.privateKeyPem)
-  const certificates = creds.certChainPem.map(pem => forge.pki.certificateFromPem(pem))
-  const leafCert = certificates[0]
-
-  const p7 = forge.pkcs7.createSignedData()
-  p7.content = forge.util.createBuffer(signedDataBinary, 'raw')
-  for (const cert of certificates) {
-    p7.addCertificate(cert)
-  }
-  p7.addSigner({
-    key: privateKey as forge.pki.rsa.PrivateKey,
-    certificate: leafCert,
-    digestAlgorithm: forge.pki.oids.sha256,
-    authenticatedAttributes: [
-      {
-        type: forge.pki.oids.contentType,
-        value: forge.pki.oids.data,
-      },
-      {
-        type: forge.pki.oids.messageDigest,
-      },
-      {
-        type: forge.pki.oids.signingTime,
-        value: validSigningDate as unknown as string,
-      },
-    ],
-  })
-  p7.sign({ detached: true })
-
-  const derBytes = forge.asn1.toDer(p7.toAsn1()).getBytes()
-  const hexSig = forge.util.bytesToHex(derBytes).toUpperCase()
-
-  if (hexSig.length > SIGNATURE_HEX_MAX_LEN) {
-    throw new Error('La cadena de certificados excede el bloque reservado para la firma PAdES.')
-  }
-
-  const paddedHexSig = `<${hexSig.padEnd(SIGNATURE_HEX_MAX_LEN, '0')}>`
-  const finalPdfStr =
-    pdfLatin1.slice(0, contentsStart) + paddedHexSig + pdfLatin1.slice(contentsEnd)
-
-  const finalBytes = new Uint8Array(finalPdfStr.length)
-  for (let i = 0; i < finalPdfStr.length; i++) {
-    finalBytes[i] = finalPdfStr.charCodeAt(i)
-  }
-  return finalBytes
 }

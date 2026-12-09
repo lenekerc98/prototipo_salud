@@ -5,16 +5,19 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardList,
+  FileDown,
   FlaskConical,
   FolderPlus,
   LayoutGrid,
   List,
   LogOut,
+  Pill,
   Plus,
   Printer,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Stethoscope,
   Syringe,
   UserCheck,
@@ -32,10 +35,12 @@ import type {
   AptitudeCertificate,
   EvaluationType,
   ExamOrder,
+  ExternalConsultationRecord,
   FemoEvaluation,
   UserAccount,
 } from '@/domain/types'
 import { CertificateModal } from '@/features/certificates/CertificateModal'
+import { loadSignatureConfig } from '@/features/certificates/DoctorSignatureBox'
 import {
   DayOneAntecedentsBanner,
   ExternalConsultationModal,
@@ -48,7 +53,17 @@ import {
 } from '@/features/clinical/ClinicalRecordPrintModal'
 import { FemoFormModal } from '@/features/clinical/FemoFormModal'
 import { FemoPrintModal } from '@/features/clinical/FemoPrintModal'
-import { useApp } from '@/store/AppContext'
+import { InformedConsentModal } from '@/features/clinical/InformedConsentModal'
+import { PrescriptionModal } from '@/features/clinical/PrescriptionModal'
+import {
+  generateOfficialCertHcu081Pdf,
+  generateOfficialFemo123Pdf,
+  generateOfficialHcu002Pdf,
+  generateOfficialHcu083Pdf,
+  generateOfficialLopdpAuthPdf,
+} from '@/infrastructure/mspOfficialPdfTemplates'
+import { triggerPdfDownload } from '@/infrastructure/p12PdfSigner'
+import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
 
 type OptionWindowId =
   | 'INGRESO'
@@ -135,6 +150,11 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
   const [activeCertificate, setActiveCertificate] = useState<AptitudeCertificate | null>(null)
   const [printingFemo, setPrintingFemo] = useState<FemoEvaluation | null>(null)
   const [printingRecord, setPrintingRecord] = useState<PrintableClinicalRecord | null>(null)
+  const [activePrescription, setActivePrescription] = useState<ExternalConsultationRecord | null>(
+    null,
+  )
+  const [consentModalOpen, setConsentModalOpen] = useState(false)
+  const [downloadingMspCode, setDownloadingMspCode] = useState<string | null>(null)
 
   // Reset selected collaborator if active company changes and the employee belongs to another company
   useEffect(() => {
@@ -1236,6 +1256,98 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     },
   }
 
+  async function handleDownloadOfficialMspForm(
+    code: 'HCU_123' | 'HCU_081' | 'HCU_002' | 'HCU_083' | 'LOPDP',
+  ) {
+    if (!selectedCol || !selectedComp) return
+    setDownloadingMspCode(code)
+    try {
+      const cfg = loadSignatureConfig()
+      const activeCreds = cfg.mode === 'FIRMA_EC' ? cfg.p12Creds : undefined
+      const doctorManualSig = cfg.mode === 'IMAGE' ? cfg.imageDataUrl : undefined
+      const signedAtIso = formatEcuadorIsoTimestamp(new Date())
+      const medico = {
+        name: currentUser.name,
+        specialty: currentUser.specialty ?? 'Medicina del Trabajo y Salud Ocupacional',
+        mspRegistration: currentUser.mspRegistration ?? 'MSP-1024-88914',
+      }
+      const latestColCert = [...db.certificates]
+        .filter(c => c.collaboratorId === selectedCol.id)
+        .sort((a, b) => b.issueDate.localeCompare(a.issueDate))[0]
+
+      let res: { bytes: Uint8Array; fileName: string; signed: boolean }
+      if (code === 'HCU_123') {
+        res = await generateOfficialFemo123Pdf({
+          collaborator: selectedCol,
+          company: selectedComp,
+          db,
+          evaluation: colEvaluations[0],
+          medico,
+          creds: activeCreds,
+          doctorManualSignatureDataUrl: doctorManualSig,
+          signedAtIso,
+        })
+      } else if (code === 'HCU_081') {
+        res = await generateOfficialCertHcu081Pdf({
+          collaborator: selectedCol,
+          company: selectedComp,
+          certificate: latestColCert,
+          evaluation: colEvaluations[0],
+          medico,
+          creds: activeCreds,
+          doctorManualSignatureDataUrl: doctorManualSig,
+          signedAtIso,
+        })
+      } else if (code === 'HCU_002') {
+        res = await generateOfficialHcu002Pdf({
+          collaborator: selectedCol,
+          company: selectedComp,
+          db,
+          consultation: colConsultations[0],
+          medico,
+          creds: activeCreds,
+          doctorManualSignatureDataUrl: doctorManualSig,
+          signedAtIso,
+        })
+      } else if (code === 'HCU_083') {
+        res = await generateOfficialHcu083Pdf({
+          collaborator: selectedCol,
+          company: selectedComp,
+          db,
+          medico,
+          creds: activeCreds,
+          doctorManualSignatureDataUrl: doctorManualSig,
+          signedAtIso,
+        })
+      } else {
+        res = await generateOfficialLopdpAuthPdf({
+          collaborator: selectedCol,
+          company: selectedComp,
+          medico,
+          creds: activeCreds,
+          doctorManualSignatureDataUrl: doctorManualSig,
+          signedAtIso,
+        })
+      }
+      triggerPdfDownload(res.bytes, res.fileName)
+      notify(
+        'success',
+        res.signed
+          ? 'Formato oficial MSP descargado y firmado (.p12)'
+          : 'Formato oficial MSP descargado (PDF)',
+        `${res.fileName} generado con datos actualizados de ${selectedCol.nombres} ${selectedCol.apellidos}.`,
+      )
+    } catch (err) {
+      notify(
+        'error',
+        'Error al generar PDF oficial',
+        err instanceof Error ? err.message : 'No se pudo generar el formulario MSP.',
+      )
+    } finally {
+      setDownloadingMspCode(null)
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Clean Top Navigation Bar */}
@@ -1297,6 +1409,21 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
               {selectedCol.sexo === 'M' ? 'Masculino' : 'Femenino'}
             </p>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setConsentModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-[#00529b]"
+            style={{
+              background: selectedCol.consentScan ? 'rgba(16, 185, 129, 0.10)' : 'var(--background)',
+              borderColor: selectedCol.consentScan ? '#10b981' : 'var(--border)',
+              color: selectedCol.consentScan ? '#047857' : 'var(--primary)',
+            }}
+            title="Imprimir / firmar Consentimiento Informado (LOPDP / AM 00025-2025) y subir escaneo firmado"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Consentimiento LOPDP{selectedCol.consentScan ? ' ✓' : ''}
+          </button>
         </div>
 
         <DayOneAntecedentsBanner
@@ -1306,6 +1433,78 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
           vaccinesCount={colVaccinations.length}
           consultationsCount={colConsultations.length}
         />
+
+        {/* Quick-Export Bar: 5 Official MSP 2025/2026 PDFs with live auto-carryover */}
+        <div
+          className="rounded-xl border p-3 space-y-2"
+          style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p
+              className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5"
+              style={{ color: 'var(--primary)' }}
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              Formatos Oficiales MSP 2025/2026 (PDF · arrastre automático de datos del colaborador)
+            </p>
+            <span className="text-[10px] font-semibold" style={{ color: 'var(--muted-foreground)' }}>
+              Firma .p12 automática si está vinculada · Listo para imprimir y escanear
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                {
+                  id: 'HCU_123',
+                  label: 'FEMO (HCU-123/2025)',
+                  title:
+                    'Formulario Único de Evaluación Médica Ocupacional (2 hojas A4 + exámenes Bloque J)',
+                },
+                {
+                  id: 'HCU_081',
+                  label: 'Certificado (HCU-081/2025)',
+                  title: 'Certificado de Evaluación Médica Ocupacional oficial MSP',
+                },
+                {
+                  id: 'HCU_002',
+                  label: 'Consulta Externa (HCU-002)',
+                  title:
+                    'Formulario SNS-MSP/HCU-form.002/2021 (2 hojas A4 + antecedentes arrastrados)',
+                },
+                {
+                  id: 'HCU_083',
+                  label: 'Vacunas (HCU-083)',
+                  title: 'Registro acumulado de todas las vacunas aplicadas al colaborador',
+                },
+                {
+                  id: 'LOPDP',
+                  label: 'Autorización LOPDP (AM 00025)',
+                  title: 'Autorización oficial de uso de datos y evaluación médica (2 hojas A4)',
+                },
+              ] as const
+            ).map(btn => {
+              const busy = downloadingMspCode === btn.id
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  disabled={downloadingMspCode !== null}
+                  onClick={() => void handleDownloadOfficialMspForm(btn.id)}
+                  title={btn.title}
+                  className="px-3 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors hover:border-[#00529b] disabled:opacity-50"
+                  style={{
+                    background: 'var(--card)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--foreground)',
+                  }}
+                >
+                  <FileDown className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  {busy ? 'Generando...' : btn.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
 
       {/* ═══ ALL 7 CLINICAL OPTIONS (CLICK OPENS FICHA MODAL DIRECTLY) ═══ */}
@@ -1954,6 +2153,14 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         <Printer className="w-3.5 h-3.5" />
                         {cons.signedScan ? 'Ver HCU-002 / Escaneo' : 'Firmar / Subir Escaneo'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivePrescription(cons)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pill className="w-3.5 h-3.5" />
+                        Receta (.p12)
+                      </button>
                       {cert && (
                         <button
                           type="button"
@@ -2218,7 +2425,29 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
             setPrintingRecord(null)
             setActiveCertificate(cert)
           }}
+          onOpenPrescription={cons => {
+            setPrintingRecord(null)
+            setActivePrescription(cons)
+          }}
           onClose={() => setPrintingRecord(null)}
+        />
+      )}
+
+      {activePrescription && (
+        <PrescriptionModal
+          consultation={activePrescription}
+          collaborator={selectedCol}
+          company={selectedComp}
+          onClose={() => setActivePrescription(null)}
+        />
+      )}
+
+      {consentModalOpen && (
+        <InformedConsentModal
+          collaborator={selectedCol}
+          company={selectedComp}
+          currentUser={currentUser}
+          onClose={() => setConsentModalOpen(false)}
         />
       )}
     </div>

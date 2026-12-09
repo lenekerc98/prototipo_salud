@@ -29,11 +29,13 @@ import type {
   ExternalConsultationRecord,
   FemoDiagnosis,
   FemoEvaluation,
+  PrescriptionMedication,
   UserAccount,
   VaccinationRecord,
   VitalSigns,
   WorkAccidentRecord,
 } from '@/domain/types'
+import { collectCollaboratorCarryoverProfile } from '@/infrastructure/mspOfficialPdfTemplates'
 import { useApp } from '@/store/AppContext'
 
 export const DEFAULT_CLINICAL_VITALS: VitalSigns = {
@@ -212,15 +214,14 @@ export function VitalSignsInputBlock({
           Toma Obligatoria de Signos Vitales y Antropometría
         </span>
         <span
-          className={`mono text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-            vitals.imc >= 30
+          className={`mono text-[11px] font-bold px-2.5 py-0.5 rounded-full ${vitals.imc >= 30
               ? 'badge-alto'
               : vitals.imc >= 25
                 ? 'badge-medio'
                 : vitals.imc > 0 && vitals.imc < 18.5
                   ? 'badge-bajo'
                   : 'badge-apto'
-          }`}
+            }`}
         >
           IMC: {vitals.imc} kg/m²
         </span>
@@ -855,7 +856,9 @@ export function VaccinationModal({
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [vacunaNombre, setVacunaNombre] = useState(VACCINE_OPTIONS[0])
-  const [dosis, setDosis] = useState<'1RA_DOSIS' | '2DA_DOSIS' | '3RA_DOSIS' | 'REFUERZO' | 'UNICA'>('1RA_DOSIS')
+  const [vacunaNombreManual, setVacunaNombreManual] = useState('')
+  const [dosis, setDosis] = useState<string>('1RA_DOSIS')
+  const [dosisManual, setDosisManual] = useState('')
   const [lote, setLote] = useState('LOTE-EC-2026A')
   const [laboratorioFabricante, setLaboratorioFabricante] = useState('Sanofi Pasteur / MSP PAI')
   const [fechaCaducidad, setFechaCaducidad] = useState('2027-12-31')
@@ -874,13 +877,23 @@ export function VaccinationModal({
     'Mantener esquema de vacunación ocupacional al día y reportar cualquier síntoma local.',
   )
 
+  const isCustomVaccine = vacunaNombre === 'Otra vacuna ocupacional'
+  const isCustomDose = dosis === 'OTRA'
+
   function handleFinalSubmit() {
+    const resolvedVacuna =
+      isCustomVaccine && vacunaNombreManual.trim()
+        ? vacunaNombreManual.trim()
+        : vacunaNombre
+    const resolvedDosis =
+      isCustomDose && dosisManual.trim() ? dosisManual.trim() : isCustomDose ? 'Otra dosis' : dosis
+
     const { record, certificate } = addVaccination({
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
-      vacunaNombre,
-      dosis,
+      vacunaNombre: resolvedVacuna,
+      dosis: resolvedDosis,
       lote,
       laboratorioFabricante,
       fechaCaducidad,
@@ -987,7 +1000,7 @@ export function VaccinationModal({
                   <label className="block font-bold mb-1">Dosis *</label>
                   <select
                     value={dosis}
-                    onChange={e => setDosis(e.target.value as typeof dosis)}
+                    onChange={e => setDosis(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border font-semibold"
                     style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
                   >
@@ -996,6 +1009,7 @@ export function VaccinationModal({
                     <option value="3RA_DOSIS">3ra Dosis</option>
                     <option value="REFUERZO">Refuerzo</option>
                     <option value="UNICA">Dosis Única</option>
+                    <option value="OTRA">Otra dosis (especificar manual)</option>
                   </select>
                 </div>
                 <div>
@@ -1009,6 +1023,61 @@ export function VaccinationModal({
                   />
                 </div>
               </div>
+
+              {(isCustomVaccine || isCustomDose) && (
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border p-3"
+                  style={{
+                    background: 'var(--primary-soft)',
+                    borderColor: 'rgba(0, 82, 155, 0.28)',
+                  }}
+                >
+                  {isCustomVaccine && (
+                    <div>
+                      <label
+                        className="block font-bold mb-1"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        Nombre de la Vacuna (Manual) *
+                      </label>
+                      <input
+                        required
+                        value={vacunaNombreManual}
+                        onChange={e => setVacunaNombreManual(e.target.value)}
+                        placeholder="Ej. Rabia, Meningococo, Varicela, Tifoidea..."
+                        className="w-full px-3 py-2 rounded-xl border"
+                        style={{
+                          background: 'var(--card)',
+                          borderColor: 'var(--primary)',
+                          color: 'var(--foreground)',
+                        }}
+                      />
+                    </div>
+                  )}
+                  {isCustomDose && (
+                    <div>
+                      <label
+                        className="block font-bold mb-1"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        Especificar Dosis (Manual) *
+                      </label>
+                      <input
+                        required
+                        value={dosisManual}
+                        onChange={e => setDosisManual(e.target.value)}
+                        placeholder="Ej. 4ta Dosis, 5ta Dosis, Refuerzo decenal..."
+                        className="w-full px-3 py-2 rounded-xl border"
+                        style={{
+                          background: 'var(--card)',
+                          borderColor: 'var(--primary)',
+                          color: 'var(--foreground)',
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -1150,6 +1219,7 @@ export function ExternalConsultationModal({
   vaccinesCount,
   consultationsCount,
   initialTipoAtencion = 'CONSULTA_GENERAL',
+  initialMotivo = '',
   onClose,
   onCertificateEmitted,
   onRecordCreated,
@@ -1162,23 +1232,38 @@ export function ExternalConsultationModal({
   vaccinesCount: number
   consultationsCount: number
   initialTipoAtencion?: 'CONSULTA_GENERAL' | 'ESPECIALIDAD'
+  initialMotivo?: string
   onClose: () => void
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: ExternalConsultationRecord, cert?: AptitudeCertificate) => void
 }) {
-  const { addExternalConsultation } = useApp()
+  const { db, addExternalConsultation } = useApp()
+  const carryover = collectCollaboratorCarryoverProfile(collaborator, db)
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
-  const [tipoConsulta, setTipoConsulta] = useState<'PRIMERA_VEZ' | 'SUBSECUENTE'>('PRIMERA_VEZ')
+  const [tipoConsulta, setTipoConsulta] = useState<'PRIMERA_VEZ' | 'SUBSECUENTE'>(
+    consultationsCount > 0 ? 'SUBSECUENTE' : 'PRIMERA_VEZ',
+  )
   const [tipoAtencion, setTipoAtencion] = useState<'CONSULTA_GENERAL' | 'ESPECIALIDAD'>(
     initialTipoAtencion,
   )
   const [especialidad, setEspecialidad] = useState(
     initialTipoAtencion === 'ESPECIALIDAD' ? 'Traumatología y Ortopedia' : 'Medicina General',
   )
-  const [motivoConsulta, setMotivoConsulta] = useState('')
+  const [motivoConsulta, setMotivoConsulta] = useState(initialMotivo)
   const [enfermedadActual, setEnfermedadActual] = useState('')
-  const [vitals, setVitals] = useState<VitalSigns>(DEFAULT_CLINICAL_VITALS)
+  const [vitals, setVitals] = useState<VitalSigns>(
+    carryover.latestVitals
+      ? {
+          ...DEFAULT_CLINICAL_VITALS,
+          pesoKg: carryover.latestVitals.pesoKg || DEFAULT_CLINICAL_VITALS.pesoKg,
+          tallaCm: carryover.latestVitals.tallaCm || DEFAULT_CLINICAL_VITALS.tallaCm,
+          imc: carryover.latestVitals.imc || DEFAULT_CLINICAL_VITALS.imc,
+          perimetroAbdominal:
+            carryover.latestVitals.perimetroAbdominal ?? DEFAULT_CLINICAL_VITALS.perimetroAbdominal,
+        }
+      : DEFAULT_CLINICAL_VITALS,
+  )
   const [revisionOrganosSistemas, setRevisionOrganosSistemas] = useState(
     'Órganos de los sentidos, respiratorio, cardiovascular, digestivo, urinario y neurológico sin patología aparente.',
   )
@@ -1188,14 +1273,58 @@ export function ExternalConsultationModal({
   const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>([])
   const [cieQuery, setCieQuery] = useState('')
   const [tratamientoReceta, setTratamientoReceta] = useState('')
+  const [medications, setMedications] = useState<PrescriptionMedication[]>([])
+  const [medDraft, setMedDraft] = useState<PrescriptionMedication>({
+    medicamento: '',
+    concentracion: '500 mg',
+    dosis: '1 tableta',
+    via: 'Oral (VO)',
+    frecuencia: 'Cada 8 horas',
+    duracion: '5 días',
+    indicaciones: 'Tomar después de las comidas',
+  })
+  const [signosAlarma, setSignosAlarma] = useState(
+    'Acudir a emergencias ante fiebre > 38.5 °C persistente, disnea, dolor torácico o reacción alérgica.',
+  )
+  const [requestedExamIds, setRequestedExamIds] = useState<string[]>([])
+  const [examSearchQuery, setExamSearchQuery] = useState('')
   const [diasReposo, setDiasReposo] = useState(0)
 
-  // Step 2: Ficha de Aptitud
+  // Helper to add days to an ISO date
+  function addDaysIso(isoDate: string, days: number): string {
+    const d = new Date(`${isoDate}T12:00:00`)
+    if (Number.isNaN(d.getTime())) return isoDate
+    d.setDate(d.getDate() + Math.max(0, days))
+    return d.toISOString().slice(0, 10)
+  }
+
+  // Step 2: Certificado a Emitir (Atención / Descanso Médico / Aptitud / Ninguno)
+  const [certificateChoice, setCertificateChoice] = useState<
+    'ATENCION' | 'DESCANSO_MEDICO' | 'APTITUD' | 'NINGUNO'
+  >('ATENCION')
+  const [reposoDesde, setReposoDesde] = useState(new Date().toISOString().slice(0, 10))
+  const [reposoHasta, setReposoHasta] = useState(new Date().toISOString().slice(0, 10))
+  const [tipoReposo, setTipoReposo] = useState<'ABSOLUTO' | 'RELATIVO'>('ABSOLUTO')
+  const [horaAtencion, setHoraAtencion] = useState(() => {
+    const now = new Date()
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  })
+  const [incluirCie10EnCertificado, setIncluirCie10EnCertificado] = useState(true)
   const [aptitud, setAptitud] = useState<AptitudeStatus>('APTO')
   const [detalleLimitaciones, setDetalleLimitaciones] = useState('')
   const [recomendaciones, setRecomendaciones] = useState(
     'Cumplir tratamiento prescrito en consulta externa y control según evolución clínica.',
   )
+
+  function handleDiasReposoChange(nextDays: number) {
+    const safeDays = Math.max(0, nextDays)
+    setDiasReposo(safeDays)
+    if (safeDays > 0) {
+      setCertificateChoice('DESCANSO_MEDICO')
+      setReposoDesde(date)
+      setReposoHasta(addDaysIso(date, safeDays - 1))
+    }
+  }
 
   const filteredCie = CIE10_CATALOG.filter(item => {
     const q = cieQuery.toLowerCase().trim()
@@ -1217,8 +1346,22 @@ export function ExternalConsultationModal({
       revisionOrganosSistemas,
       examenFisicoResumen,
       diagnosticos,
-      tratamientoReceta: tratamientoReceta.trim() || 'Medidas generales y control ambulatorio.',
-      diasReposo,
+      tratamientoReceta:
+        tratamientoReceta.trim() ||
+        (medications.length > 0
+          ? medications.map(m => `${m.medicamento} ${m.concentracion} (${m.dosis} ${m.frecuencia} x ${m.duracion})`).join('; ')
+          : 'Medidas generales y control ambulatorio.'),
+      medications: medications.length > 0 ? medications : undefined,
+      signosAlarma: signosAlarma.trim() || undefined,
+      requestedExamIds: requestedExamIds.length > 0 ? requestedExamIds : undefined,
+      diasReposo:
+        certificateChoice === 'DESCANSO_MEDICO' ? Math.max(1, diasReposo || 1) : diasReposo,
+      certificateChoice,
+      reposoDesde: certificateChoice === 'DESCANSO_MEDICO' ? reposoDesde : undefined,
+      reposoHasta: certificateChoice === 'DESCANSO_MEDICO' ? reposoHasta : undefined,
+      tipoReposo: certificateChoice === 'DESCANSO_MEDICO' ? tipoReposo : undefined,
+      horaAtencion,
+      incluirCie10EnCertificado,
       aptitud,
       detalleLimitaciones,
       recomendaciones,
@@ -1282,7 +1425,7 @@ export function ExternalConsultationModal({
               color: step === 'APTITUD' ? '#fff' : 'var(--foreground)',
             }}
           >
-            2. Ficha de Aptitud y Certificado Automático
+            2. Certificado a Emitir (Atención / Descanso / Aptitud)
           </button>
         </div>
 
@@ -1362,7 +1505,7 @@ export function ExternalConsultationModal({
                     type="number"
                     min={0}
                     value={diasReposo}
-                    onChange={e => setDiasReposo(Number(e.target.value))}
+                    onChange={e => handleDiasReposoChange(Number(e.target.value))}
                     className="w-full px-2.5 py-2 rounded-xl border mono"
                     style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
                   />
@@ -1467,27 +1610,411 @@ export function ExternalConsultationModal({
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">Plan Terapéutico / Prescripción (Receta)</label>
-                <textarea
-                  rows={2}
-                  value={tratamientoReceta}
-                  onChange={e => setTratamientoReceta(e.target.value)}
-                  placeholder="Ej. Paracetamol 500mg VO c/8h por 3 días, hidratación oral, signos de alarma..."
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
+              {/* RECETA MÉDICA ESTRUCTURADA (Se genera firmada electrónicamente .p12) */}
+              <div
+                className="rounded-xl border p-3.5 space-y-2.5"
+                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-extrabold text-xs" style={{ color: 'var(--primary)' }}>
+                    Bloque J · Receta Médica Electrónica ({medications.length} medicamento(s))
+                  </p>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
+                    Firma electrónica .p12
+                  </span>
+                </div>
+
+                {medications.length > 0 && (
+                  <div className="space-y-1.5">
+                    {medications.map((m, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-bold">
+                            {idx + 1}. {m.medicamento} {m.concentracion}
+                          </span>{' '}
+                          · {m.dosis} · {m.via} · {m.frecuencia} por <strong>{m.duracion}</strong>
+                          {m.indicaciones ? ` (${m.indicaciones})` : ''}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMedications(prev => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                  <input
+                    value={medDraft.medicamento}
+                    onChange={e => setMedDraft({ ...medDraft, medicamento: e.target.value })}
+                    placeholder="Medicamento (ej. Paracetamol)"
+                    className="col-span-2 px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                  <input
+                    value={medDraft.concentracion}
+                    onChange={e => setMedDraft({ ...medDraft, concentracion: e.target.value })}
+                    placeholder="500 mg"
+                    className="px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                  <input
+                    value={medDraft.dosis}
+                    onChange={e => setMedDraft({ ...medDraft, dosis: e.target.value })}
+                    placeholder="1 tableta"
+                    className="px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                  <input
+                    value={medDraft.frecuencia}
+                    onChange={e => setMedDraft({ ...medDraft, frecuencia: e.target.value })}
+                    placeholder="Cada 8h"
+                    className="px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                  <input
+                    value={medDraft.duracion}
+                    onChange={e => setMedDraft({ ...medDraft, duracion: e.target.value })}
+                    placeholder="5 días"
+                    className="px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={medDraft.indicaciones ?? ''}
+                    onChange={e => setMedDraft({ ...medDraft, indicaciones: e.target.value })}
+                    placeholder="Indicaciones adicionales (ej. Tomar después de comer)..."
+                    className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg border text-xs"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!medDraft.medicamento.trim()) return
+                      setMedications(prev => [...prev, { ...medDraft, medicamento: medDraft.medicamento.trim() }])
+                      setMedDraft(prev => ({ ...prev, medicamento: '' }))
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
+                    style={{ background: 'var(--primary)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Añadir a Receta
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <div>
+                    <label className="block font-bold mb-1 text-[11px]">
+                      Indicaciones Generales / Plan No Farmacológico
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={tratamientoReceta}
+                      onChange={e => setTratamientoReceta(e.target.value)}
+                      placeholder="Ej. Hidratación oral, dieta blanda, control en 72 horas..."
+                      className="w-full px-3 py-1.5 rounded-xl border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1 text-[11px]">Signos de Alarma (Receta)</label>
+                    <textarea
+                      rows={2}
+                      value={signosAlarma}
+                      onChange={e => setSignosAlarma(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border text-xs"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SOLICITUD DE EXÁMENES COMPLEMENTARIOS (El médico selecciona del catálogo de pruebas) */}
+              <div
+                className="rounded-xl border p-3.5 space-y-2"
+                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-extrabold text-xs" style={{ color: 'var(--accent)' }}>
+                    Solicitar Exámenes / Pruebas Complementarias ({requestedExamIds.length} seleccionadas)
+                  </p>
+                  <input
+                    value={examSearchQuery}
+                    onChange={e => setExamSearchQuery(e.target.value)}
+                    placeholder="Filtrar pruebas del catálogo..."
+                    className="px-2.5 py-1 rounded-lg border text-[11px] w-48"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto">
+                  {db.examCatalog
+                    .filter(ex => {
+                      const q = examSearchQuery.toLowerCase().trim()
+                      if (!q) return true
+                      return (
+                        ex.name.toLowerCase().includes(q) ||
+                        ex.code.toLowerCase().includes(q) ||
+                        ex.category.toLowerCase().includes(q)
+                      )
+                    })
+                    .map(ex => {
+                      const checked = requestedExamIds.includes(ex.id)
+                      return (
+                        <label
+                          key={ex.id}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer"
+                          style={{
+                            background: checked ? 'var(--primary-soft)' : 'var(--card)',
+                            borderColor: checked ? 'var(--primary)' : 'var(--border)',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setRequestedExamIds(prev =>
+                                checked ? prev.filter(id => id !== ex.id) : [...prev, ex.id],
+                              )
+                            }
+                            className="accent-[#00529b]"
+                          />
+                          <span className="truncate font-medium">
+                            <span className="mono font-bold mr-1" style={{ color: 'var(--primary)' }}>
+                              {ex.code}
+                            </span>
+                            {ex.name}
+                          </span>
+                        </label>
+                      )
+                    })}
+                </div>
               </div>
             </>
           ) : (
-            <AptitudeStepBlock
-              aptitud={aptitud}
-              setAptitud={setAptitud}
-              detalleLimitaciones={detalleLimitaciones}
-              setDetalleLimitaciones={setDetalleLimitaciones}
-              recomendaciones={recomendaciones}
-              setRecomendaciones={setRecomendaciones}
-            />
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <p
+                  className="text-[11px] font-extrabold uppercase tracking-wider"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  ¿Qué tipo de certificado deseas emitir con esta consulta?
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'ATENCION' as const,
+                        title: 'Certificado de Atención',
+                        desc: 'Constancia de asistencia a consulta médica (fecha y hora)',
+                      },
+                      {
+                        id: 'DESCANSO_MEDICO' as const,
+                        title: 'Certificado de Descanso',
+                        desc: 'Prescripción de reposo médico (días, desde/hasta, IESS)',
+                      },
+                      {
+                        id: 'APTITUD' as const,
+                        title: 'Certificado de Aptitud',
+                        desc: 'Dictamen ocupacional (Apto / Observación / Limitaciones)',
+                      },
+                      {
+                        id: 'NINGUNO' as const,
+                        title: 'Solo Historia Clínica',
+                        desc: 'Guardar HCU-002 sin emitir certificado adicional',
+                      },
+                    ] as const
+                  ).map(opt => {
+                    const active = certificateChoice === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setCertificateChoice(opt.id)
+                          if (opt.id === 'DESCANSO_MEDICO' && diasReposo < 1) {
+                            handleDiasReposoChange(1)
+                          }
+                        }}
+                        className="p-3 rounded-xl border text-left cursor-pointer transition-all"
+                        style={{
+                          background: active ? 'var(--primary-soft)' : 'var(--background)',
+                          borderColor: active ? 'var(--primary)' : 'var(--border)',
+                        }}
+                      >
+                        <p
+                          className="font-extrabold text-xs"
+                          style={{ color: active ? 'var(--primary)' : 'var(--foreground)' }}
+                        >
+                          {opt.title}
+                        </p>
+                        <p
+                          className="text-[10.5px] mt-0.5 leading-snug"
+                          style={{ color: 'var(--muted-foreground)' }}
+                        >
+                          {opt.desc}
+                        </p>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {certificateChoice === 'ATENCION' && (
+                <div
+                  className="rounded-xl border p-4 space-y-3"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <p className="font-extrabold text-xs" style={{ color: 'var(--primary)' }}>
+                    Datos del Certificado Médico de Atención
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold mb-1">Hora de Atención</label>
+                      <input
+                        type="time"
+                        value={horaAtencion}
+                        onChange={e => setHoraAtencion(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border mono"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Especialidad que Certifica</label>
+                      <input
+                        readOnly
+                        value={tipoAtencion === 'CONSULTA_GENERAL' ? 'Medicina General' : especialidad}
+                        className="w-full px-3 py-2 rounded-xl border opacity-80"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">Recomendaciones / Indicaciones</label>
+                    <textarea
+                      rows={2}
+                      value={recomendaciones}
+                      onChange={e => setRecomendaciones(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {certificateChoice === 'DESCANSO_MEDICO' && (
+                <div
+                  className="rounded-xl border p-4 space-y-3"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <p className="font-extrabold text-xs text-amber-700">
+                    Datos del Certificado Médico de Descanso / Reposo (RRHH / IESS)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block font-bold mb-1">Días de Descanso *</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={Math.max(1, diasReposo || 1)}
+                        onChange={e => {
+                          const d = Math.max(1, Number(e.target.value) || 1)
+                          setDiasReposo(d)
+                          setReposoHasta(addDaysIso(reposoDesde, d - 1))
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border mono font-bold"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Desde *</label>
+                      <input
+                        type="date"
+                        value={reposoDesde}
+                        onChange={e => {
+                          setReposoDesde(e.target.value)
+                          setReposoHasta(addDaysIso(e.target.value, Math.max(1, diasReposo || 1) - 1))
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl border mono"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Hasta *</label>
+                      <input
+                        type="date"
+                        value={reposoHasta}
+                        onChange={e => setReposoHasta(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-xl border mono"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Tipo de Reposo</label>
+                      <select
+                        value={tipoReposo}
+                        onChange={e => setTipoReposo(e.target.value as 'ABSOLUTO' | 'RELATIVO')}
+                        className="w-full px-2.5 py-2 rounded-xl border font-bold"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                      >
+                        <option value="ABSOLUTO">Reposo Absoluto</option>
+                        <option value="RELATIVO">Reposo Relativo</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 font-bold cursor-pointer text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={incluirCie10EnCertificado}
+                      onChange={e => setIncluirCie10EnCertificado(e.target.checked)}
+                      className="accent-[#00529b]"
+                    />
+                    Incluir código diagnóstico CIE-10 en el Certificado de Descanso (requerido para
+                    validación IESS)
+                  </label>
+                  <div>
+                    <label className="block font-bold mb-1">Indicaciones durante el Reposo</label>
+                    <textarea
+                      rows={2}
+                      value={recomendaciones}
+                      onChange={e => setRecomendaciones(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {certificateChoice === 'APTITUD' && (
+                <AptitudeStepBlock
+                  aptitud={aptitud}
+                  setAptitud={setAptitud}
+                  detalleLimitaciones={detalleLimitaciones}
+                  setDetalleLimitaciones={setDetalleLimitaciones}
+                  recomendaciones={recomendaciones}
+                  setRecomendaciones={setRecomendaciones}
+                />
+              )}
+
+              {certificateChoice === 'NINGUNO' && (
+                <div
+                  className="rounded-xl border p-4 text-xs"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+                >
+                  Se guardará únicamente la <strong>Ficha de Consulta Externa (HCU-002)</strong> en
+                  el Historial Clínico, lista para descargar firmada (`.p12`) y subir el escaneo del
+                  atendido, sin emitir certificado adicional.
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -1511,7 +2038,7 @@ export function ExternalConsultationModal({
               style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
             >
               <ClipboardCheck className="w-4 h-4" />
-              Continuar a Ficha de Aptitud y Certificado →
+              Continuar a Certificado (Atención / Descanso / Aptitud) →
             </button>
           ) : (
             <button
@@ -1521,7 +2048,13 @@ export function ExternalConsultationModal({
               style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
             >
               <CheckCircle2 className="w-4 h-4" />
-              Guardar Consulta HCU-002 y Emitir Certificado de Aptitud
+              {certificateChoice === 'DESCANSO_MEDICO'
+                ? `Guardar HCU-002 y Emitir Certificado de Descanso (${Math.max(1, diasReposo || 1)} d)`
+                : certificateChoice === 'ATENCION'
+                  ? 'Guardar HCU-002 y Emitir Certificado de Atención'
+                  : certificateChoice === 'APTITUD'
+                    ? 'Guardar HCU-002 y Emitir Certificado de Aptitud'
+                    : 'Guardar Consulta HCU-002 (Sin Certificado)'}
             </button>
           )}
         </div>

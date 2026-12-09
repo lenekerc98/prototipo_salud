@@ -14,7 +14,10 @@ import {
 } from '@/features/certificates/DoctorSignatureBox'
 import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
 import {
-  generateAndSignPadesPdf,
+  generateOfficialCertHcu081Pdf,
+} from '@/infrastructure/mspOfficialPdfTemplates'
+import {
+  triggerPdfDownload,
   type SignedDocumentPayload,
 } from '@/infrastructure/p12PdfSigner'
 import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
@@ -27,59 +30,139 @@ interface Props {
 export function CertificateModal({ certificate, onClose }: Props) {
   const { db } = useApp()
   const liveCert = db.certificates.find(c => c.id === certificate.id) ?? certificate
+  const certKind = liveCert.certificateKind ?? 'APTITUD'
+  const isDescanso = certKind === 'DESCANSO_MEDICO'
+  const isAtencion = certKind === 'ATENCION'
   const apt = APTITUDE_META[liveCert.aptitud]
   const evalMeta = EVALUATION_TYPE_META[liveCert.evaluationType]
   const [signingTop, setSigningTop] = useState(false)
 
+  const headerTitle = isDescanso
+    ? 'CERTIFICADO MÉDICO DE DESCANSO / REPOSO'
+    : isAtencion
+      ? 'CERTIFICADO MÉDICO DE ATENCIÓN'
+      : 'CERTIFICADO DE EVALUACIÓN MÉDICA OCUPACIONAL'
+
+  const headerSubtitle = isDescanso
+    ? `${BRAND_NAME} · Prescripción de Reposo Médico · Válido para RRHH / IESS`
+    : isAtencion
+      ? `${BRAND_NAME} · Constancia de Asistencia a Consulta Externa (${liveCert.medicoEspecialidad})`
+      : `${BRAND_NAME} · ${MSP_AGREEMENT_LABEL} · Anexo Certificado de Aptitud`
+
+  const pdfExtraLines: { label: string; value: string }[] | undefined = isDescanso
+    ? [
+        {
+          label: 'Prescripcion de Reposo',
+          value: `${liveCert.diasReposo ?? 1} dia(s) de REPOSO ${liveCert.tipoReposo ?? 'ABSOLUTO'} · Desde: ${liveCert.reposoDesde ?? liveCert.issueDate} hasta: ${liveCert.reposoHasta ?? liveCert.validUntil}`,
+        },
+        ...(liveCert.diagnosticoCertificado
+          ? [{ label: 'Diagnostico CIE-10', value: liveCert.diagnosticoCertificado }]
+          : []),
+      ]
+    : isAtencion
+      ? [
+          {
+            label: 'Constancia de Atencion',
+            value: `Asistio a consulta medica el ${liveCert.issueDate}${liveCert.horaAtencion ? ` a las ${liveCert.horaAtencion}` : ''} (${liveCert.medicoEspecialidad}).`,
+          },
+        ]
+      : undefined
+
   const signedPdfPayload: Omit<SignedDocumentPayload, 'signedAtIso'> = {
     documentType: 'CERTIFICADO_APTITUD',
-    folio: certificate.folio,
-    verificationCode: certificate.verificationCode,
-    companyName: certificate.companyName,
-    companyRuc: certificate.companyRuc,
-    companyCiiu: certificate.companyCiiu,
-    sucursal: certificate.sucursal,
-    evaluationTypeLabel: evalMeta.short.toUpperCase(),
-    collaboratorFullName: certificate.collaboratorFullName,
-    collaboratorCedula: certificate.collaboratorCedula,
-    collaboratorSex: certificate.collaboratorSex === 'M' ? 'Masculino' : 'Femenino',
-    puestoTrabajo: certificate.puestoTrabajo,
-    area: certificate.area,
-    aptitudLabel: apt.label,
-    detalleLimitaciones: certificate.detalleLimitaciones,
-    recomendaciones: certificate.recomendacionesEmpresa,
-    eppList: certificate.eppRecomendado,
-    medicoNombre: certificate.medicoNombre,
-    medicoEspecialidad: certificate.medicoEspecialidad,
-    medicoMsp: certificate.medicoMsp,
+    documentTitle: headerTitle,
+    documentSubtitle: headerSubtitle,
+    extraLines: pdfExtraLines,
+    folio: liveCert.folio,
+    verificationCode: liveCert.verificationCode,
+    companyName: liveCert.companyName,
+    companyRuc: liveCert.companyRuc,
+    companyCiiu: liveCert.companyCiiu,
+    sucursal: liveCert.sucursal,
+    evaluationTypeLabel: isDescanso
+      ? `DESCANSO MEDICO (${liveCert.diasReposo ?? 1} DIA(S))`
+      : isAtencion
+        ? 'ATENCION MEDICA'
+        : evalMeta.short.toUpperCase(),
+    collaboratorFullName: liveCert.collaboratorFullName,
+    collaboratorCedula: liveCert.collaboratorCedula,
+    collaboratorSex: liveCert.collaboratorSex === 'M' ? 'Masculino' : 'Femenino',
+    puestoTrabajo: liveCert.puestoTrabajo,
+    area: liveCert.area,
+    aptitudLabel: isDescanso
+      ? `DESCANSO MEDICO: ${liveCert.diasReposo ?? 1} DIA(S) (${liveCert.tipoReposo ?? 'ABSOLUTO'})`
+      : isAtencion
+        ? 'ASISTENCIA A ATENCION MEDICA CERTIFICADA'
+        : apt.label,
+    detalleLimitaciones: isDescanso
+      ? `Reposo ${liveCert.tipoReposo ?? 'ABSOLUTO'} desde ${liveCert.reposoDesde ?? liveCert.issueDate} hasta ${liveCert.reposoHasta ?? liveCert.validUntil}.`
+      : isAtencion
+        ? `Atencion brindada en ${liveCert.medicoEspecialidad} el ${liveCert.issueDate}${liveCert.horaAtencion ? ` (${liveCert.horaAtencion})` : ''}.`
+        : liveCert.detalleLimitaciones,
+    recomendaciones: liveCert.recomendacionesEmpresa,
+    eppList: liveCert.eppRecomendado,
+    medicoNombre: liveCert.medicoNombre,
+    medicoEspecialidad: liveCert.medicoEspecialidad,
+    medicoMsp: liveCert.medicoMsp,
   }
 
   async function handleTopDownloadSignedPdf() {
     const cfg = loadSignatureConfig()
-    if (!cfg.p12Creds) {
-      window.dispatchEvent(new CustomEvent('salud123-open-p12-modal'))
-      return
-    }
     setSigningTop(true)
     try {
-      const pdfBytes = await generateAndSignPadesPdf(
-        {
-          ...signedPdfPayload,
-          signedAtIso: certificate.signedAt || formatEcuadorIsoTimestamp(new Date()),
+      const liveCol = db.collaborators.find(c => c.id === liveCert.collaboratorId) ?? {
+        id: liveCert.collaboratorId,
+        companyId: liveCert.companyId,
+        cedula: liveCert.collaboratorCedula,
+        nombres: liveCert.collaboratorFullName.split(' ').slice(0, 2).join(' '),
+        apellidos: liveCert.collaboratorFullName.split(' ').slice(2).join(' '),
+        fechaNacimiento: '1990-01-01',
+        sexo: liveCert.collaboratorSex,
+        telefono: '',
+        email: '',
+        area: liveCert.area,
+        puestoTrabajo: liveCert.puestoTrabajo,
+        ciuo: 'N/A',
+        fechaIngresoEmpresa: liveCert.issueDate,
+        grupoPrioritario: 'Ninguno',
+        tipoSangre: 'O+',
+        estadoLaboral: 'ACTIVO' as const,
+        alergias: 'Ninguna',
+        createdAt: liveCert.issueDate,
+      }
+      const liveComp = db.companies.find(c => c.id === liveCert.companyId) ?? {
+        id: liveCert.companyId,
+        ruc: liveCert.companyRuc,
+        razonSocial: liveCert.companyName,
+        ciiu: liveCert.companyCiiu,
+        actividadEconomica: '',
+        ciudad: 'Guayaquil',
+        direccion: '',
+        contactoNombre: '',
+        contactoEmail: '',
+        telefono: '',
+        sucursalVeris: liveCert.sucursal,
+        activa: true,
+        createdAt: liveCert.issueDate,
+      }
+      const linkedEval = db.evaluations.find(e => e.id === liveCert.femoId)
+      const { bytes, fileName } = await generateOfficialCertHcu081Pdf({
+        collaborator: liveCol,
+        company: liveComp,
+        certificate: liveCert,
+        evaluation: linkedEval,
+        medico: {
+          name: liveCert.medicoNombre,
+          specialty: liveCert.medicoEspecialidad,
+          mspRegistration: liveCert.medicoMsp,
         },
-        cfg.p12Creds,
-      )
-      const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${certificate.folio}-firmado.pdf`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+        creds: cfg.mode === 'FIRMA_EC' ? cfg.p12Creds : undefined,
+        doctorManualSignatureDataUrl: cfg.mode === 'IMAGE' ? cfg.imageDataUrl : undefined,
+        signedAtIso: liveCert.signedAt || formatEcuadorIsoTimestamp(new Date()),
+      })
+      triggerPdfDownload(bytes, fileName)
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Error al generar PDF firmado.')
+      window.alert(err instanceof Error ? err.message : 'Error al generar Certificado Oficial PDF.')
     } finally {
       setSigningTop(false)
     }
@@ -108,7 +191,7 @@ export function CertificateModal({ certificate, onClose }: Props) {
               title="Descarga el PDF firmado criptográficamente con tu archivo .p12 (PAdES) para validarlo en FirmaEC 5.3.0"
             >
               <FileDown className="w-3.5 h-3.5" />
-              {signingTop ? 'Firmando PDF...' : 'Descargar PDF Firmado (.p12 FirmaEC)'}
+              {signingTop ? 'Generando PDF Oficial...' : 'Descargar Certificado Oficial (HCU-081 PDF)'}
             </button>
             <button
               type="button"
@@ -134,7 +217,13 @@ export function CertificateModal({ certificate, onClose }: Props) {
         <SignedScanUploadBox
           targetType="CERTIFICADO"
           recordId={liveCert.id}
-          documentLabel="el Certificado de Aptitud"
+          documentLabel={
+            isDescanso
+              ? 'el Certificado de Descanso Médico'
+              : isAtencion
+                ? 'el Certificado Médico de Atención'
+                : 'el Certificado de Aptitud'
+          }
           currentScan={liveCert.signedScan}
           signingPdf={signingTop}
           onDownloadSignedPdf={() => void handleTopDownloadSignedPdf()}
@@ -159,11 +248,9 @@ export function CertificateModal({ certificate, onClose }: Props) {
                   REPÚBLICA DEL ECUADOR · MINISTERIO DE SALUD PÚBLICA
                 </p>
                 <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#00529b] leading-tight">
-                  CERTIFICADO DE EVALUACIÓN MÉDICA OCUPACIONAL
+                  {headerTitle}
                 </h1>
-                <p className="text-[11px] text-slate-600">
-                  {BRAND_NAME} · {MSP_AGREEMENT_LABEL} · Anexo Certificado de Aptitud
-                </p>
+                <p className="text-[11px] text-slate-600">{headerSubtitle}</p>
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -251,82 +338,129 @@ export function CertificateModal({ certificate, onClose }: Props) {
             </div>
           </div>
 
-          {/* Section C: Concepto de Aptitud Médica */}
+          {/* Section C: Concepto de Aptitud / Descanso Médico / Constancia de Atención */}
           <div className="print-avoid-break rounded-xl border-2 border-slate-300 overflow-hidden">
             <div className="print-keep-colors bg-slate-100 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
-                C. Concepto de Aptitud Médica Laboral ({evalMeta.label})
+                {isDescanso
+                  ? 'C. Certificación de Descanso / Reposo Médico'
+                  : isAtencion
+                    ? 'C. Constancia de Atención Médica'
+                    : `C. Concepto de Aptitud Médica Laboral (${evalMeta.label})`}
               </span>
-              <span className="text-[10px] mono text-slate-500">Ref. FEMO: {certificate.femoId}</span>
+              <span className="text-[10px] mono text-slate-500">Ref.: {liveCert.femoId}</span>
             </div>
             <div className="p-4 space-y-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(
-                  statusKey => {
-                    const meta = APTITUDE_META[statusKey]
-                    const selected = certificate.aptitud === statusKey
-                    return (
-                      <div
-                        key={statusKey}
-                        className="print-keep-colors rounded-lg border p-2.5 text-center transition-all"
-                        style={{
-                          background: selected ? meta.bgPrint : '#f8fafc',
-                          borderColor: selected ? meta.color : '#e2e8f0',
-                          borderWidth: selected ? '2px' : '1px',
-                        }}
-                      >
-                        <div className="flex items-center justify-center gap-1">
-                          {selected && (
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: meta.color }} />
-                          )}
-                          <span
-                            className="text-[10px] font-extrabold uppercase tracking-wide"
-                            style={{ color: selected ? meta.color : '#94a3b8' }}
+              {isDescanso ? (
+                <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-2 text-xs">
+                  <p className="font-display text-sm sm:text-base font-extrabold text-amber-900">
+                    SE PRESCRIBE DESCANSO MÉDICO POR {liveCert.diasReposo ?? 1} DÍA(S) · REPOSO{' '}
+                    {liveCert.tipoReposo ?? 'ABSOLUTO'}
+                  </p>
+                  <p className="mono font-bold text-slate-800">
+                    DESDE: {liveCert.reposoDesde ?? liveCert.issueDate} &nbsp;·&nbsp; HASTA:{' '}
+                    {liveCert.reposoHasta ?? liveCert.validUntil}
+                  </p>
+                  {liveCert.diagnosticoCertificado && (
+                    <p className="text-slate-800">
+                      <strong>Diagnóstico CIE-10:</strong> {liveCert.diagnosticoCertificado}
+                    </p>
+                  )}
+                  <p className="text-slate-700 pt-1 border-t border-amber-200">
+                    <strong>Indicaciones médicas:</strong> {liveCert.recomendacionesEmpresa}
+                  </p>
+                </div>
+              ) : isAtencion ? (
+                <div className="rounded-xl border-2 border-[#00529b]/40 bg-sky-50 p-4 space-y-2 text-xs">
+                  <p className="font-display text-sm font-extrabold text-[#00529b]">
+                    SE CERTIFICA QUE EL/LA COLABORADOR(A) ASISTIÓ A ATENCIÓN MÉDICA
+                  </p>
+                  <p className="text-slate-800">
+                    Fecha de atención: <strong className="mono">{liveCert.issueDate}</strong>
+                    {liveCert.horaAtencion ? (
+                      <>
+                        {' '}
+                        · Hora: <strong className="mono">{liveCert.horaAtencion}</strong>
+                      </>
+                    ) : null}{' '}
+                    · Servicio: <strong>{liveCert.medicoEspecialidad}</strong>
+                  </p>
+                  <p className="text-slate-700 pt-1 border-t border-sky-200">
+                    <strong>Indicaciones / Recomendaciones:</strong>{' '}
+                    {liveCert.recomendacionesEmpresa}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(
+                      statusKey => {
+                        const meta = APTITUDE_META[statusKey]
+                        const selected = liveCert.aptitud === statusKey
+                        return (
+                          <div
+                            key={statusKey}
+                            className="print-keep-colors rounded-lg border p-2.5 text-center transition-all"
+                            style={{
+                              background: selected ? meta.bgPrint : '#f8fafc',
+                              borderColor: selected ? meta.color : '#e2e8f0',
+                              borderWidth: selected ? '2px' : '1px',
+                            }}
                           >
-                            {meta.label}
-                          </span>
+                            <div className="flex items-center justify-center gap-1">
+                              {selected && (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: meta.color }} />
+                              )}
+                              <span
+                                className="text-[10px] font-extrabold uppercase tracking-wide"
+                                style={{ color: selected ? meta.color : '#94a3b8' }}
+                              >
+                                {meta.label}
+                              </span>
+                            </div>
+                          </div>
+                        )
+                      },
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-slate-500">
+                        Detalle de Observaciones / Limitaciones Laborales
+                      </p>
+                      <p className="text-slate-800 mt-0.5 leading-relaxed">
+                        {liveCert.detalleLimitaciones}
+                      </p>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">
+                        Recomendaciones Preventivas para el Empleador y Colaborador
+                      </p>
+                      <p className="text-slate-800 mt-0.5 leading-relaxed">
+                        {liveCert.recomendacionesEmpresa}
+                      </p>
+                    </div>
+                    {liveCert.eppRecomendado.length > 0 && (
+                      <div className="pt-2 border-t border-slate-200">
+                        <p className="text-[10px] font-bold uppercase text-slate-500 mb-1">
+                          Equipo de Protección Personal (EPP) Sugerido
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {liveCert.eppRecomendado.map(epp => (
+                            <span
+                              key={epp}
+                              className="print-keep-colors text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-[#00529b] border border-sky-200"
+                            >
+                              {epp}
+                            </span>
+                          ))}
                         </div>
                       </div>
-                    )
-                  },
-                )}
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-2">
-                <div>
-                  <p className="text-[10px] font-bold uppercase text-slate-500">
-                    Detalle de Observaciones / Limitaciones Laborales
-                  </p>
-                  <p className="text-slate-800 mt-0.5 leading-relaxed">
-                    {certificate.detalleLimitaciones}
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-200">
-                  <p className="text-[10px] font-bold uppercase text-slate-500">
-                    Recomendaciones Preventivas para el Empleador y Colaborador
-                  </p>
-                  <p className="text-slate-800 mt-0.5 leading-relaxed">
-                    {certificate.recomendacionesEmpresa}
-                  </p>
-                </div>
-                {certificate.eppRecomendado.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200">
-                    <p className="text-[10px] font-bold uppercase text-slate-500 mb-1">
-                      Equipo de Protección Personal (EPP) Sugerido
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {certificate.eppRecomendado.map(epp => (
-                        <span
-                          key={epp}
-                          className="print-keep-colors text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-[#00529b] border border-sky-200"
-                        >
-                          {epp}
-                        </span>
-                      ))}
-                    </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
             </div>
           </div>
 
