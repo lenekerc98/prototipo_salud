@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { getCompanyDisplayName } from '@/domain/catalogs'
 import type { Company, UserAccount } from '@/domain/types'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   currentUser: UserAccount

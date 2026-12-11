@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { BarChart3, Download, ShieldCheck, Activity, Upload } from 'lucide-react'
 import { getCompanyDisplayName, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 export function AuditComplianceView() {
   const { db, exportDatabaseBackupJson, importDatabaseBackupJson } = useApp()

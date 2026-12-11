@@ -11,9 +11,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { ScannedSignedDocument } from '@/domain/types'
-import { loadSignatureConfig } from '@/features/certificates/DoctorSignatureBox'
-import { ManualSignaturePadModal } from '@/features/clinical/ManualSignaturePadModal'
-import { useApp } from '@/store/AppContext'
+import { loadSignatureConfig } from '@/features/signatures/DoctorSignatureBox'
+import { ManualSignaturePadModal } from '@/shared/components/ManualSignaturePadModal'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   targetType: 'FEMO' | 'ACCIDENTE' | 'VACUNA' | 'CONSULTA' | 'CERTIFICADO' | 'CONSENTIMIENTO'

@@ -8,7 +8,7 @@ import type {
   PhysicalRegionKey,
   RoleDefinition,
   UserRole,
-} from './types'
+} from '@/domain/types'
 
 export const BRAND_NAME = 'Centro Médico CERO'
 export const BRAND_SUBTITLE = 'Rehabilitación Osteomuscular & Salud Ocupacional · ENLA S.A.'

@@ -23,22 +23,22 @@ import type {
 import {
   DoctorSignatureBox,
   loadSignatureConfig,
-} from '@/features/certificates/DoctorSignatureBox'
+} from '@/features/signatures/DoctorSignatureBox'
 import {
   MspHcu002GridSheet,
   MspHcu083GridSheet,
-} from '@/features/clinical/MspOfficialGridPreview'
-import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
+} from '@/features/medical-records/pdf/MspOfficialGridPreview'
+import { SignedScanUploadBox } from '@/features/signatures/SignedScanUploadBox'
 import {
   generateOfficialHcu002Pdf,
   generateOfficialHcu083Pdf,
-} from '@/infrastructure/mspOfficialPdfTemplates'
+} from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
 import {
   generateAndSignPadesPdf,
   triggerPdfDownload,
   type SignedDocumentPayload,
-} from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
+} from '@/shared/lib/p12PdfSigner'
+import { formatEcuadorIsoTimestamp, useApp } from '@/app/providers/AppContext'
 
 export type PrintableClinicalRecord =
   | { kind: 'ACCIDENTE'; record: WorkAccidentRecord }

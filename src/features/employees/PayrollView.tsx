@@ -28,8 +28,8 @@ import {
   getDemoBulkPayrollSample,
   parsePayrollFile,
   type ParsedPayrollRow,
-} from '@/infrastructure/payrollParser'
-import { useApp } from '@/store/AppContext'
+} from '@/features/employees/services/payrollParser'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   currentUser: UserAccount

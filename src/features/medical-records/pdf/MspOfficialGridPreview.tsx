@@ -20,7 +20,7 @@ import type {
 import {
   collectCollaboratorCarryoverProfile,
   splitCollaboratorNames,
-} from '@/infrastructure/mspOfficialPdfTemplates'
+} from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SHARED OFFICIAL ECUADOR MSP TABLE / GRID PRIMITIVES (matches PDF 1:1)

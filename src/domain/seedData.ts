@@ -1,5 +1,5 @@
-import { createDefaultPhysicalExam, EXAM_CATALOG } from './catalogs'
-import type { AppDatabase } from './types'
+import { createDefaultPhysicalExam, EXAM_CATALOG } from '@/domain/catalogs'
+import type { AppDatabase } from '@/domain/types'
 
 export function createSeedDatabase(): AppDatabase {
   const normalPhysical = createDefaultPhysicalExam()

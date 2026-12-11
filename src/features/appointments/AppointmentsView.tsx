@@ -19,14 +19,14 @@ import type {
   MedicalAppointment,
   UserAccount,
 } from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
-import { ExternalConsultationModal } from '@/features/clinical/ClinicalHistoryRecordsModals'
+import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
+import { ExternalConsultationModal } from '@/features/medical-records/components/ClinicalHistoryRecordsModals'
 import {
   ClinicalRecordPrintModal,
   type PrintableClinicalRecord,
-} from '@/features/clinical/ClinicalRecordPrintModal'
-import { PrescriptionModal } from '@/features/clinical/PrescriptionModal'
-import { useApp } from '@/store/AppContext'
+} from '@/features/medical-records/components/ClinicalRecordPrintModal'
+import { PrescriptionModal } from '@/features/medical-records/components/PrescriptionModal'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   currentUser: UserAccount

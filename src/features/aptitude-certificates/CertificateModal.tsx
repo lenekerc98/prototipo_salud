@@ -6,12 +6,12 @@ import type { AptitudeCertificate, Collaborator, Company } from '@/domain/types'
 import {
   DoctorSignatureBox,
   loadSignatureConfig,
-} from '@/features/certificates/DoctorSignatureBox'
-import { MspCertHcu081GridSheet } from '@/features/clinical/MspOfficialGridPreview'
-import { SignedScanUploadBox } from '@/features/clinical/SignedScanUploadBox'
-import { generateOfficialCertHcu081Pdf } from '@/infrastructure/mspOfficialPdfTemplates'
-import { triggerPdfDownload, type SignedDocumentPayload } from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
+} from '@/features/signatures/DoctorSignatureBox'
+import { MspCertHcu081GridSheet } from '@/features/medical-records/pdf/MspOfficialGridPreview'
+import { SignedScanUploadBox } from '@/features/signatures/SignedScanUploadBox'
+import { generateOfficialCertHcu081Pdf } from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
+import { triggerPdfDownload, type SignedDocumentPayload } from '@/shared/lib/p12PdfSigner'
+import { formatEcuadorIsoTimestamp, useApp } from '@/app/providers/AppContext'
 
 interface Props {
   certificate: AptitudeCertificate

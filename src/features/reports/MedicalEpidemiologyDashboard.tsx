@@ -24,7 +24,7 @@ import {
 import { APTITUDE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import { evaluateExamResult, evaluateVitalSignsAlerts } from '@/domain/examEvaluator'
 import type { Collaborator, Company, ExamAlertLevel, UserAccount, VitalSigns } from '@/domain/types'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 type OptionCategory =
   | 'ALL'

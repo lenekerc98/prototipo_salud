@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download, FileCheck2, LayoutGrid, List, Printer, Search, ShieldCheck } from 'lucide-react'
 import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import type { AptitudeCertificate, CertificateKind, UserAccount } from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
-import { useApp } from '@/store/AppContext'
+import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
+import { useApp } from '@/app/providers/AppContext'
 
 export function CertificatesListView({
   currentUser,

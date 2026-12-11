@@ -15,12 +15,12 @@ import {
   CheckCircle2,
   Clock,
 } from 'lucide-react'
-import { BrandLogo } from '@/components/BrandMark'
+import { BrandLogo } from '@/shared/components/BrandMark'
 import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
 import type { AptitudeCertificate, ExternalConsultationRecord } from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
-import { PrescriptionModal } from '@/features/clinical/PrescriptionModal'
-import { useApp } from '@/store/AppContext'
+import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
+import { PrescriptionModal } from '@/features/medical-records/components/PrescriptionModal'
+import { useApp } from '@/app/providers/AppContext'
 
 export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string }) {
   const { db, theme, toggleTheme, logout, addAppointment } = useApp()

@@ -25,7 +25,7 @@ import {
   signPdfDocumentWithP12,
   toWinAnsiSafe,
   type UnlockedP12Credentials,
-} from '@/infrastructure/p12PdfSigner'
+} from '@/shared/lib/p12PdfSigner'
 
 /* ═══════════════════════════════════════════════════════════════════════════
    1. AUTOMATIC LIVE COLLABORATOR DATA CARRYOVER ENGINE

@@ -20,7 +20,7 @@ import {
   calculateImc,
   CIE10_CATALOG,
 } from '@/domain/catalogs'
-import { LAB_ORDER_SECTIONS, PHYSIO_PLAN_GROUPS } from '@/domain/clinicalOrdersCatalog'
+import { LAB_ORDER_SECTIONS, PHYSIO_PLAN_GROUPS } from '@/features/medical-records/catalogs/clinicalOrdersCatalog'
 import { ALERT_LEVEL_META, evaluateVitalSignsAlerts } from '@/domain/examEvaluator'
 import type {
   AptitudeCertificate,
@@ -36,8 +36,9 @@ import type {
   VitalSigns,
   WorkAccidentRecord,
 } from '@/domain/types'
-import { collectCollaboratorCarryoverProfile } from '@/infrastructure/mspOfficialPdfTemplates'
-import { useApp } from '@/store/AppContext'
+import { collectCollaboratorCarryoverProfile } from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
+import { Hcu077AntecedentsDetail } from '@/features/medical-records/components/Hcu077AntecedentsDetail'
+import { useApp } from '@/app/providers/AppContext'
 
 export const DEFAULT_CLINICAL_VITALS: VitalSigns = {
   presionArterial: '118/76',
@@ -97,6 +98,10 @@ export function DayOneAntecedentsBanner({
   )
   const dayOneFemo =
     sortedAsc.find(e => e.evaluationType === 'INGRESO') ?? sortedAsc[0] ?? null
+  // Antecedentes más actualizados (la última ficha que los registró en formato HCU-077 completo)
+  const latestDetailedFemo =
+    [...sortedAsc].reverse().find(e => e.hcu077) ?? sortedAsc[sortedAsc.length - 1] ?? null
+  const [showFull, setShowFull] = useState(false)
 
   return (
     <div
@@ -125,8 +130,27 @@ export function DayOneAntecedentsBanner({
             {evaluations.length} FEMO · {accidentsCount} Acc. · {vaccinesCount} Vac. ·{' '}
             {consultationsCount} Cons.
           </span>
+          {latestDetailedFemo && (
+            <button
+              type="button"
+              onClick={() => setShowFull(v => !v)}
+              className="px-2 py-0.5 rounded-full border cursor-pointer"
+              style={{ borderColor: 'var(--primary)', color: 'var(--primary)', background: 'var(--card)' }}
+            >
+              {showFull ? 'Ocultar detalle' : 'Ver antecedentes completos'}
+            </button>
+          )}
         </div>
       </div>
+
+      {showFull && latestDetailedFemo && (
+        <div className="space-y-1.5">
+          <p className="text-[10px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
+            Registrados en {latestDetailedFemo.folio} · {latestDetailedFemo.evaluationDate}
+          </p>
+          <Hcu077AntecedentsDetail femo={latestDetailedFemo} collaborator={collaborator} />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
         <div
@@ -245,7 +269,7 @@ export function VitalSignsInputBlock({
           <input
             required
             type="number"
-            value={vitals.frecuenciaCardiaca}
+            value={vitals.frecuenciaCardiaca || ''}
             onChange={e => updateField('frecuenciaCardiaca', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -256,7 +280,7 @@ export function VitalSignsInputBlock({
           <input
             required
             type="number"
-            value={vitals.frecuenciaRespiratoria}
+            value={vitals.frecuenciaRespiratoria || ''}
             onChange={e => updateField('frecuenciaRespiratoria', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -268,7 +292,7 @@ export function VitalSignsInputBlock({
             required
             type="number"
             step="0.1"
-            value={vitals.temperatura}
+            value={vitals.temperatura || ''}
             onChange={e => updateField('temperatura', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -279,7 +303,7 @@ export function VitalSignsInputBlock({
           <input
             required
             type="number"
-            value={vitals.saturacionO2}
+            value={vitals.saturacionO2 || ''}
             onChange={e => updateField('saturacionO2', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -291,7 +315,7 @@ export function VitalSignsInputBlock({
             required
             type="number"
             step="0.5"
-            value={vitals.pesoKg}
+            value={vitals.pesoKg || ''}
             onChange={e => updateField('pesoKg', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -302,7 +326,7 @@ export function VitalSignsInputBlock({
           <input
             required
             type="number"
-            value={vitals.tallaCm}
+            value={vitals.tallaCm || ''}
             onChange={e => updateField('tallaCm', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
@@ -312,7 +336,7 @@ export function VitalSignsInputBlock({
           <label className="block text-[10px] font-bold mb-1">Perím. Abd. (cm)</label>
           <input
             type="number"
-            value={vitals.perimetroAbdominal ?? 84}
+            value={vitals.perimetroAbdominal || ''}
             onChange={e => updateField('perimetroAbdominal', Number(e.target.value))}
             className="w-full px-2.5 py-1.5 rounded-lg border mono"
             style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}

@@ -41,31 +41,31 @@ import type {
   VaccinationRecord,
   WorkAccidentRecord,
 } from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
-import { loadSignatureConfig } from '@/features/certificates/DoctorSignatureBox'
+import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
+import { loadSignatureConfig } from '@/features/signatures/DoctorSignatureBox'
 import {
   DayOneAntecedentsBanner,
   ExternalConsultationModal,
   VaccinationModal,
   WorkAccidentModal,
-} from '@/features/clinical/ClinicalHistoryRecordsModals'
+} from '@/features/medical-records/components/ClinicalHistoryRecordsModals'
 import {
   ClinicalRecordPrintModal,
   type PrintableClinicalRecord,
-} from '@/features/clinical/ClinicalRecordPrintModal'
-import { FemoFormModal } from '@/features/clinical/FemoFormModal'
-import { FemoPrintModal } from '@/features/clinical/FemoPrintModal'
-import { InformedConsentModal } from '@/features/clinical/InformedConsentModal'
-import { PrescriptionModal } from '@/features/clinical/PrescriptionModal'
+} from '@/features/medical-records/components/ClinicalRecordPrintModal'
+import { FemoFormModal } from '@/features/medical-records/components/FemoFormModal'
+import { FemoPrintModal } from '@/features/medical-records/components/FemoPrintModal'
+import { InformedConsentModal } from '@/features/medical-records/components/InformedConsentModal'
+import { PrescriptionModal } from '@/features/medical-records/components/PrescriptionModal'
 import {
   generateOfficialCertHcu081Pdf,
   generateOfficialFemo123Pdf,
   generateOfficialHcu002Pdf,
   generateOfficialHcu083Pdf,
   generateOfficialLopdpAuthPdf,
-} from '@/infrastructure/mspOfficialPdfTemplates'
-import { triggerPdfDownload } from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp, useApp } from '@/store/AppContext'
+} from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
+import { triggerPdfDownload } from '@/shared/lib/p12PdfSigner'
+import { formatEcuadorIsoTimestamp, useApp } from '@/app/providers/AppContext'
 
 type OptionWindowId =
   | 'INGRESO'

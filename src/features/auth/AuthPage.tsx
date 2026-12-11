@@ -14,9 +14,9 @@ import {
   UserCheck,
   ArrowRight,
 } from 'lucide-react'
-import { BrandLogo, DataResetControl, FontSizeControl } from '@/components/BrandMark'
+import { BrandLogo, DataResetControl, FontSizeControl } from '@/shared/components/BrandMark'
 import { CERO_CLINIC_INFO, getCompanyDisplayName, getRoleMeta, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 export function AuthPage() {
   const { db, rolesCatalog, theme, toggleTheme, loginStaff, loginCollaborator } = useApp()

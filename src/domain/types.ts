@@ -256,6 +256,118 @@ export interface FemoExamSnapshot {
   observations?: string
 }
 
+// ═══ Campos completos del formulario oficial HCU-077 (Evaluación Inicial / Preocupacional MSP) ═══
+export type SiNo = 'SI' | 'NO' | ''
+
+export interface Hcu077ExamenPrevio {
+  realizado: SiNo
+  tiempoAnios: string
+  resultado: string
+}
+
+export interface Hcu077Consumo {
+  consume: SiNo
+  tiempoMeses: string
+  cantidad: string
+  exConsumidor: boolean
+  abstinenciaMeses: string
+}
+
+export interface Hcu077EmpleoAnterior {
+  empresa: string
+  puesto: string
+  actividades: string
+  tiempoMeses: string
+  riesgos: string[] // FÍSICO, MECÁNICO, QUÍMICO, BIOLÓGICO, ERGONÓMICO, PSICOSOCIAL
+  observaciones: string
+}
+
+export interface Hcu077CalificacionIess {
+  descripcion: string
+  calificado: SiNo
+  especificar: string
+  fecha: string
+  observaciones: string
+}
+
+export interface Hcu077NovedadLaboratorio {
+  examCode: string
+  examName: string
+  resultValue: string
+  alertLevel?: ExamAlertLevel
+  nota: string
+}
+
+export interface Hcu077Data {
+  // A. Datos del usuario
+  religion: string
+  lateralidad: string
+  orientacionSexual: string
+  identidadGenero: string
+  discapacidad: { tiene: SiNo; tipo: string; porcentaje: string }
+  // C. Antecedentes personales
+  ginecoObstetricos?: {
+    menarquia: string
+    ciclos: string
+    fum: string
+    gestas: string
+    partos: string
+    cesareas: string
+    abortos: string
+    hijosVivos: string
+    hijosMuertos: string
+    vidaSexualActiva: SiNo
+    planificacion: SiNo
+    planificacionTipo: string
+    papanicolaou: Hcu077ExamenPrevio
+    colposcopia: Hcu077ExamenPrevio
+    ecoMamario: Hcu077ExamenPrevio
+    mamografia: Hcu077ExamenPrevio
+  }
+  reproductivosMasculinos?: {
+    antigenoProstatico: Hcu077ExamenPrevio
+    ecoProstatico: Hcu077ExamenPrevio
+    planificacion: SiNo
+    planificacionTipo: string
+    hijosVivos: string
+    hijosMuertos: string
+  }
+  consumos: {
+    tabaco: Hcu077Consumo
+    alcohol: Hcu077Consumo
+    otrasDrogas: Hcu077Consumo & { cual: string }
+  }
+  estiloVida: {
+    actividadFisica: SiNo
+    actividadFisicaCual: string
+    actividadFisicaTiempo: string
+    medicacion: SiNo
+    medicacionCual: string
+    medicacionCantidad: string
+  }
+  // D. Antecedentes de trabajo
+  empleosAnteriores: Hcu077EmpleoAnterior[]
+  accidenteTrabajo: Hcu077CalificacionIess
+  enfermedadProfesional: Hcu077CalificacionIess
+  // E. Antecedentes familiares (numerales marcados 1-8)
+  antecedentesFamiliaresTipos: string[]
+  // G. Actividades extra laborales
+  actividadesExtraLaborales: string
+  // I. Revisión actual de órganos y sistemas (numerales marcados 1-10)
+  revisionOrganos: string[]
+  revisionOrganosDescripcion: string
+  // K. Examen físico regional (sub-ítems marcados con patología, ej. "1a")
+  examenFisicoRegional: string[]
+  examenFisicoObservaciones: string
+  // L. Resultados de exámenes
+  resultadosObservaciones: string
+  novedadesLaboratorio: Hcu077NovedadLaboratorio[]
+  // N. Aptitud (observación separada de la limitación)
+  aptitudObservacion: string
+  // P. Datos del profesional
+  profesionalHora: string
+}
+
 export interface ScannedSignedDocument {
   fileName: string
   mimeType: string
@@ -289,6 +401,7 @@ export interface FemoEvaluation {
   fechaUltimoDiaLaboral?: string // Retiro (eq. HCU-080)
   accidentesDuranteRelacion?: string // Retiro (eq. HCU-080)
   declaracionSaludEgreso?: string // Retiro (eq. HCU-080)
+  hcu077?: Hcu077Data // Detalle completo de secciones A–Q del formulario HCU-077
   motivoConsulta: string
   enfermedadActual: string
   antecedentesClinicos: string

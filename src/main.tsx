@@ -1,9 +1,9 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App'
+import App from '@/app/App'
 import './index.css'
-import { syncBootReset } from './infrastructure/resetLocalOperations'
-import { AppProvider } from './store/AppContext'
+import { syncBootReset } from '@/app/resetLocalOperations'
+import { AppProvider } from '@/app/providers/AppContext'
 
 const { wasReset } = syncBootReset()
 

@@ -12,15 +12,15 @@ import {
   Upload,
 } from 'lucide-react'
 import QRCode from 'qrcode'
-import { ManualSignaturePadModal } from '@/features/clinical/ManualSignaturePadModal'
+import { ManualSignaturePadModal } from '@/shared/components/ManualSignaturePadModal'
 import {
   buildFirmaEcOfficialQrText,
   generateAndSignPadesPdf,
   type SignedDocumentPayload,
   type UnlockedP12Credentials,
   unlockAndExtractP12,
-} from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
+} from '@/shared/lib/p12PdfSigner'
+import { formatEcuadorIsoTimestamp } from '@/app/providers/AppContext'
 
 const SIGNATURE_STORAGE_KEY = 'salud123.doctor.signature.v1'
 

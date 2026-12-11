@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckCircle2, Edit3, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
 import { APP_MODULES_CATALOG, getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
 import type { AppModuleId, RoleDefinition, UserAccount, UserRole } from '@/domain/types'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 const ROLE_COLOR_PRESETS = [
   { label: 'Azul Clínico', color: '#00529b', bg: 'rgba(0, 82, 155, 0.10)', border: 'rgba(0, 82, 155, 0.30)' },

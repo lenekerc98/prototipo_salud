@@ -1,4 +1,4 @@
-import type { ExamAlertLevel, VitalSigns } from './types'
+import type { ExamAlertLevel, VitalSigns } from '@/domain/types'
 
 export interface ExamEvaluationResult {
   alertLevel: ExamAlertLevel

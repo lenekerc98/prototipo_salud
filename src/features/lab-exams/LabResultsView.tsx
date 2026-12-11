@@ -34,8 +34,8 @@ import type {
 import {
   generateDemoLabPhotoFile,
   scanLabPhotoWithOcr,
-} from '@/infrastructure/labImageScanner'
-import { useApp } from '@/store/AppContext'
+} from '@/features/lab-exams/services/labImageScanner'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   currentUser: UserAccount

@@ -40,8 +40,8 @@ import {
   saveDatabase,
   SESSION_STORAGE_KEY,
   setAutoResetOnBoot,
-} from '@/infrastructure/resetLocalOperations'
-import type { ParsedPayrollRow } from '@/infrastructure/payrollParser'
+} from '@/app/resetLocalOperations'
+import type { ParsedPayrollRow } from '@/features/employees/services/payrollParser'
 
 export interface ActiveSession {
   mode: 'staff' | 'collaborator'

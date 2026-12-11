@@ -10,7 +10,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { BRAND_NAME, BRAND_SUBTITLE } from '@/domain/catalogs'
-import { useApp } from '@/store/AppContext'
+import { useApp } from '@/app/providers/AppContext'
 
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (

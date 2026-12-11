@@ -15,8 +15,8 @@ import {
 } from 'lucide-react'
 import { APTITUDE_META, EVALUATION_TYPE_META, getRoleMeta } from '@/domain/catalogs'
 import type { AptitudeCertificate, UserAccount } from '@/domain/types'
-import { CertificateModal } from '@/features/certificates/CertificateModal'
-import { useApp } from '@/store/AppContext'
+import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
+import { useApp } from '@/app/providers/AppContext'
 
 interface Props {
   currentUser: UserAccount

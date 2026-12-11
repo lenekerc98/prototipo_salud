@@ -6,12 +6,12 @@ import type { Collaborator, Company, ExternalConsultationRecord } from '@/domain
 import {
   DoctorSignatureBox,
   loadSignatureConfig,
-} from '@/features/certificates/DoctorSignatureBox'
+} from '@/features/signatures/DoctorSignatureBox'
 import {
   generateAndSignPadesPdf,
   type SignedDocumentPayload,
-} from '@/infrastructure/p12PdfSigner'
-import { formatEcuadorIsoTimestamp } from '@/store/AppContext'
+} from '@/shared/lib/p12PdfSigner'
+import { formatEcuadorIsoTimestamp } from '@/app/providers/AppContext'
 
 interface Props {
   consultation: ExternalConsultationRecord
