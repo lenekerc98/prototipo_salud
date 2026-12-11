@@ -1,25 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BarChart3,
+  Activity,
+  Award,
   Building2,
-  CalendarClock,
+  Calendar,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   ExternalLink,
-  FileCheck2,
-  FileSpreadsheet,
   FlaskConical,
-  HeartPulse,
-  LayoutDashboard,
+  Heart,
+  Home,
   LogOut,
   Menu,
-  Microscope,
   Moon,
-  Stethoscope,
+  Search,
+  ShieldCheck,
   Sun,
+  User,
   UserCheck,
-  UserCog,
   UserMinus,
+  Users,
   X,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl, FontSizeControl, ToastStack } from '@/components/BrandMark'
@@ -42,18 +43,44 @@ import { PayrollView } from '@/features/payroll/PayrollView'
 import { useApp } from '@/store/AppContext'
 
 type NavView = AppModuleId
+type NavGroupKey = 'OPERACION' | 'GESTION' | 'DOCUMENTACION' | 'ADMINISTRACION'
 
 interface NavItem {
   id: NavView
+  group: NavGroupKey
   label: string
-  icon: typeof LayoutDashboard
+  icon: typeof Home
   badge?: number
 }
 
+const NAV_GROUP_ORDER: { key: NavGroupKey; title: string }[] = [
+  { key: 'OPERACION', title: 'OPERACIÓN' },
+  { key: 'GESTION', title: 'GESTIÓN' },
+  { key: 'DOCUMENTACION', title: 'DOCUMENTACIÓN' },
+  { key: 'ADMINISTRACION', title: 'ADMINISTRACIÓN' },
+]
+
+function getInitials(name: string): string {
+  const parts = name
+    .replace(/^(Dr\.|Dra\.|Ing\.|Lic\.|Msc\.)\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (parts.length === 0) return 'CM'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
 export default function App() {
-  const { db, rolesCatalog, session, theme, toggleTheme, loginStaff, logout } = useApp()
+  const { db, rolesCatalog, session, theme, toggleTheme, loginStaff, loginCollaborator, logout } =
+    useApp()
   const [activeView, setActiveView] = useState<NavView>('dashboard')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [globalSearch, setGlobalSearch] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+
   const [showQrVerifier, setShowQrVerifier] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).get('verificar') === 'firmaec'
@@ -65,7 +92,24 @@ export default function App() {
   // Deep-link context between views
   const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
   const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
-  const [payrollMenuOpen, setPayrollMenuOpen] = useState(true)
+  const [payrollMenuOpen, setPayrollMenuOpen] = useState(false)
+
+  // Ctrl+K shortcut for global quick search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        setSearchFocused(true)
+      }
+      if (e.key === 'Escape') {
+        setSearchFocused(false)
+        setProfileMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const currentUser =
     session?.mode === 'staff' && session.user
@@ -82,64 +126,40 @@ export default function App() {
 
   const navItems = useMemo<NavItem[]>(() => {
     const all: NavItem[] = [
-      {
-        id: 'dashboard',
-        label: 'Resumen General',
-        icon: LayoutDashboard,
-      },
-      {
-        id: 'epidemiology',
-        label: 'Dashboard Médico',
-        icon: HeartPulse,
-      },
-      {
-        id: 'companies',
-        label: 'Empresas Convenio',
-        icon: Building2,
-      },
-      {
-        id: 'payroll',
-        label: 'Nómina',
-        icon: FileSpreadsheet,
-      },
+      { id: 'dashboard', group: 'OPERACION', label: 'Resumen general', icon: Home },
+      { id: 'epidemiology', group: 'OPERACION', label: 'Dashboard médico', icon: Activity },
+      { id: 'companies', group: 'GESTION', label: 'Empresas convenio', icon: Building2 },
+      { id: 'payroll', group: 'GESTION', label: 'Nómina', icon: Users },
       {
         id: 'appointments',
-        label: 'Agendamiento / Citas',
-        icon: CalendarClock,
+        group: 'GESTION',
+        label: 'Agendamiento',
+        icon: Calendar,
         badge: pendingAppointmentsCount || undefined,
       },
-      {
-        id: 'exams',
-        label: 'Exámenes por Empresa',
-        icon: FlaskConical,
-      },
+      { id: 'exams', group: 'GESTION', label: 'Exámenes por empresa', icon: ClipboardList },
       {
         id: 'lab',
-        label: 'Laboratorio / Resultados',
-        icon: Microscope,
+        group: 'GESTION',
+        label: 'Laboratorio',
+        icon: FlaskConical,
         badge: pendingLabCount || undefined,
       },
       {
         id: 'clinical',
-        label: 'Historial Clínico',
-        icon: Stethoscope,
+        group: 'DOCUMENTACION',
+        label: 'Historial clínico',
+        icon: Heart,
         badge: readyDoctorCount || undefined,
       },
-      {
-        id: 'certificates',
-        label: 'Certificados Médicos',
-        icon: FileCheck2,
-      },
+      { id: 'certificates', group: 'DOCUMENTACION', label: 'Certificados médicos', icon: Award },
       {
         id: 'audit',
-        label: 'Cumplimiento y Auditoría',
-        icon: BarChart3,
+        group: 'ADMINISTRACION',
+        label: 'Auditoría y cumplimiento',
+        icon: ShieldCheck,
       },
-      {
-        id: 'users',
-        label: 'Usuarios y Roles',
-        icon: UserCog,
-      },
+      { id: 'users', group: 'ADMINISTRACION', label: 'Usuarios y roles', icon: User },
     ]
 
     if (!currentUser) return []
@@ -155,6 +175,26 @@ export default function App() {
         : currentUser.companyIds.includes(c.id),
     )
   }, [db.companies, currentUser])
+
+  const activeCompanyId =
+    focusedCompanyId && allowedCompaniesForUser.some(c => c.id === focusedCompanyId)
+      ? focusedCompanyId
+      : allowedCompaniesForUser[0]?.id ?? ''
+
+  const searchMatches = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase()
+    if (!q || !currentUser) return []
+    const allowedIds = new Set(allowedCompaniesForUser.map(c => c.id))
+    return db.collaborators
+      .filter(c => allowedIds.has(c.companyId))
+      .filter(
+        c =>
+          `${c.nombres} ${c.apellidos}`.toLowerCase().includes(q) ||
+          c.cedula.includes(q) ||
+          c.puestoTrabajo.toLowerCase().includes(q),
+      )
+      .slice(0, 6)
+  }, [globalSearch, currentUser, db.collaborators, allowedCompaniesForUser])
 
   if (showQrVerifier) {
     return (
@@ -199,19 +239,14 @@ export default function App() {
     ? activeView
     : navItems[0]?.id ?? 'dashboard'
 
-  const activeCompanyId =
-    focusedCompanyId && allowedCompaniesForUser.some(c => c.id === focusedCompanyId)
-      ? focusedCompanyId
-      : allowedCompaniesForUser[0]?.id ?? ''
-  const activeCompanyObj = allowedCompaniesForUser.find(c => c.id === activeCompanyId)
   const activePayrollCount = db.collaborators.filter(
     c => c.companyId === activeCompanyId && c.estadoLaboral !== 'RETIRADO',
   ).length
   const retiredPayrollCount = db.collaborators.filter(
     c => c.companyId === activeCompanyId && c.estadoLaboral === 'RETIRADO',
   ).length
-
   const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
+  const firstDemoCol = db.collaborators.find(c => c.companyId === activeCompanyId) ?? db.collaborators[0]
 
   function handleQuickSwitchUser(userId: string) {
     const nextUser = db.users.find(u => u.id === userId)
@@ -219,6 +254,7 @@ export default function App() {
     loginStaff(nextUser)
     setFocusedCompanyId(undefined)
     setActiveView('dashboard')
+    setProfileMenuOpen(false)
   }
 
   return (
@@ -234,336 +270,467 @@ export default function App() {
         />
       )}
 
-      {/* Sidebar */}
+      {/* ═══ CLEAN GROUPED SIDEBAR (Inspired by Image 2 + Centro Médico CERO Palette) ═══ */}
       <aside
         data-print-hide
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 border-r flex flex-col transition-transform lg:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-[252px] border-r flex flex-col transition-transform lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
-        <div
-          className="px-4 py-4 border-b flex items-center justify-between"
-          style={{ borderColor: 'var(--border)' }}
-        >
+        {/* Brand Top */}
+        <div className="px-4 py-4 flex items-center justify-between gap-2">
           <BrandLogo compact />
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
             className="p-1.5 rounded-lg lg:hidden cursor-pointer"
+            style={{ color: 'var(--muted-foreground)' }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Active Role Badge Card + Global Company Selector */}
-        <div className="p-3 space-y-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
-          <div
-            className="rounded-xl border p-2.5 space-y-0.5"
-            style={{ background: roleMeta.bg, borderColor: roleMeta.border }}
-          >
-            <p className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: roleMeta.color }}>
-              {roleMeta.label}
-            </p>
-            <p className="text-xs font-bold truncate" style={{ color: 'var(--foreground)' }}>
-              {currentUser.name}
-            </p>
-          </div>
-
-          {/* Empresa Activa (Selector Global en el Sidebar) */}
-          {allowedCompaniesForUser.length > 0 && (
-            <div className="space-y-1">
-              <label
-                className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider"
-                style={{ color: 'var(--primary)' }}
-              >
-                <span className="flex items-center gap-1">
-                  <Building2 className="w-3 h-3" />
-                  Empresa Activa
-                </span>
-                <span className="mono text-[9px] opacity-75">
-                  {allowedCompaniesForUser.length} conv.
-                </span>
-              </label>
-              <select
-                value={activeCompanyId}
-                onChange={e => {
-                  setFocusedCompanyId(e.target.value)
-                }}
-                disabled={allowedCompaniesForUser.length <= 1}
-                className="w-full px-2.5 py-2 rounded-xl border text-[11px] font-bold outline-none focus:ring-2 focus:ring-[#00529b]/25"
-                style={{
-                  background: 'var(--background)',
-                  borderColor: 'var(--primary)',
-                  color: 'var(--foreground)',
-                }}
-                title="Selecciona la empresa de trabajo para Nómina y Exámenes"
-              >
-                {allowedCompaniesForUser.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {getCompanyDisplayName(c)} · {c.ruc}
-                  </option>
-                ))}
-              </select>
-              {activeCompanyObj && (
-                <p className="mono text-[9.5px] truncate px-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                  RUC {activeCompanyObj.ruc} · {activeCompanyObj.ciudad}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-1 space-y-1 overflow-y-auto">
-          {navItems.map(item => {
-            const active = effectiveView === item.id
-
-            if (item.id === 'payroll') {
-              return (
-                <div key={item.id} className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (effectiveView === 'payroll') {
-                        setPayrollMenuOpen(v => !v)
-                      } else {
-                        setActiveView('payroll')
-                        setPayrollMenuOpen(true)
-                      }
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
-                    style={{
-                      background: active ? 'var(--primary)' : 'transparent',
-                      color: active ? '#ffffff' : 'var(--foreground)',
-                    }}
-                  >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <item.icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {payrollMenuOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                    )}
-                  </button>
-
-                  {payrollMenuOpen && (
-                    <div
-                      className="ml-4 pl-2.5 border-l space-y-1"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayrollSection('ACTIVOS')
-                          setActiveView('payroll')
-                          setMobileMenuOpen(false)
-                        }}
-                        className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
-                        style={{
-                          background:
-                            active && payrollSection === 'ACTIVOS'
-                              ? 'var(--primary-soft)'
-                              : 'transparent',
-                          color:
-                            active && payrollSection === 'ACTIVOS'
-                              ? 'var(--primary)'
-                              : 'var(--muted-foreground)',
-                        }}
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">Personal Activo</span>
-                        </span>
-                        <span
-                          className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
-                          style={{
-                            background: 'var(--muted)',
-                            color:
-                              active && payrollSection === 'ACTIVOS'
-                                ? 'var(--primary)'
-                                : 'var(--muted-foreground)',
-                          }}
-                        >
-                          {activePayrollCount}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayrollSection('RETIRADOS')
-                          setActiveView('payroll')
-                          setMobileMenuOpen(false)
-                        }}
-                        className="w-full px-2.5 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-all"
-                        style={{
-                          background:
-                            active && payrollSection === 'RETIRADOS'
-                              ? 'rgba(71, 85, 105, 0.14)'
-                              : 'transparent',
-                          color:
-                            active && payrollSection === 'RETIRADOS'
-                              ? 'var(--foreground)'
-                              : 'var(--muted-foreground)',
-                        }}
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <UserMinus className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">Personal Retirado</span>
-                        </span>
-                        <span
-                          className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
-                          style={{
-                            background: 'var(--muted)',
-                            color: 'var(--muted-foreground)',
-                          }}
-                        >
-                          {retiredPayrollCount}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )
-            }
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveView(item.id)
-                  setMobileMenuOpen(false)
-                }}
-                className="w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-all"
-                style={{
-                  background: active ? 'var(--primary)' : 'transparent',
-                  color: active ? '#ffffff' : 'var(--foreground)',
-                }}
-              >
-                <span className="flex items-center gap-2.5 truncate">
-                  <item.icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span
-                    className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full"
-                    style={{
-                      background: active ? 'rgba(255,255,255,0.22)' : 'var(--accent-soft)',
-                      color: active ? '#ffffff' : 'var(--accent)',
-                    }}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </nav>
-
-        {/* Quick Demo Role Switcher & Logout */}
-        <div className="p-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
-          <div>
-            <label
-              className="block text-[10px] font-bold uppercase tracking-wider mb-1"
-              style={{ color: 'var(--muted-foreground)' }}
-            >
-              Cambiar Rol Rápido (Demo)
-            </label>
+        {/* Clean Subtle Company Selector */}
+        {allowedCompaniesForUser.length > 0 && (
+          <div className="px-4 pb-3">
             <select
-              value={currentUser.id}
-              onChange={e => handleQuickSwitchUser(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold"
+              value={activeCompanyId}
+              onChange={e => setFocusedCompanyId(e.target.value)}
+              disabled={allowedCompaniesForUser.length <= 1}
+              className="w-full px-3 py-2 rounded-xl border text-xs font-semibold outline-none cursor-pointer transition-colors"
               style={{
                 background: 'var(--background)',
                 borderColor: 'var(--border)',
                 color: 'var(--foreground)',
               }}
+              title="Empresa convenio activa"
             >
-              {db.users
-                .filter(u => u.active)
-                .map(u => (
-                  <option key={u.id} value={u.id}>
-                    {getRoleMeta(u.role, rolesCatalog).shortLabel}:{' '}
-                    {u.companyName ?? u.name.split(' ')[0]}
-                  </option>
-                ))}
+              {allowedCompaniesForUser.map(c => (
+                <option key={c.id} value={c.id}>
+                  {getCompanyDisplayName(c)}
+                </option>
+              ))}
             </select>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-red-500/10 hover:text-red-600 transition-colors"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Cerrar sesión
-          </button>
+        )}
+
+        {/* 4 Spacious Grouped Navigation Sections */}
+        <nav className="flex-1 px-3 pt-3 pb-4 space-y-6 overflow-y-auto">
+          {NAV_GROUP_ORDER.map(grp => {
+            const items = navItems.filter(it => it.group === grp.key)
+            if (items.length === 0) return null
+            return (
+              <div key={grp.key} className="space-y-0.5">
+                <p
+                  className="px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.09em]"
+                  style={{ color: 'var(--muted-foreground)' }}
+                >
+                  {grp.title}
+                </p>
+
+                {items.map(item => {
+                  const active = effectiveView === item.id
+
+                  if (item.id === 'payroll') {
+                    return (
+                      <div key={item.id} className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (effectiveView === 'payroll') {
+                              setPayrollMenuOpen(v => !v)
+                            } else {
+                              setActiveView('payroll')
+                              setPayrollMenuOpen(true)
+                            }
+                          }}
+                          data-active={active}
+                          className="nav-item w-full px-3 py-2.5 rounded-xl text-[14px] flex items-center justify-between gap-2 cursor-pointer"
+                          style={{
+                            color: active ? 'var(--primary)' : 'var(--foreground)',
+                            fontWeight: active ? 700 : 500,
+                          }}
+                        >
+                          <span className="flex items-center gap-3 min-w-0">
+                            <item.icon
+                              className="w-[18px] h-[18px] shrink-0" strokeWidth={1.8}
+                              style={{ color: active ? 'var(--primary)' : 'var(--muted-foreground)' }}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {payrollMenuOpen ? (
+                            <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                          )}
+                        </button>
+
+                        {payrollMenuOpen && (
+                          <div
+                            className="ml-5 pl-3 border-l space-y-0.5"
+                            style={{ borderColor: 'var(--border)' }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayrollSection('ACTIVOS')
+                                setActiveView('payroll')
+                                setMobileMenuOpen(false)
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-1.5 cursor-pointer"
+                              style={{
+                                background:
+                                  active && payrollSection === 'ACTIVOS'
+                                    ? 'var(--primary-soft)'
+                                    : 'transparent',
+                                color:
+                                  active && payrollSection === 'ACTIVOS'
+                                    ? 'var(--primary)'
+                                    : 'var(--muted-foreground)',
+                                fontWeight: active && payrollSection === 'ACTIVOS' ? 700 : 500,
+                              }}
+                            >
+                              <span className="flex items-center gap-2 truncate">
+                                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                                <span>Activos</span>
+                              </span>
+                              <span className="mono text-[11px]">{activePayrollCount}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayrollSection('RETIRADOS')
+                                setActiveView('payroll')
+                                setMobileMenuOpen(false)
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-1.5 cursor-pointer"
+                              style={{
+                                background:
+                                  active && payrollSection === 'RETIRADOS'
+                                    ? 'var(--muted)'
+                                    : 'transparent',
+                                color:
+                                  active && payrollSection === 'RETIRADOS'
+                                    ? 'var(--foreground)'
+                                    : 'var(--muted-foreground)',
+                                fontWeight: active && payrollSection === 'RETIRADOS' ? 700 : 500,
+                              }}
+                            >
+                              <span className="flex items-center gap-2 truncate">
+                                <UserMinus className="w-3.5 h-3.5 shrink-0" />
+                                <span>Retirados</span>
+                              </span>
+                              <span className="mono text-[11px]">{retiredPayrollCount}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveView(item.id)
+                        setMobileMenuOpen(false)
+                      }}
+                      data-active={active}
+                      className="nav-item w-full px-3 py-2.5 rounded-xl text-[14px] flex items-center justify-between gap-2 cursor-pointer"
+                      style={{
+                        color: active ? 'var(--primary)' : 'var(--foreground)',
+                        fontWeight: active ? 700 : 500,
+                      }}
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <item.icon
+                          className="w-[18px] h-[18px] shrink-0" strokeWidth={1.8}
+                          style={{ color: active ? 'var(--primary)' : 'var(--muted-foreground)' }}
+                        />
+                        <span className="truncate text-left leading-snug">{item.label}</span>
+                      </span>
+                      {active ? (
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ background: 'var(--accent)' }}
+                        />
+                      ) : item.badge !== undefined && item.badge > 0 ? (
+                        <span
+                          className="mono text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
+        </nav>
+
+        {/* Clean Sidebar Footer (matches Image 3) */}
+        <div className="p-3 border-t space-y-2.5" style={{ borderColor: 'var(--border)' }}>
+          {firstDemoCol && (
+            <button
+              type="button"
+              onClick={() => loginCollaborator(firstDemoCol.id)}
+              className="w-full px-2.5 py-2 rounded-xl border text-[13px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors hover:border-[#273E97]"
+              style={{
+                background: 'var(--background)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
+              title="Vista previa del portal que ven los colaboradores al entrar con su cédula"
+            >
+              <span className="flex items-center gap-2.5 text-left leading-tight">
+                <span
+                  className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0"
+                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                >
+                  <User className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                </span>
+                <span>Portal del colaborador</span>
+              </span>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
+            </button>
+          )}
+          <div className="px-2 flex items-center gap-2 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="truncate">Modo demostración local</span>
+          </div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* ═══ MAIN CONTENT AREA ═══ */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar */}
+        {/* Clean Modern Topbar (Inspired by Image 3) */}
         <header
           data-print-hide
-          className="px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-3 sticky top-0 z-30"
+          className="px-4 sm:px-7 py-3 border-b flex items-center justify-between gap-3 sticky top-0 z-30"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          {/* Left: Mobile menu + Crisp Breadcrumb */}
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="p-2 rounded-lg border lg:hidden cursor-pointer"
+              className="p-2 rounded-xl border lg:hidden cursor-pointer"
               style={{ borderColor: 'var(--border)' }}
               aria-label="Abrir menú"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="min-w-0">
-              <p className="text-xs font-bold truncate">
-                {navItems.find(n => n.id === effectiveView)?.label ?? 'Panel'}
-              </p>
-              <p className="text-[10px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                Centro Médico CERO (ENLA S.A.) · Salud Ocupacional MSP · Acuerdo 00025-2025
-              </p>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="hidden sm:inline font-medium" style={{ color: 'var(--muted-foreground)' }}>
+                Espacio de trabajo
+              </span>
+              <ChevronRight
+                className="w-3.5 h-3.5 hidden sm:inline shrink-0"
+                style={{ color: 'var(--muted-foreground)' }}
+              />
+              <span className="font-bold truncate">
+                {navItems.find(n => n.id === effectiveView)?.label ?? 'Resumen general'}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Right: Live Quick Search + Resultados CERO + Font Size + User Avatar Dropdown */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            {/* Global Search (Ctrl K) */}
+            <div className="relative hidden md:block w-56 lg:w-64">
+              <Search
+                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--muted-foreground)' }}
+              />
+              <input
+                ref={searchInputRef}
+                value={globalSearch}
+                onFocus={() => setSearchFocused(true)}
+                onChange={e => {
+                  setGlobalSearch(e.target.value)
+                  setSearchFocused(true)
+                }}
+                placeholder="Buscar colaborador..."
+                className="w-full pl-8 pr-12 py-1.5 rounded-xl border text-xs outline-none transition-colors focus:border-[#273E97]"
+                style={{
+                  background: 'var(--background)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+              <span
+                className="mono text-[10px] font-semibold px-1.5 py-0.5 rounded border absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{
+                  background: 'var(--card)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--muted-foreground)',
+                }}
+              >
+                Ctrl K
+              </span>
+
+              {searchFocused && globalSearch.trim().length > 0 && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setSearchFocused(false)} />
+                  <div
+                    className="absolute right-0 mt-2 w-80 rounded-2xl border shadow-xl p-2 z-50 space-y-1"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  >
+                    {searchMatches.length === 0 ? (
+                      <p className="text-xs px-3 py-2" style={{ color: 'var(--muted-foreground)' }}>
+                        Sin colaboradores para "{globalSearch}".
+                      </p>
+                    ) : (
+                      searchMatches.map(col => (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => {
+                            setFocusedCompanyId(col.companyId)
+                            setActiveView('clinical')
+                            setGlobalSearch('')
+                            setSearchFocused(false)
+                          }}
+                          className="w-full px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--muted)]"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">
+                              {col.nombres} {col.apellidos}
+                            </p>
+                            <p className="mono text-[10.5px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                              HC {col.cedula} · {col.puestoTrabajo}
+                            </p>
+                          </div>
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--primary)' }} />
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
             <a
               href={CERO_CLINIC_INFO.resultsPortal}
               target="_blank"
               rel="noreferrer"
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors hover:opacity-90"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors hover:opacity-90"
               style={{
                 background: 'var(--accent-soft)',
-                borderColor: 'rgba(224, 111, 28, 0.35)',
+                borderColor: 'rgba(224, 111, 28, 0.30)',
                 color: 'var(--accent)',
               }}
-              title="Abrir el portal oficial de resultados de laboratorio en línea de Centro Médico CERO"
+              title="Portal de resultados en línea de Centro Médico CERO"
             >
               <span>Resultados CERO</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
+
             <FontSizeControl />
-            <DataResetControl />
+
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-2 rounded-lg border cursor-pointer"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-              title="Cambiar tema"
+              className="p-2 rounded-xl border cursor-pointer"
+              style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              title="Cambiar tema claro / oscuro"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+
+            {/* User Profile Pill + Popover (Role Switch, Datos Demo, Logout) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen(v => !v)}
+                className="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1 rounded-xl border cursor-pointer transition-colors hover:border-[#273E97]"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+              >
+                <div
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0"
+                  style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                >
+                  {getInitials(currentUser.name)}
+                </div>
+                <div className="hidden sm:block text-left leading-tight">
+                  <p className="text-xs font-bold max-w-[140px] truncate">{currentUser.name}</p>
+                  <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+                    {roleMeta.label}
+                  </p>
+                </div>
+                <ChevronDown
+                  className="w-3.5 h-3.5 hidden sm:block"
+                  style={{ color: 'var(--muted-foreground)' }}
+                />
+              </button>
+
+              {profileMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setProfileMenuOpen(false)} />
+                  <div
+                    className="absolute right-0 mt-2 w-72 rounded-2xl border shadow-xl p-3.5 z-50 space-y-3"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  >
+                    <div className="pb-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+                      <p className="text-xs font-extrabold">{currentUser.name}</p>
+                      <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                        {roleMeta.label} · {currentUser.email}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        className="block text-[10px] font-bold uppercase tracking-wider mb-1"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        Cambiar rol rápido (Demo)
+                      </label>
+                      <select
+                        value={currentUser.id}
+                        onChange={e => handleQuickSwitchUser(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-xl border text-xs font-semibold"
+                        style={{
+                          background: 'var(--background)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        {db.users
+                          .filter(u => u.active)
+                          .map(u => (
+                            <option key={u.id} value={u.id}>
+                              {getRoleMeta(u.role, rolesCatalog).shortLabel}:{' '}
+                              {u.companyName ?? u.name.split(' ')[0]}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <DataResetControl />
+                      <button
+                        type="button"
+                        onClick={logout}
+                        className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-red-500/10 text-red-600"
+                        style={{ borderColor: 'rgba(220, 38, 38, 0.30)' }}
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Salir
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </header>
 
         {/* Active View */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-7 max-w-7xl w-full mx-auto">
           {effectiveView === 'dashboard' && (
             <DashboardView
               currentUser={currentUser}

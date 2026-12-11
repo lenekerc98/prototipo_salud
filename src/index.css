@@ -21,25 +21,25 @@
 }
 
 :root {
-  /* Paleta oficial Centro Médico CERO (ENLA S.A. · Guayaquil) */
-  --background: #f5f7fb;
-  --foreground: #121d38;
+  /* Paleta oficial Centro Médico CERO (ENLA S.A.) · Estética aireada y limpia */
+  --background: #f7f9fc;
+  --foreground: #14213d;
   --card: #ffffff;
-  --card-foreground: #121d38;
+  --card-foreground: #14213d;
   --primary: #273e97;
   --primary-hover: #1a2965;
-  --primary-soft: rgba(39, 62, 151, 0.09);
+  --primary-soft: rgba(39, 62, 151, 0.085);
   --primary-foreground: #ffffff;
-  --secondary: #eaeff9;
-  --secondary-foreground: #121d38;
-  --muted: #eef2fa;
-  --muted-foreground: #4c5d78;
+  --secondary: #eef2fa;
+  --secondary-foreground: #14213d;
+  --muted: #f2f5fb;
+  --muted-foreground: #60708a;
   --accent: #e06f1c;
-  --accent-soft: rgba(224, 111, 28, 0.13);
+  --accent-soft: rgba(224, 111, 28, 0.12);
   --accent-foreground: #ffffff;
-  --border: #dce2ef;
+  --border: #e4eaf3;
   --ring: #273e97;
-  --radius: 12px;
+  --radius: 14px;
 }
 
 [data-theme='dark'] {
@@ -84,7 +84,9 @@ body {
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  letter-spacing: -0.005em;
   background-color: var(--background);
   color: var(--foreground);
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -96,7 +98,20 @@ h2,
 h3,
 h4,
 .font-display {
-  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  font-family: 'Manrope', 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+/* Navegación lateral (estilo limpio agrupado) */
+.nav-item {
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.nav-item:hover:not([data-active='true']) {
+  background: var(--muted);
+}
+.nav-item[data-active='true'] {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .mono {
