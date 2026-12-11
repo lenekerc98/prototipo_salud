@@ -189,6 +189,7 @@ export interface ExamOrderItem {
 export interface ScannedLabPhoto {
   id: string
   fileName: string
+  mimeType?: string // image/* (OCR) o application/pdf (informe adjunto)
   dataUrl: string
   extractedText: string
   detectedCodes: string[]
@@ -254,6 +255,8 @@ export interface FemoExamSnapshot {
   suggestedCie10?: string[]
   entryMode?: 'MANUAL' | 'OCR_FOTO'
   observations?: string
+  // Informe adjuntado directamente en la ficha (ej. examen externo que trae el colaborador)
+  attachment?: { fileName: string; mimeType: string; dataUrl: string }
 }
 
 // ═══ Campos completos del formulario oficial HCU-077 (Evaluación Inicial / Preocupacional MSP) ═══
@@ -298,6 +301,12 @@ export interface Hcu077NovedadLaboratorio {
   nota: string
 }
 
+export interface Hcu077Antecedente {
+  descripcion: string
+  anio: string
+  observacion: string
+}
+
 export interface Hcu077Data {
   // A. Datos del usuario
   religion: string
@@ -305,7 +314,9 @@ export interface Hcu077Data {
   orientacionSexual: string
   identidadGenero: string
   discapacidad: { tiene: SiNo; tipo: string; porcentaje: string }
-  // C. Antecedentes personales
+  // C. Antecedentes personales (uno por fila)
+  antecedentesClinicosLista?: Hcu077Antecedente[]
+  antecedentesQuirurgicosLista?: Hcu077Antecedente[]
   ginecoObstetricos?: {
     menarquia: string
     ciclos: string
@@ -364,8 +375,24 @@ export interface Hcu077Data {
   novedadesLaboratorio: Hcu077NovedadLaboratorio[]
   // N. Aptitud (observación separada de la limitación)
   aptitudObservacion: string
+  aptitudReubicacion?: string // HCU-079 H: reubicación
+  // HCU-078 C: incidentes; HCU-080 B: presuntos no reportados ni calificados
+  incidentes?: string
+  accidentePresuntoNoReportado?: string
+  enfermedadPresuntaNoReportada?: string
+  // HCU-078 E / HCU-077 F: tiempo en el puesto y medidas preventivas
+  riesgoTiempoTrabajoMeses?: string
+  medidasPreventivas?: string
   // P. Datos del profesional
   profesionalHora: string
+}
+
+// HCU-080 (G) y HCU-081 (D): Evaluación médica de retiro
+export interface RetiroEvaluacion {
+  realizada: 'SI' | 'NO' | 'NO_APLICA'
+  condicionDiagnostico: 'PRESUNTIVA' | 'DEFINITIVA' | 'NO_APLICA'
+  relacionadaTrabajo: 'SI' | 'NO' | 'NO_APLICA'
+  observaciones: string
 }
 
 export interface ScannedSignedDocument {
@@ -402,6 +429,7 @@ export interface FemoEvaluation {
   accidentesDuranteRelacion?: string // Retiro (eq. HCU-080)
   declaracionSaludEgreso?: string // Retiro (eq. HCU-080)
   hcu077?: Hcu077Data // Detalle completo de secciones A–Q del formulario HCU-077
+  retiroEvaluacion?: RetiroEvaluacion // Retiro (HCU-080 G / HCU-081 D)
   motivoConsulta: string
   enfermedadActual: string
   antecedentesClinicos: string
@@ -470,6 +498,7 @@ export interface AptitudeCertificate {
   medicoEspecialidad: string
   sucursal: string
   originLabel?: string
+  retiroEvaluacion?: RetiroEvaluacion // HCU-081 sección D
   // Campos específicos para Certificado de Descanso Médico o Certificado de Atención
   diasReposo?: number
   reposoDesde?: string
@@ -526,6 +555,10 @@ export interface VaccinationRecord {
   sitioAnatomico?: string
   proximaDosis?: string
   reaccionAdversa: string
+  // HCU-083: esquema completo, responsable y establecimiento donde se colocó
+  esquemaCompleto?: boolean
+  responsableVacunacion?: string
+  establecimientoVacunacion?: string
   signosVitales: VitalSigns
   aptitud: AptitudeStatus
   observaciones: string
@@ -537,7 +570,10 @@ export interface VaccinationRecord {
 }
 
 export interface PrescriptionMedication {
-  medicamento: string
+  medicamento: string // Nombre genérico (DCI), sin siglas ni abreviaturas
+  formaFarmaceutica?: string // Tableta, cápsula, jarabe, crema…
+  cantidad?: number // Cantidad a dispensar (se imprime en números y letras)
+  fueraCnmb?: boolean // Medicamento fuera del Cuadro Nacional de Medicamentos Básicos
   concentracion: string
   dosis: string
   via: string
@@ -580,6 +616,19 @@ export interface MedicalAppointment {
   createdAt: string
 }
 
+// Formulario SNS-MSP/HCU-form.002/2021 (Consulta externa): casillas marcadas con patología
+export interface Hcu002Data {
+  antecedentesPersonales: string[] // C: 1-10
+  antecedentesPersonalesDesc: string
+  antecedentesFamiliares: string[] // D: 1-10
+  antecedentesFamiliaresDesc: string
+  revisionOrganos: string[] // G: 1-10
+  examenRegional: string[] // H: 1R-15R
+  examenSistemico: string[] // H: 1S-10S
+  hemoglobinaCapilar?: number // F: g/dL
+  glucosaCapilar?: number // F: mg/dL
+}
+
 export interface ExternalConsultationRecord {
   id: string
   folio: string
@@ -595,6 +644,7 @@ export interface ExternalConsultationRecord {
   signosVitales: VitalSigns
   revisionOrganosSistemas?: string
   examenFisicoResumen: string
+  hcu002?: Hcu002Data
   diagnosticos: FemoDiagnosis[]
   tratamientoReceta: string
   prescriptionFolio?: string

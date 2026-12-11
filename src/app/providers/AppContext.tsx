@@ -1087,6 +1087,7 @@ export function AppProvider({
         medicoMsp: input.medicoMsp,
         medicoEspecialidad: input.medicoEspecialidad,
         sucursal: company.sucursalVeris,
+        retiroEvaluacion: input.evaluationType === 'RETIRO' ? input.retiroEvaluacion : undefined,
       }
     }
 

@@ -6,6 +6,7 @@ import type {
   PackagePeriodicity,
   PhysicalRegionEntry,
   PhysicalRegionKey,
+  RetiroEvaluacion,
   RoleDefinition,
   UserRole,
 } from '@/domain/types'
@@ -651,4 +652,21 @@ export function addMonthsIso(isoDate: string, months: number): string {
   if (Number.isNaN(date.getTime())) return isoDate
   date.setMonth(date.getMonth() + months)
   return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Valores de la sección "Evaluación médica de retiro" (HCU-081 D) para imprimir el certificado.
+ * Fuera de una evaluación de retiro todo es "No aplica"; certificados antiguos de retiro sin el dato
+ * se muestran como evaluación realizada.
+ */
+export function resolveRetiroEvaluacion(
+  evaluationType: EvaluationType,
+  retiro?: RetiroEvaluacion,
+): RetiroEvaluacion {
+  if (evaluationType !== 'RETIRO') {
+    return { realizada: 'NO_APLICA', condicionDiagnostico: 'NO_APLICA', relacionadaTrabajo: 'NO_APLICA', observaciones: '' }
+  }
+  return (
+    retiro ?? { realizada: 'SI', condicionDiagnostico: 'NO_APLICA', relacionadaTrabajo: 'NO_APLICA', observaciones: '' }
+  )
 }

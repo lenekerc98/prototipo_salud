@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -10,6 +10,8 @@ import {
   FileSignature,
   History,
   Loader2,
+  Eye,
+  Paperclip,
   Pencil,
   Plus,
   Search,
@@ -41,6 +43,10 @@ import {
   HCU077_REGIONES,
   HCU077_RELIGIONES,
   HCU077_RIESGOS_EMPLEO,
+  HCU077_SUGERENCIAS_CLINICOS,
+  HCU077_SUGERENCIAS_QUIRURGICOS,
+  antecedentesFromText,
+  antecedentesToText,
   loadFullCie10,
   searchCie10,
   summarizeConsumo,
@@ -62,10 +68,12 @@ import type {
   FemoDiagnosis,
   FemoEvaluation,
   FemoExamSnapshot,
+  Hcu077Antecedente,
   Hcu077CalificacionIess,
   Hcu077Consumo,
   Hcu077Data,
   Hcu077ExamenPrevio,
+  RetiroEvaluacion,
   RiskFactorSelection,
   SiNo,
   UserAccount,
@@ -76,6 +84,12 @@ import {
   collectCollaboratorLatestExams,
 } from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
 import { useApp } from '@/app/providers/AppContext'
+import {
+  DocumentViewerModal,
+  mimeFromDataUrl,
+  readAttachment,
+  type ViewableDocument,
+} from '@/shared/components/DocumentViewerModal'
 
 interface Props {
   collaborator: Collaborator
@@ -127,6 +141,116 @@ function familiaresPrefix(tipos: string[]): string {
 
 type SectionId = 'ab' | 'ce' | 'fi' | 'jk' | 'lm' | 'nq'
 
+/** Bloques de la ficha; cada formato MSP les asigna su propia letra (sin letra = no aplica). */
+type FormBlock =
+  | 'datos'
+  | 'motivo'
+  | 'antPersonales'
+  | 'antTrabajo'
+  | 'antFamiliares'
+  | 'riesgos'
+  | 'extralaborales'
+  | 'enfActual'
+  | 'revision'
+  | 'vitales'
+  | 'examenFisico'
+  | 'examenes'
+  | 'diagnostico'
+  | 'aptitud'
+  | 'retiro'
+  | 'recomendaciones'
+  | 'profesional'
+  | 'firma'
+
+const HCU_FORMS: Record<
+  EvaluationType,
+  { code: string; title: string; letters: Partial<Record<FormBlock, string>>; tabs: Partial<Record<SectionId, string>> }
+> = {
+  INGRESO: {
+    code: 'HCU-077',
+    title: 'Evaluación Inicial / Preocupacional',
+    letters: {
+      datos: 'A', motivo: 'B', antPersonales: 'C', antTrabajo: 'D', antFamiliares: 'E', riesgos: 'F',
+      extralaborales: 'G', enfActual: 'H', revision: 'I', vitales: 'J', examenFisico: 'K', examenes: 'L',
+      diagnostico: 'M', aptitud: 'N', recomendaciones: 'O', profesional: 'P', firma: 'Q',
+    },
+    tabs: {
+      ab: 'A–B · Datos y motivo',
+      ce: 'C–E · Antecedentes',
+      fi: 'F–I · Riesgos y enfermedad actual',
+      jk: 'J–K · Signos vitales y examen físico',
+      lm: 'L–M · Exámenes y diagnóstico',
+      nq: 'N–Q · Aptitud y firma',
+    },
+  },
+  PERIODICO: {
+    code: 'HCU-078',
+    title: 'Evaluación Periódica',
+    letters: {
+      datos: 'A', motivo: 'B', antPersonales: 'C', antTrabajo: 'C', antFamiliares: 'D', riesgos: 'E',
+      enfActual: 'F', revision: 'G', vitales: 'H', examenFisico: 'I', examenes: 'J', diagnostico: 'K',
+      aptitud: 'L', recomendaciones: 'M', profesional: 'N', firma: 'O',
+    },
+    tabs: {
+      ab: 'A–B · Datos y motivo',
+      ce: 'C–D · Antecedentes',
+      fi: 'E–G · Riesgos, enfermedad actual y revisión',
+      jk: 'H–I · Signos vitales y examen físico',
+      lm: 'J–K · Exámenes y diagnóstico',
+      nq: 'L–O · Aptitud y firma',
+    },
+  },
+  REINTEGRO: {
+    code: 'HCU-079',
+    title: 'Evaluación de Reintegro',
+    letters: {
+      datos: 'A', motivo: 'B', enfActual: 'C', vitales: 'D', examenFisico: 'E', examenes: 'F',
+      diagnostico: 'G', aptitud: 'H', recomendaciones: 'I', profesional: 'J', firma: 'K',
+    },
+    tabs: {
+      ab: 'A–B · Datos y condición de reintegro',
+      fi: 'C · Enfermedad actual',
+      jk: 'D–E · Signos vitales y examen físico',
+      lm: 'F–G · Exámenes y diagnóstico',
+      nq: 'H–K · Aptitud y firma',
+    },
+  },
+  RETIRO: {
+    code: 'HCU-080',
+    title: 'Evaluación de Retiro',
+    letters: {
+      datos: 'A', riesgos: 'A', antPersonales: 'B', antTrabajo: 'B', vitales: 'C', examenFisico: 'D',
+      examenes: 'E', diagnostico: 'F', retiro: 'G', aptitud: '081', recomendaciones: 'H', profesional: 'I',
+      firma: 'J',
+    },
+    tabs: {
+      ab: 'A · Datos de la empresa y usuario',
+      fi: 'A · Factores de riesgo',
+      ce: 'B · Antecedentes',
+      jk: 'C–D · Signos vitales y examen físico',
+      lm: 'E–F · Exámenes y diagnóstico',
+      nq: 'G–J · Evaluación de retiro y firma',
+    },
+  },
+}
+
+/** Días de ausencia entre el último día laborado y el reingreso (sin contar ninguno de los dos). */
+function daysBetween(from: string, to: string): number {
+  if (!from || !to) return 0
+  const d = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) - 1
+  return Math.max(0, d)
+}
+
+/** Meses completos entre dos fechas ISO. */
+function monthsBetween(from: string, to: string): number {
+  if (!from || !to) return 0
+  const a = new Date(from)
+  const b = new Date(to)
+  let m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth())
+  if (b.getDate() < a.getDate()) m -= 1
+  return Math.max(0, m)
+}
+
 // ═══ Pequeños componentes de formulario (estilo uniforme) ═══
 const fieldStyle = {
   background: 'var(--card)',
@@ -135,7 +259,7 @@ const fieldStyle = {
 }
 const inputCls = 'w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none focus:border-[#273E97]'
 
-function SectionHeader({ letter, title, hint }: { letter: string; title: string; hint?: string }) {
+function SectionHeader({ letter, title, hint }: { letter?: string; title: string; hint?: string }) {
   return (
     <div
       className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b"
@@ -143,7 +267,7 @@ function SectionHeader({ letter, title, hint }: { letter: string; title: string;
     >
       <h3 className="text-[13px] font-extrabold flex items-center gap-2">
         <span
-          className="w-6 h-6 rounded-md flex items-center justify-center text-[11px] font-extrabold text-white shrink-0"
+          className="min-w-6 h-6 px-1 rounded-md flex items-center justify-center text-[11px] font-extrabold text-white shrink-0"
           style={{ background: 'var(--primary)' }}
         >
           {letter}
@@ -319,7 +443,7 @@ export function FemoFormModal({
   onCertificateEmitted,
   onFemoSaved,
 }: Props) {
-  const { db, saveFemoEvaluation } = useApp()
+  const { db, saveFemoEvaluation, notify } = useApp()
 
   // Arrastra antecedentes, exámenes recientes, accidentes y antropometría del colaborador
   const carryover = collectCollaboratorCarryoverProfile(collaborator, db)
@@ -328,6 +452,14 @@ export function FemoFormModal({
   const evaluationType: EvaluationType =
     existingFemo?.evaluationType ?? linkedOrder?.evaluationType ?? initialEvaluationType
   const isIngreso = evaluationType === 'INGRESO'
+  const isPeriodico = evaluationType === 'PERIODICO'
+  const isReintegro = evaluationType === 'REINTEGRO'
+  const isRetiro = evaluationType === 'RETIRO'
+  // Formato MSP de la ficha: letras y bloques que aplican (HCU-077/078/079/080)
+  const form = HCU_FORMS[evaluationType]
+  const L = form.letters
+  const has = (b: FormBlock) => L[b] !== undefined
+  // La aptitud se registra en todas las fichas; la periódica se archiva sin emitir certificado
   const requiresAptitudeStep = evaluationType !== 'PERIODICO'
   // En el ingreso sin historial, todo lo llena el médico; en las demás fichas se precarga lo registrado.
   const hasPrevious = Boolean(latestPreviousFemo)
@@ -381,9 +513,12 @@ export function FemoFormModal({
   )
 
   // ═══ C–E. Antecedentes ═══
-  const [antecedentesClinicos, setAntecedentesClinicos] = useState(prev?.antecedentesClinicos ?? '')
-  const [antecedentesQuirurgicos, setAntecedentesQuirurgicos] = useState(
-    prev?.antecedentesQuirurgicos ?? '',
+  // Un antecedente por fila; las fichas antiguas (texto libre) se separan por ";" o saltos de línea
+  const [antecedentesClinicos, setAntecedentesClinicos] = useState<Hcu077Antecedente[]>(
+    () => prev?.hcu077?.antecedentesClinicosLista ?? antecedentesFromText(prev?.antecedentesClinicos),
+  )
+  const [antecedentesQuirurgicos, setAntecedentesQuirurgicos] = useState<Hcu077Antecedente[]>(
+    () => prev?.hcu077?.antecedentesQuirurgicosLista ?? antecedentesFromText(prev?.antecedentesQuirurgicos),
   )
   // El texto guardado lleva antepuestos los numerales marcados ("1. …, 2. … — descripción"); se separan para editar.
   const [antecedentesFamiliares, setAntecedentesFamiliares] = useState(() => {
@@ -484,7 +619,62 @@ export function FemoFormModal({
     existingFemo?.declaracionSaludEgreso ?? '',
   )
 
+  // Retiro (HCU-080 G / HCU-081 D): lo no elegido por el médico se sugiere según los diagnósticos
+  // HCU-079 A: total de días de ausencia (calculado con las fechas); HCU-080 A: tiempo en meses
+  const diasAusenciaCalc = daysBetween(fechaUltimoDiaLaboral, fechaReingreso)
+  const tiempoTrabajoMeses = monthsBetween(fechaIngresoTrabajo, fechaUltimoDiaLaboral)
+
+  const [retiroManual, setRetiroManual] = useState<Partial<RetiroEvaluacion>>(existingFemo?.retiroEvaluacion ?? {})
+
   const [activeSection, setActiveSection] = useState<SectionId>('ab')
+  // Precarga el CIE-10 completo al entrar a la sección de diagnóstico
+  useEffect(() => {
+    if (activeSection === 'lm') ensureCieLoaded()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection])
+
+  const [viewingDoc, setViewingDoc] = useState<{ doc: ViewableDocument; title: string } | null>(null)
+
+  // Órdenes del colaborador donde buscar el informe subido por laboratorio (la vinculada primero)
+  const collaboratorOrders = useMemo(
+    () => [
+      ...(linkedOrder ? [linkedOrder] : []),
+      ...db.examOrders
+        .filter(o => o.collaboratorId === collaborator.id && o.id !== linkedOrder?.id)
+        .sort((a, b) => b.scheduledDate.localeCompare(a.scheduledDate)),
+    ],
+    [db.examOrders, collaborator.id, linkedOrder],
+  )
+
+  /** Informe (PDF o foto) de un examen: adjunto en la ficha → archivo del examen → informe de la orden. */
+  function findExamDocument(ex: FemoExamSnapshot): (ViewableDocument & { scope: 'EXAMEN' | 'ORDEN' }) | undefined {
+    if (ex.attachment) return { ...ex.attachment, scope: 'EXAMEN' }
+    for (const order of collaboratorOrders) {
+      const files = order.scannedPhotos ?? []
+      if (files.length === 0) continue
+      const item = order.items.find(it => it.examCode === ex.examCode)
+      if (!item) continue
+      const own = item.sourcePhotoName ? files.find(f => f.fileName === item.sourcePhotoName) : undefined
+      const byCode = own ?? files.find(f => f.detectedCodes.includes(ex.examCode))
+      const found = byCode ?? files[0]
+      return {
+        fileName: found.fileName,
+        mimeType: found.mimeType ?? mimeFromDataUrl(found.dataUrl),
+        dataUrl: found.dataUrl,
+        scope: byCode ? 'EXAMEN' : 'ORDEN',
+      }
+    }
+    return undefined
+  }
+
+  async function attachToExamRow(idx: number, file: File) {
+    const read = await readAttachment(file)
+    if (!read.ok) {
+      notify('warn', 'No se pudo adjuntar el archivo', read.error)
+      return
+    }
+    setResultadosExamenes(p => p.map((r, i) => (i === idx ? { ...r, attachment: read.doc } : r)))
+  }
 
   // ═══ Helpers ═══
   function toggleRisk(group: keyof RiskFactorSelection, label: string) {
@@ -635,6 +825,22 @@ export function FemoFormModal({
     }
   }
 
+  // Diagnósticos clínicos reales (los Z son motivos de examen, no patología)
+  const clinicalDx = diagnosticos.filter(d => !d.code.toUpperCase().startsWith('Z'))
+  const retiroSugerido: RetiroEvaluacion = {
+    realizada: 'SI',
+    condicionDiagnostico:
+      clinicalDx.length === 0
+        ? 'NO_APLICA'
+        : clinicalDx.some(d => d.type === 'DEFINITIVO')
+          ? 'DEFINITIVA'
+          : 'PRESUNTIVA',
+    relacionadaTrabajo:
+      clinicalDx.length === 0 ? 'NO_APLICA' : clinicalDx.some(d => d.relatedToWork) ? 'SI' : 'NO',
+    observaciones: '',
+  }
+  const retiroEvaluacion: RetiroEvaluacion = { ...retiroSugerido, ...retiroManual }
+
   // ═══ Validación para emitir ═══
   const vitalsOk =
     /^\d{2,3}\s*\/\s*\d{2,3}$/.test(signosVitales.presionArterial.trim()) &&
@@ -645,12 +851,15 @@ export function FemoFormModal({
     signosVitales.pesoKg > 0 &&
     signosVitales.tallaCm > 0
   const missing: { label: string; section: SectionId }[] = []
-  if (!motivoConsulta.trim()) missing.push({ label: 'Motivo de consulta (B)', section: 'ab' })
-  if (!vitalsOk) missing.push({ label: 'Signos vitales completos (J)', section: 'jk' })
-  if (diagnosticos.length === 0) missing.push({ label: 'Al menos un diagnóstico CIE-10 (M)', section: 'lm' })
-  if (!recomendaciones.trim()) missing.push({ label: 'Recomendaciones y/o tratamiento (O)', section: 'nq' })
-  if (requiresAptitudeStep && (aptitud === 'APTO_LIMITACIONES' || aptitud === 'NO_APTO') && !detalleLimitaciones.trim())
-    missing.push({ label: 'Detalle de la limitación (N)', section: 'nq' })
+  if (has('motivo') && !motivoConsulta.trim()) missing.push({ label: `Motivo de consulta (${L.motivo})`, section: 'ab' })
+  if (isReintegro && !motivoAusencia.trim()) missing.push({ label: 'Causa de salida (A)', section: 'ab' })
+  if (!vitalsOk) missing.push({ label: `Signos vitales completos (${L.vitales})`, section: 'jk' })
+  if (diagnosticos.length === 0)
+    missing.push({ label: `Al menos un diagnóstico CIE-10 (${L.diagnostico})`, section: 'lm' })
+  if (!recomendaciones.trim())
+    missing.push({ label: `Recomendaciones y/o tratamiento (${L.recomendaciones})`, section: 'nq' })
+  if ((aptitud === 'APTO_LIMITACIONES' || aptitud === 'NO_APTO') && !detalleLimitaciones.trim())
+    missing.push({ label: `Detalle de la limitación (${L.aptitud})`, section: 'nq' })
   if (requiresAptitudeStep && (!consentimientoTitular || !acuerdoConfidencialidad))
     missing.push({ label: 'Consentimiento y confidencialidad', section: 'nq' })
 
@@ -671,22 +880,33 @@ export function FemoFormModal({
       evaluationDate,
       puestoEvaluado,
       actividadesPuesto,
-      fechaIngresoTrabajo: isIngreso ? fechaIngresoTrabajo : undefined,
+      fechaIngresoTrabajo: isIngreso || isRetiro ? fechaIngresoTrabajo : undefined,
       empleosAnteriores: legacy.empleosAnteriores,
       seguimientoCambios: evaluationType === 'PERIODICO' ? seguimientoCambios : undefined,
       fechaReingreso: evaluationType === 'REINTEGRO' ? fechaReingreso : undefined,
       motivoAusencia: evaluationType === 'REINTEGRO' ? motivoAusencia : undefined,
-      diasAusencia: evaluationType === 'REINTEGRO' ? diasAusencia : undefined,
+      diasAusencia: evaluationType === 'REINTEGRO' ? diasAusencia || diasAusenciaCalc : undefined,
       certificadoRespaldoIess: evaluationType === 'REINTEGRO' ? certificadoRespaldoIess : undefined,
       requiereAdaptacionPuesto: evaluationType === 'REINTEGRO' ? requiereAdaptacionPuesto : undefined,
-      fechaUltimoDiaLaboral: evaluationType === 'RETIRO' ? fechaUltimoDiaLaboral : undefined,
-      accidentesDuranteRelacion: evaluationType === 'RETIRO' ? accidentesDuranteRelacion : undefined,
+      fechaUltimoDiaLaboral: isRetiro || isReintegro ? fechaUltimoDiaLaboral : undefined,
+      accidentesDuranteRelacion: isRetiro
+        ? accidentesDuranteRelacion ||
+          [h.accidentePresuntoNoReportado, h.enfermedadPresuntaNoReportada].filter(Boolean).join(' · ') ||
+          undefined
+        : undefined,
       declaracionSaludEgreso: evaluationType === 'RETIRO' ? declaracionSaludEgreso : undefined,
-      hcu077: { ...h, profesionalHora },
+      retiroEvaluacion: evaluationType === 'RETIRO' ? retiroEvaluacion : undefined,
+      hcu077: {
+        ...h,
+        profesionalHora,
+        antecedentesClinicosLista: antecedentesClinicos.filter(a => a.descripcion.trim()),
+        antecedentesQuirurgicosLista: antecedentesQuirurgicos.filter(a => a.descripcion.trim()),
+      },
       motivoConsulta,
       enfermedadActual,
-      antecedentesClinicos,
-      antecedentesQuirurgicos,
+      antecedentesClinicos: antecedentesToText(antecedentesClinicos) || 'No refiere antecedentes clínicos.',
+      antecedentesQuirurgicos:
+        antecedentesToText(antecedentesQuirurgicos) || 'No refiere antecedentes quirúrgicos.',
       antecedentesFamiliares: legacy.antecedentesFamiliares,
       habitosToxicos: legacy.habitosToxicos,
       actividadFisica: legacy.actividadFisica,
@@ -718,21 +938,21 @@ export function FemoFormModal({
     }
   }
 
-  const sections: { id: SectionId; label: string; alert?: boolean }[] = [
-    { id: 'ab', label: 'A–B · Datos y motivo' },
-    { id: 'ce', label: 'C–E · Antecedentes' },
-    { id: 'fi', label: 'F–I · Riesgos y enfermedad actual' },
-    { id: 'jk', label: 'J–K · Signos vitales y examen físico', alert: !vitalsOk },
-    {
-      id: 'lm',
-      label: `L–M · Exámenes (${resultadosExamenes.length}) y diagnóstico (${diagnosticos.length})`,
-      alert: examsWithFindings.length > 0,
-    },
-    {
-      id: 'nq',
-      label: requiresAptitudeStep ? 'N–Q · Aptitud y firma' : 'O–Q · Recomendaciones y firma',
-    },
-  ]
+  // El orden de las pestañas sigue al formato (en HCU-080 los riesgos son parte de la sección A)
+  const sectionOrder: SectionId[] = isRetiro ? ['ab', 'fi', 'ce', 'jk', 'lm', 'nq'] : ['ab', 'ce', 'fi', 'jk', 'lm', 'nq']
+  const sections: { id: SectionId; label: string; alert?: boolean }[] = sectionOrder
+    .filter(id => form.tabs[id])
+    .map(id => ({
+      id,
+      label:
+        id === 'lm'
+          ? form.tabs.lm!.replace(
+              'Exámenes y diagnóstico',
+              `Exámenes (${resultadosExamenes.length}) y diagnóstico (${diagnosticos.length})`,
+            )
+          : form.tabs[id]!,
+      alert: id === 'jk' ? !vitalsOk : id === 'lm' ? examsWithFindings.length > 0 : undefined,
+    }))
   const sectionIdx = sections.findIndex(s => s.id === activeSection)
   const isLast = sectionIdx === sections.length - 1
 
@@ -740,8 +960,13 @@ export function FemoFormModal({
   const nombres = collaborator.nombres.trim().split(/\s+/)
 
   // Primero los códigos frecuentes (nombres comunes, ej. "diabetes tipo 2"), luego el CIE-10 completo
+  // Solo códigos compatibles con el sexo del colaborador (restricción del catálogo MSP)
+  const cieForPatient = useMemo(
+    () => (cieList ?? []).filter(c => !c.sex || c.sex === collaborator.sexo),
+    [cieList, collaborator.sexo],
+  )
   const cieResults: { code: string; description: string }[] = cieQuery.trim()
-    ? [...searchCie10(CIE10_CATALOG, cieQuery, 10), ...searchCie10(cieList ?? [], cieQuery, 30)]
+    ? [...searchCie10(CIE10_CATALOG, cieQuery, 10), ...searchCie10(cieForPatient, cieQuery, 30)]
         .filter((item, i, arr) => arr.findIndex(x => x.code === item.code) === i)
         .slice(0, 30)
     : CIE10_CATALOG.slice(0, 10)
@@ -763,7 +988,7 @@ export function FemoFormModal({
             </div>
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-widest text-blue-100 font-bold">
-                {MSP_AGREEMENT_LABEL} · {isIngreso ? 'Formato HCU-077 Evaluación Inicial / Preocupacional' : `Ficha ${EVALUATION_TYPE_META[evaluationType].short}`}
+                {MSP_AGREEMENT_LABEL} · Formato {form.code} {form.title}
               </p>
               <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight truncate">
                 {collaborator.nombres} {collaborator.apellidos}
@@ -842,7 +1067,7 @@ export function FemoFormModal({
             <>
               <section className="space-y-3">
                 <SectionHeader
-                  letter="A"
+                  letter={L.datos}
                   title="Datos del establecimiento, empresa y usuario"
                   hint="Los datos grises vienen de la nómina"
                 />
@@ -904,8 +1129,8 @@ export function FemoFormModal({
                   )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-                  {isIngreso && (
-                    <Field label="Fecha de ingreso al trabajo">
+                  {(isIngreso || isRetiro) && (
+                    <Field label={isRetiro ? 'Fecha de inicio de labores' : 'Fecha de ingreso al trabajo'}>
                       <TextInput type="date" value={fechaIngresoTrabajo} onChange={setFechaIngresoTrabajo} className="mono" />
                     </Field>
                   )}
@@ -913,7 +1138,7 @@ export function FemoFormModal({
                     <TextInput value={puestoEvaluado} onChange={setPuestoEvaluado} />
                   </Field>
                   <ReadOnly label="Área de trabajo" value={collaborator.area} />
-                  <Field label="Actividades relevantes al puesto" className={isIngreso ? '' : 'md:col-span-2'}>
+                  <Field label="Actividades relevantes al puesto" className={isIngreso || isRetiro ? '' : 'md:col-span-2'}>
                     <TextInput
                       value={actividadesPuesto}
                       onChange={setActividadesPuesto}
@@ -923,10 +1148,64 @@ export function FemoFormModal({
                 </div>
               </section>
 
-              <section className="space-y-3">
-                <SectionHeader letter="B" title="Motivo de consulta" hint="Anotar la causa en la versión del informante" />
-                <TextArea value={motivoConsulta} onChange={setMotivoConsulta} rows={2} />
-              </section>
+              {isReintegro && (
+                <Panel>
+                  <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
+                    Datos del reintegro (HCU-079 · sección A)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <Field label="Fecha del último día laboral">
+                      <TextInput type="date" value={fechaUltimoDiaLaboral} onChange={setFechaUltimoDiaLaboral} className="mono" />
+                    </Field>
+                    <Field label="Fecha de reingreso">
+                      <TextInput type="date" value={fechaReingreso} onChange={setFechaReingreso} className="mono" />
+                    </Field>
+                    <Field label={`Total (días)${diasAusencia ? '' : ` · calculado: ${diasAusenciaCalc}`}`}>
+                      <TextInput
+                        type="number"
+                        value={diasAusencia ? String(diasAusencia) : ''}
+                        onChange={v => setDiasAusencia(Number(v))}
+                        placeholder={String(diasAusenciaCalc)}
+                      />
+                    </Field>
+                    <Field label="Causa de salida *">
+                      <TextInput
+                        value={motivoAusencia}
+                        onChange={setMotivoAusencia}
+                        placeholder="Enfermedad común, accidente, maternidad, vacaciones…"
+                      />
+                    </Field>
+                  </div>
+                </Panel>
+              )}
+
+              {isRetiro && (
+                <Panel>
+                  <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
+                    Datos del retiro (HCU-080 · sección A)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <Field label="Fecha de salida (último día laboral)">
+                      <TextInput type="date" value={fechaUltimoDiaLaboral} onChange={setFechaUltimoDiaLaboral} className="mono" />
+                    </Field>
+                    <ReadOnly label="Tiempo en el puesto (meses)" value={String(tiempoTrabajoMeses)} mono />
+                    <Field label="Declaración de estado de salud al egreso">
+                      <TextInput value={declaracionSaludEgreso} onChange={setDeclaracionSaludEgreso} />
+                    </Field>
+                  </div>
+                </Panel>
+              )}
+
+              {has('motivo') && (
+                <section className="space-y-3">
+                  <SectionHeader
+                    letter={L.motivo}
+                    title={isReintegro ? 'Motivo de consulta y condición de reintegro' : 'Motivo de consulta'}
+                    hint="Anotar la causa en la versión del informante"
+                  />
+                  <TextArea value={motivoConsulta} onChange={setMotivoConsulta} rows={2} />
+                </section>
+              )}
 
               {evaluationType === 'PERIODICO' && (
                 <Panel>
@@ -940,55 +1219,16 @@ export function FemoFormModal({
                 </Panel>
               )}
 
-              {evaluationType === 'REINTEGRO' && (
+              {isReintegro && (
                 <Panel>
-                  <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
-                    Datos del reintegro (HCU-079)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                    <Field label="Fecha de reingreso">
-                      <TextInput type="date" value={fechaReingreso} onChange={setFechaReingreso} className="mono" />
-                    </Field>
-                    <Field label="Días de ausencia">
-                      <TextInput
-                        type="number"
-                        value={diasAusencia ? String(diasAusencia) : ''}
-                        onChange={v => setDiasAusencia(Number(v))}
-                      />
-                    </Field>
-                    <Field label="Motivo de ausencia">
-                      <TextInput
-                        value={motivoAusencia}
-                        onChange={setMotivoAusencia}
-                        placeholder="Vacaciones, reposo médico, licencia…"
-                      />
-                    </Field>
-                    <Field label="Respaldo / cert. IESS-MSP">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <Field label="Respaldo / certificado IESS-MSP de la ausencia">
                       <TextInput value={certificadoRespaldoIess} onChange={setCertificadoRespaldoIess} placeholder="N/A" />
                     </Field>
-                  </div>
-                  <Field label="Recuperación y necesidad de adaptación del puesto">
-                    <TextInput value={requiereAdaptacionPuesto} onChange={setRequiereAdaptacionPuesto} />
-                  </Field>
-                </Panel>
-              )}
-
-              {evaluationType === 'RETIRO' && (
-                <Panel>
-                  <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
-                    Datos del retiro (HCU-080)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <Field label="Último día laboral">
-                      <TextInput type="date" value={fechaUltimoDiaLaboral} onChange={setFechaUltimoDiaLaboral} className="mono" />
-                    </Field>
-                    <Field label="Accidentes / enfermedades ocupacionales durante la relación laboral" className="sm:col-span-2">
-                      <TextInput value={accidentesDuranteRelacion} onChange={setAccidentesDuranteRelacion} />
+                    <Field label="Recuperación y necesidad de adaptación del puesto">
+                      <TextInput value={requiereAdaptacionPuesto} onChange={setRequiereAdaptacionPuesto} />
                     </Field>
                   </div>
-                  <Field label="Declaración de estado de salud al egreso">
-                    <TextInput value={declaracionSaludEgreso} onChange={setDeclaracionSaludEgreso} />
-                  </Field>
                 </Panel>
               )}
             </>
@@ -1015,6 +1255,7 @@ export function FemoFormModal({
                     </button>
                   </div>
                   <Hcu077AntecedentsDetail femo={prev} collaborator={collaborator} />
+                  <PeriodSpecificAntecedents variant={evaluationType} h={h} patchH={patchH} letter={L.antPersonales} />
                 </section>
               ) : (
                 <AntecedentesEditor
@@ -1028,6 +1269,8 @@ export function FemoFormModal({
                   antecedentesFamiliares={antecedentesFamiliares}
                   setAntecedentesFamiliares={setAntecedentesFamiliares}
                   toggleIn={toggleIn}
+                  variant={evaluationType}
+                  letters={L}
                 />
               )}
             </>
@@ -1036,8 +1279,13 @@ export function FemoFormModal({
           {/* ═════════ F–I ═════════ */}
           {activeSection === 'fi' && (
             <>
+              {has('riesgos') && (
               <section className="space-y-3">
-                <SectionHeader letter="F" title="Factores de riesgo del puesto de trabajo actual" hint="Marque los que aplican" />
+                <SectionHeader
+                  letter={L.riesgos}
+                  title="Factores de riesgo del puesto de trabajo actual"
+                  hint="Marque los que aplican"
+                />
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {(Object.entries(RISK_FACTOR_OPTIONS) as [keyof RiskFactorSelection, readonly string[]][]).map(
                     ([group, options]) => (
@@ -1062,29 +1310,51 @@ export function FemoFormModal({
                     ),
                   )}
                 </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                  <Field label="Tiempo de trabajo en el puesto (meses)">
+                    <TextInput
+                      type="number"
+                      value={h.riesgoTiempoTrabajoMeses ?? (isRetiro ? String(tiempoTrabajoMeses) : '')}
+                      onChange={v => patchH({ riesgoTiempoTrabajoMeses: v })}
+                    />
+                  </Field>
+                  <Field label="Medidas preventivas" className="md:col-span-3">
+                    <TextInput
+                      value={h.medidasPreventivas ?? ''}
+                      onChange={v => patchH({ medidasPreventivas: v })}
+                      placeholder="Controles de ingeniería, administrativos y EPP en uso"
+                    />
+                  </Field>
+                </div>
               </section>
+              )}
 
+              {has('extralaborales') && (
               <section className="space-y-3">
-                <SectionHeader letter="G" title="Actividades extra laborales" />
+                <SectionHeader letter={L.extralaborales} title="Actividades extra laborales" />
                 <TextArea
                   value={h.actividadesExtraLaborales}
                   onChange={v => patchH({ actividadesExtraLaborales: v })}
                   placeholder="Deportes, segundo empleo, pasatiempos con exposición a riesgos…"
                 />
               </section>
+              )}
 
+              {has('enfActual') && (
               <section className="space-y-3">
-                <SectionHeader letter="H" title="Enfermedad actual" />
+                <SectionHeader letter={L.enfActual} title="Enfermedad actual" />
                 <TextArea
                   value={enfermedadActual}
                   onChange={setEnfermedadActual}
                   placeholder="Asintomático / describa la sintomatología actual"
                 />
               </section>
+              )}
 
+              {has('revision') && (
               <section className="space-y-3">
                 <SectionHeader
-                  letter="I"
+                  letter={L.revision}
                   title="Revisión actual de órganos y sistemas"
                   hint="Marque si existe patología y describa abajo con el numeral"
                 />
@@ -1109,6 +1379,7 @@ export function FemoFormModal({
                   }
                 />
               </section>
+              )}
             </>
           )}
 
@@ -1117,7 +1388,7 @@ export function FemoFormModal({
             <>
               <section className="space-y-3">
                 <SectionHeader
-                  letter="J"
+                  letter={L.vitales}
                   title="Constantes vitales y antropometría"
                   hint="Obligatorio en todas las fichas"
                 />
@@ -1134,7 +1405,7 @@ export function FemoFormModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex-1 min-w-[260px]">
                     <SectionHeader
-                      letter="K"
+                      letter={L.examenFisico}
                       title="Examen físico regional"
                       hint="Marque solo lo que tiene patología; lo no marcado es normal"
                     />
@@ -1210,7 +1481,7 @@ export function FemoFormModal({
             <>
               <section className="space-y-3">
                 <SectionHeader
-                  letter="L"
+                  letter={L.examenes}
                   title="Resultados de exámenes generales y específicos"
                   hint="Imagen, laboratorio y otros, de acuerdo al riesgo y puesto"
                 />
@@ -1234,13 +1505,14 @@ export function FemoFormModal({
                         <th className="text-left px-3 py-2 font-bold w-[140px]">Fecha</th>
                         <th className="text-left px-3 py-2 font-bold">Resultado</th>
                         <th className="text-left px-3 py-2 font-bold w-[110px]">Estado</th>
+                        <th className="text-left px-2 py-2 font-bold w-[96px]">Informe</th>
                         <th className="w-8" />
                       </tr>
                     </thead>
                     <tbody>
                       {resultadosExamenes.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="px-3 py-4 text-center" style={{ color: 'var(--muted-foreground)' }}>
+                          <td colSpan={6} className="px-3 py-4 text-center" style={{ color: 'var(--muted-foreground)' }}>
                             Sin exámenes cargados. Agregue resultados externos abajo.
                           </td>
                         </tr>
@@ -1302,6 +1574,58 @@ export function FemoFormModal({
                                 </span>
                               )}
                             </td>
+                            <td className="px-2 py-1.5">
+                              {(() => {
+                                const doc = findExamDocument(ex)
+                                if (doc) {
+                                  return (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setViewingDoc({ doc, title: ex.examName })}
+                                        className="px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:bg-[var(--primary-soft)]"
+                                        style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+                                        title={`${doc.scope === 'ORDEN' ? 'Informe completo de la orden' : 'Informe del examen'} · ${doc.fileName}`}
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                        Ver
+                                      </button>
+                                      {ex.attachment && (
+                                        <button
+                                          type="button"
+                                          onClick={() => updateExamRow(i, { attachment: undefined })}
+                                          className="p-0.5 rounded cursor-pointer"
+                                          style={{ color: 'var(--muted-foreground)' }}
+                                          title="Quitar adjunto"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  )
+                                }
+                                return (
+                                  <label
+                                    className="px-2 py-1 rounded-lg border border-dashed text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:border-[#273E97]"
+                                    style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+                                    title="Adjuntar PDF o foto del informe"
+                                  >
+                                    <Paperclip className="w-3.5 h-3.5" />
+                                    Adjuntar
+                                    <input
+                                      type="file"
+                                      accept="application/pdf,image/*"
+                                      className="hidden"
+                                      onChange={e => {
+                                        const f = e.target.files?.[0]
+                                        if (f) void attachToExamRow(i, f)
+                                        e.target.value = ''
+                                      }}
+                                    />
+                                  </label>
+                                )
+                              })()}
+                            </td>
                             <td className="px-1">
                               <button
                                 type="button"
@@ -1351,6 +1675,7 @@ export function FemoFormModal({
                             <option value="ALTERADO">Alterado</option>
                           </select>
                         </td>
+                        <td />
                         <td className="px-1">
                           <button
                             type="button"
@@ -1497,7 +1822,7 @@ export function FemoFormModal({
               </section>
 
               <section className="space-y-3">
-                <SectionHeader letter="M" title="Diagnóstico" hint="PRE = presuntivo · DEF = definitivo" />
+                <SectionHeader letter={L.diagnostico} title="Diagnóstico" hint="PRE = presuntivo · DEF = definitivo" />
                 <div className="rounded-xl border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
                   <table className="w-full text-xs">
                     <thead>
@@ -1587,7 +1912,7 @@ export function FemoFormModal({
                         ensureCieLoaded()
                         setCieQuery(e.target.value)
                       }}
-                      placeholder="Buscar en el CIE-10 completo por código o nombre (ej. E78.5, hipertensión, lumbago)…"
+                      placeholder="Buscar en el CIE-10 del MSP por código o nombre (ej. E78.5, hipertensión, lumbago)…"
                       className="w-full pl-8 pr-9 py-2 rounded-lg border text-xs"
                       style={fieldStyle}
                     />
@@ -1600,12 +1925,12 @@ export function FemoFormModal({
                   </div>
                   <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
                     {cieState === 'error'
-                      ? 'No se pudo cargar el CIE-10 completo; se muestran solo los códigos frecuentes.'
-                      : cieList
-                        ? `CIE-10 completo cargado (${cieList.length.toLocaleString('es-EC')} códigos).`
+                      ? 'No se pudo cargar el catálogo CIE-10 del MSP; se muestran solo los códigos frecuentes.'
+                      : !cieList
+                        ? 'Cargando catálogo CIE-10 oficial del MSP…'
                         : cieQuery.trim()
-                          ? 'Cargando CIE-10 completo…'
-                          : 'Códigos frecuentes en salud ocupacional. Escriba para buscar en el CIE-10 completo.'}
+                          ? `Resultados del catálogo CIE-10 oficial del MSP (${cieForPatient.length.toLocaleString('es-EC')} códigos aplicables a ${collaborator.sexo === 'F' ? 'mujer' : 'hombre'}).`
+                          : `Abajo: 10 códigos frecuentes en salud ocupacional. Escriba para buscar entre los ${cieForPatient.length.toLocaleString('es-EC')} códigos del catálogo CIE-10 oficial del MSP.`}
                   </p>
                   <div className="max-h-52 overflow-y-auto space-y-1">
                     {cieResults.map(item => {
@@ -1645,9 +1970,17 @@ export function FemoFormModal({
           {/* ═════════ N–Q ═════════ */}
           {activeSection === 'nq' && (
             <>
-              {requiresAptitudeStep && (
+              {has('aptitud') && (
                 <section className="space-y-3">
-                  <SectionHeader letter="N" title="Aptitud médica para el trabajo" hint="Alimenta el certificado de aptitud" />
+                  <SectionHeader
+                    letter={L.aptitud}
+                    title={isRetiro ? 'Aptitud médica (certificado HCU-081 · sección C)' : 'Aptitud médica para el trabajo'}
+                    hint={
+                      isPeriodico
+                        ? 'La ficha periódica se archiva en la historia clínica (sin certificado)'
+                        : 'Alimenta el certificado de aptitud HCU-081'
+                    }
+                  />
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(st => {
                       const meta = APTITUDE_META[st]
@@ -1675,7 +2008,7 @@ export function FemoFormModal({
                       )
                     })}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className={`grid grid-cols-1 gap-3 ${isReintegro ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
                     <Field label="Observación">
                       <TextArea
                         value={h.aptitudObservacion}
@@ -1692,6 +2025,15 @@ export function FemoFormModal({
                         placeholder="Ej. Evitar cargas mayores a 15 kg"
                       />
                     </Field>
+                    {isReintegro && (
+                      <Field label="Reubicación">
+                        <TextArea
+                          value={h.aptitudReubicacion ?? ''}
+                          onChange={v => patchH({ aptitudReubicacion: v })}
+                          placeholder="Ej. Reubicar temporalmente a puesto administrativo por 30 días"
+                        />
+                      </Field>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <Field label="Próximo control">
@@ -1733,8 +2075,100 @@ export function FemoFormModal({
                 </section>
               )}
 
+              {evaluationType === 'RETIRO' && (
+                <section className="space-y-3">
+                  <SectionHeader
+                    letter={L.retiro}
+                    title="Evaluación médica de retiro"
+                    hint="HCU-080 sección G · se imprime en el certificado HCU-081 sección D"
+                  />
+                  <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+                    {(
+                      [
+                        {
+                          key: 'realizada',
+                          label: 'El usuario se realizó la evaluación médica de retiro',
+                          options: [
+                            ['SI', 'Sí'],
+                            ['NO', 'No'],
+                          ],
+                        },
+                        {
+                          key: 'condicionDiagnostico',
+                          label: 'Condición del diagnóstico',
+                          options: [
+                            ['PRESUNTIVA', 'Presuntiva'],
+                            ['DEFINITIVA', 'Definitiva'],
+                            ['NO_APLICA', 'No aplica'],
+                          ],
+                        },
+                        {
+                          key: 'relacionadaTrabajo',
+                          label: 'La condición de salud está relacionada con el trabajo',
+                          options: [
+                            ['SI', 'Sí'],
+                            ['NO', 'No'],
+                            ['NO_APLICA', 'No aplica'],
+                          ],
+                        },
+                      ] as const
+                    ).map((row, ri) => {
+                      const current = retiroEvaluacion[row.key]
+                      const isAuto = retiroManual[row.key] === undefined && row.key !== 'realizada'
+                      return (
+                        <div
+                          key={row.key}
+                          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${ri > 0 ? 'border-t' : ''}`}
+                          style={{ borderColor: 'var(--border)' }}
+                        >
+                          <span className="font-semibold">
+                            {row.label}
+                            {isAuto && (
+                              <span className="ml-1.5 text-[10px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
+                                (sugerido por los diagnósticos)
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex gap-1.5">
+                            {row.options.map(([val, txt]) => {
+                              const on = current === val
+                              return (
+                                <label
+                                  key={val}
+                                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[11.5px]"
+                                  style={{
+                                    background: on ? 'var(--primary-soft)' : 'var(--card)',
+                                    borderColor: on ? 'var(--primary)' : 'var(--border)',
+                                    fontWeight: on ? 700 : 500,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={on}
+                                    onChange={() => setRetiroManual(p => ({ ...p, [row.key]: val }))}
+                                    className="accent-[#273E97]"
+                                  />
+                                  {txt}
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <Field label="Observaciones de la evaluación de retiro">
+                    <TextArea
+                      value={retiroEvaluacion.observaciones}
+                      onChange={v => setRetiroManual(p => ({ ...p, observaciones: v }))}
+                      placeholder="Estado de salud al egreso, condiciones que requieren seguimiento…"
+                    />
+                  </Field>
+                </section>
+              )}
+
               <section className="space-y-3">
-                <SectionHeader letter="O" title="Recomendaciones y/o tratamiento" hint="Lo escribe el médico" />
+                <SectionHeader letter={L.recomendaciones} title="Recomendaciones y/o tratamiento" hint="Lo escribe el médico" />
                 <TextArea
                   value={recomendaciones}
                   onChange={setRecomendaciones}
@@ -1745,15 +2179,15 @@ export function FemoFormModal({
                   className="text-[10.5px] italic px-3 py-2 rounded-lg"
                   style={{ background: 'var(--muted)', color: 'var(--muted-foreground)' }}
                 >
-                  “Certifico que lo anteriormente expresado en relación a mi estado de salud es verdad. Se me ha
-                  informado las medidas preventivas a tomar para disminuir o mitigar los riesgos relacionados con mi
-                  actividad laboral.”
+                  {isRetiro
+                    ? '“Certifico que lo anteriormente expresado en relación a mi estado de salud es verdad. Se me ha informado mi estado actual de salud y las recomendaciones pertinentes.”'
+                    : '“Certifico que lo anteriormente expresado en relación a mi estado de salud es verdad. Se me ha informado las medidas preventivas a tomar para disminuir o mitigar los riesgos relacionados con mi actividad laboral.”'}
                 </p>
               </section>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <section className="space-y-3 lg:col-span-2">
-                  <SectionHeader letter="P" title="Datos del profesional" hint="Cargado del médico que realiza la ficha" />
+                  <SectionHeader letter={L.profesional} title="Datos del profesional" hint="Cargado del médico que realiza la ficha" />
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
                     <ReadOnly label="Fecha" value={evaluationDate} mono />
                     <Field label="Hora">
@@ -1788,7 +2222,7 @@ export function FemoFormModal({
                 </section>
 
                 <section className="space-y-3">
-                  <SectionHeader letter="Q" title="Firma del usuario" />
+                  <SectionHeader letter={L.firma} title="Firma del usuario" />
                   <div
                     className="rounded-xl border-2 border-dashed p-4 h-[120px] flex items-center justify-center text-center text-[11px]"
                     style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
@@ -1907,6 +2341,14 @@ export function FemoFormModal({
           </div>
         </div>
       </div>
+
+      {viewingDoc && (
+        <DocumentViewerModal
+          doc={viewingDoc.doc}
+          title={viewingDoc.title}
+          onClose={() => setViewingDoc(null)}
+        />
+      )}
     </div>
   )
 }
@@ -1938,6 +2380,152 @@ function ReadOnly({
   )
 }
 
+// ═══ Lista editable de antecedentes (una fila por enfermedad / cirugía) ═══
+function AntecedentesList({
+  id,
+  title,
+  subtitle,
+  itemLabel,
+  emptyText,
+  addLabel,
+  suggestions,
+  items,
+  onChange,
+}: {
+  id: string
+  title: string
+  subtitle?: string
+  itemLabel: string
+  emptyText: string
+  addLabel: string
+  suggestions: string[]
+  items: Hcu077Antecedente[]
+  onChange: (v: Hcu077Antecedente[]) => void
+}) {
+  const listId = `sugerencias-${id}`
+  const update = (i: number, patch: Partial<Hcu077Antecedente>) =>
+    onChange(items.map((a, j) => (j === i ? { ...a, ...patch } : a)))
+  const add = (descripcion = '') => onChange([...items, { descripcion, anio: '', observacion: '' }])
+  const unused = suggestions.filter(sg => !items.some(a => a.descripcion.toLowerCase() === sg.toLowerCase()))
+
+  return (
+    <div className="rounded-xl border p-3 space-y-2" style={{ background: 'var(--background)', borderColor: 'var(--border)' }}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
+            {title}
+            {items.length > 0 && (
+              <span className="ml-1.5 text-[10.5px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
+                ({items.length})
+              </span>
+            )}
+          </p>
+          {subtitle && (
+            <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => add()}
+          className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+          style={{ background: 'var(--primary)' }}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {addLabel}
+        </button>
+      </div>
+
+      <datalist id={listId}>
+        {suggestions.map(sg => (
+          <option key={sg} value={sg} />
+        ))}
+      </datalist>
+
+      {items.length === 0 ? (
+        <p
+          className="text-[11px] px-3 py-2 rounded-lg border border-dashed"
+          style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+        >
+          {emptyText}
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          <div
+            className="hidden sm:grid grid-cols-[20px_1fr_72px_1fr_28px] gap-1.5 px-0.5 text-[10px] font-bold"
+            style={{ color: 'var(--muted-foreground)' }}
+          >
+            <span>#</span>
+            <span>{itemLabel}</span>
+            <span>Año</span>
+            <span>Observación / tratamiento</span>
+            <span />
+          </div>
+          {items.map((a, i) => (
+            <div key={i} className="grid grid-cols-[20px_1fr_72px_28px] sm:grid-cols-[20px_1fr_72px_1fr_28px] gap-1.5 items-center">
+              <span className="text-[11px] font-bold text-center" style={{ color: 'var(--muted-foreground)' }}>
+                {i + 1}
+              </span>
+              <input
+                list={listId}
+                value={a.descripcion}
+                onChange={e => update(i, { descripcion: e.target.value })}
+                placeholder={itemLabel}
+                autoFocus={!a.descripcion && i === items.length - 1}
+                className={inputCls}
+                style={fieldStyle}
+              />
+              <input
+                value={a.anio}
+                onChange={e => update(i, { anio: e.target.value.replace(/[^0-9]/g, '').slice(0, 4) })}
+                placeholder="Año"
+                inputMode="numeric"
+                className={`${inputCls} mono`}
+                style={fieldStyle}
+              />
+              <input
+                value={a.observacion}
+                onChange={e => update(i, { observacion: e.target.value })}
+                placeholder="Observación"
+                className={`${inputCls} col-span-3 sm:col-span-1 order-last sm:order-none col-start-2 sm:col-start-auto`}
+                style={fieldStyle}
+              />
+              <button
+                type="button"
+                onClick={() => onChange(items.filter((_, j) => j !== i))}
+                className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer justify-self-center"
+                title="Quitar"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {unused.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          <span className="text-[10px] font-bold mr-0.5" style={{ color: 'var(--muted-foreground)' }}>
+            Rápido:
+          </span>
+          {unused.slice(0, 6).map(sg => (
+            <button
+              key={sg}
+              type="button"
+              onClick={() => add(sg)}
+              className="px-2 py-0.5 rounded-full border text-[10.5px] font-semibold cursor-pointer hover:border-[#273E97]"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+            >
+              + {sg}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ═══ Editor de antecedentes C, D y E (HCU-077) ═══
 function AntecedentesEditor({
   collaborator,
@@ -1950,20 +2538,29 @@ function AntecedentesEditor({
   antecedentesFamiliares,
   setAntecedentesFamiliares,
   toggleIn,
+  variant,
+  letters,
 }: {
+  variant: EvaluationType
+  letters: Partial<Record<FormBlock, string>>
   collaborator: Collaborator
   h: Hcu077Data
   patchH: (p: Partial<Hcu077Data>) => void
-  antecedentesClinicos: string
-  setAntecedentesClinicos: (v: string) => void
-  antecedentesQuirurgicos: string
-  setAntecedentesQuirurgicos: (v: string) => void
+  antecedentesClinicos: Hcu077Antecedente[]
+  setAntecedentesClinicos: (v: Hcu077Antecedente[]) => void
+  antecedentesQuirurgicos: Hcu077Antecedente[]
+  setAntecedentesQuirurgicos: (v: Hcu077Antecedente[]) => void
   antecedentesFamiliares: string
   setAntecedentesFamiliares: (v: string) => void
   toggleIn: (list: string[], id: string) => string[]
 }) {
-  const go = h.ginecoObstetricos
-  const rm = h.reproductivosMasculinos
+  // HCU-078 no repite antecedentes reproductivos ni empleos anteriores; HCU-080 solo pide clínicos,
+  // quirúrgicos, accidentes de trabajo y enfermedades profesionales.
+  const full = variant === 'INGRESO' || variant === 'REINTEGRO'
+  const go = full ? h.ginecoObstetricos : undefined
+  const rm = full ? h.reproductivosMasculinos : undefined
+  const showHabitos = variant !== 'RETIRO'
+  const showFamiliares = variant !== 'RETIRO'
 
   function examRow(label: string, value: Hcu077ExamenPrevio, onChange: (v: Hcu077ExamenPrevio) => void) {
     return (
@@ -2061,22 +2658,29 @@ function AntecedentesEditor({
   return (
     <>
       <section className="space-y-3">
-        <SectionHeader letter="C" title="Antecedentes personales" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <Field label={`Antecedentes clínicos (alergias registradas: ${collaborator.alergias || 'ninguna'})`}>
-            <TextArea
-              value={antecedentesClinicos}
-              onChange={setAntecedentesClinicos}
-              placeholder="Enfermedades crónicas, hospitalizaciones, alergias…"
-            />
-          </Field>
-          <Field label="Antecedentes quirúrgicos">
-            <TextArea
-              value={antecedentesQuirurgicos}
-              onChange={setAntecedentesQuirurgicos}
-              placeholder="Cirugías y año"
-            />
-          </Field>
+        <SectionHeader letter={letters.antPersonales} title="Antecedentes personales" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <AntecedentesList
+            id="clinicos"
+            title="Antecedentes clínicos"
+            subtitle={`Alergias registradas: ${collaborator.alergias || 'ninguna'}`}
+            itemLabel="Enfermedad o condición"
+            emptyText="No refiere antecedentes clínicos."
+            addLabel="Agregar antecedente"
+            suggestions={HCU077_SUGERENCIAS_CLINICOS}
+            items={antecedentesClinicos}
+            onChange={setAntecedentesClinicos}
+          />
+          <AntecedentesList
+            id="quirurgicos"
+            title="Antecedentes quirúrgicos"
+            itemLabel="Cirugía"
+            emptyText="No refiere antecedentes quirúrgicos."
+            addLabel="Agregar cirugía"
+            suggestions={HCU077_SUGERENCIAS_QUIRURGICOS}
+            items={antecedentesQuirurgicos}
+            onChange={setAntecedentesQuirurgicos}
+          />
         </div>
 
         {go && (
@@ -2203,6 +2807,7 @@ function AntecedentesEditor({
           </div>
         )}
 
+        {showHabitos && (
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-3">
           <div
             className="xl:col-span-3 rounded-xl border p-3 space-y-2 overflow-x-auto"
@@ -2292,10 +2897,15 @@ function AntecedentesEditor({
             </div>
           </div>
         </div>
+        )}
       </section>
 
       <section className="space-y-3">
-        <SectionHeader letter="D" title="Antecedentes de trabajo" />
+        <SectionHeader
+          letter={letters.antTrabajo}
+          title={variant === 'INGRESO' ? 'Antecedentes de trabajo' : 'Accidentes de trabajo y enfermedades profesionales'}
+        />
+        {variant === 'INGRESO' && (
         <div className="rounded-xl border p-3 space-y-2" style={{ background: 'var(--background)', borderColor: 'var(--border)' }}>
           <div className="flex items-center justify-between">
             <p className="font-extrabold" style={{ color: 'var(--primary)' }}>
@@ -2369,16 +2979,23 @@ function AntecedentesEditor({
             )
           })}
         </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {calificacionBlock('Accidentes de trabajo', h.accidenteTrabajo, v => patchH({ accidenteTrabajo: v }))}
           {calificacionBlock('Enfermedades profesionales', h.enfermedadProfesional, v =>
             patchH({ enfermedadProfesional: v }),
           )}
         </div>
+        <PeriodSpecificAntecedents variant={variant} h={h} patchH={patchH} />
       </section>
 
+      {showFamiliares && (
       <section className="space-y-3">
-        <SectionHeader letter="E" title="Antecedentes familiares" hint="Marque y describa abajo detallando el parentesco" />
+        <SectionHeader
+          letter={letters.antFamiliares}
+          title="Antecedentes familiares"
+          hint="Marque y describa abajo detallando el parentesco"
+        />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5">
           {HCU077_ANT_FAMILIARES.map(f => (
             <CheckChip
@@ -2396,6 +3013,62 @@ function AntecedentesEditor({
           placeholder="Ej. 2. Madre con diabetes tipo 2; 1. Padre hipertenso"
         />
       </section>
+      )}
     </>
+  )
+}
+
+/**
+ * Datos propios del periodo evaluado, que no se heredan de fichas anteriores:
+ * HCU-078 C (incidentes) y HCU-080 B (accidentes / enfermedades presuntos no reportados ni calificados).
+ */
+function PeriodSpecificAntecedents({
+  variant,
+  h,
+  patchH,
+  letter,
+}: {
+  variant: EvaluationType
+  h: Hcu077Data
+  patchH: (p: Partial<Hcu077Data>) => void
+  letter?: string
+}) {
+  if (variant !== 'PERIODICO' && variant !== 'RETIRO') return null
+  return (
+    <div
+      className="rounded-xl border-2 p-3 space-y-2"
+      style={{ background: 'var(--card)', borderColor: 'rgba(224, 111, 28, 0.35)' }}
+    >
+      <p className="font-extrabold" style={{ color: 'var(--accent)' }}>
+        {letter ? `${letter}. ` : ''}
+        {variant === 'PERIODICO'
+          ? 'Incidentes del periodo (se llena en cada ficha periódica)'
+          : 'Accidentes y enfermedades presuntos no reportados (se llena al retiro)'}
+      </p>
+      {variant === 'PERIODICO' ? (
+        <TextArea
+          value={h.incidentes ?? ''}
+          onChange={v => patchH({ incidentes: v })}
+          placeholder="Describir los principales incidentes suscitados. Ej. Corte superficial en mano derecha (03/2026), sin baja laboral"
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Field label="Accidente de trabajo presunto, no reportado o no calificado">
+            <TextArea
+              value={h.accidentePresuntoNoReportado ?? ''}
+              onChange={v => patchH({ accidentePresuntoNoReportado: v })}
+              placeholder="Detallar aquí en caso se presuma algún accidente de trabajo que no haya sido reportado o calificado"
+            />
+          </Field>
+          <Field label="Enfermedad profesional presunta, no reportada o no calificada">
+            <TextArea
+              value={h.enfermedadPresuntaNoReportada ?? ''}
+              onChange={v => patchH({ enfermedadPresuntaNoReportada: v })}
+              placeholder="Detallar aquí en caso se presuma alguna enfermedad profesional que no haya sido reportada o calificada"
+            />
+          </Field>
+        </div>
+      )}
+    </div>
   )
 }

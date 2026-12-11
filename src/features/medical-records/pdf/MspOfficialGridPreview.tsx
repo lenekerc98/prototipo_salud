@@ -5,6 +5,7 @@ import {
   calculateAge,
   EVALUATION_TYPE_META,
   PHYSICAL_REGIONS,
+  resolveRetiroEvaluacion,
 } from '@/domain/catalogs'
 import type {
   AppDatabase,
@@ -17,6 +18,7 @@ import type {
   VaccinationRecord,
   VitalSigns,
 } from '@/domain/types'
+import { buildHcu083Grid } from '@/features/medical-records/catalogs/hcu083Catalog'
 import {
   collectCollaboratorCarryoverProfile,
   splitCollaboratorNames,
@@ -749,12 +751,52 @@ export function MspCertHcu081GridSheet({
       {!isDescanso && !isAtencion && (
         <div className="print-avoid-break">
           <MspSectionBar title="D. EVALUACIÓN MÉDICA DE RETIRO" />
-          <div className="border-x border-b border-slate-500 px-2.5 py-1.5 flex flex-wrap items-center gap-5 bg-white">
-            <span className="text-[10px]">El usuario se realizó la evaluación médica de retiro:</span>
-            <MspCheck label="SÍ" checked={certificate.evaluationType === 'RETIRO'} />
-            <MspCheck label="NO" checked={false} />
-            <MspCheck label="NO APLICA" checked={certificate.evaluationType !== 'RETIRO'} />
-          </div>
+          {(() => {
+            const r = resolveRetiroEvaluacion(certificate.evaluationType, certificate.retiroEvaluacion)
+            const rows: { label: string; opts: [string, boolean][] }[] = [
+              {
+                label: 'El usuario se realizó la evaluación médica de retiro',
+                opts: [
+                  ['SÍ', r.realizada === 'SI'],
+                  ['NO', r.realizada === 'NO'],
+                  ['NO APLICA', r.realizada === 'NO_APLICA'],
+                ],
+              },
+              {
+                label: 'Condición del diagnóstico',
+                opts: [
+                  ['PRESUNTIVA', r.condicionDiagnostico === 'PRESUNTIVA'],
+                  ['DEFINITIVA', r.condicionDiagnostico === 'DEFINITIVA'],
+                  ['NO APLICA', r.condicionDiagnostico === 'NO_APLICA'],
+                ],
+              },
+              {
+                label: 'La condición de salud está relacionada con el trabajo',
+                opts: [
+                  ['SÍ', r.relacionadaTrabajo === 'SI'],
+                  ['NO', r.relacionadaTrabajo === 'NO'],
+                  ['NO APLICA', r.relacionadaTrabajo === 'NO_APLICA'],
+                ],
+              },
+            ]
+            return (
+              <div className="border-x border-b border-slate-500 bg-white">
+                {rows.map((row, i) => (
+                  <div
+                    key={row.label}
+                    className={`px-2.5 py-1 flex items-center justify-between gap-4 ${i > 0 ? 'border-t border-slate-300' : ''}`}
+                  >
+                    <span className="text-[10px]">{row.label}</span>
+                    <span className="flex items-center gap-4">
+                      {row.opts.map(([lbl, on]) => (
+                        <MspCheck key={lbl} label={lbl} checked={on} />
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
         </div>
       )}
 
@@ -1106,6 +1148,7 @@ export function MspHcu083GridSheet({
     allVaccines.push(focusVaccination)
   }
   const sv = focusVaccination.signosVitales
+  const grid083 = buildHcu083Grid(allVaccines)
 
   return (
     <div className="space-y-2.5 text-slate-900 bg-white">
@@ -1124,49 +1167,60 @@ export function MspHcu083GridSheet({
         hojaHint={`${allVaccines.length} DOSIS REGISTRADA(S)`}
       />
 
-      {/* B. INMUNIZACIONES */}
+      {/* B. INMUNIZACIONES (tabla oficial HCU-083) */}
       <div className="print-avoid-break overflow-x-auto">
-        <MspSectionBar
-          title="B. INMUNIZACIONES — ESQUEMA ACUMULADO DEL COLABORADOR"
-          rightHint="Arrastre automático de todas las dosis aplicadas"
-        />
+        <MspSectionBar title="B. INMUNIZACIONES" rightHint="Dosis registradas del colaborador" />
         <table className="w-full border-collapse min-w-[640px]">
           <thead>
             <tr className="print-keep-colors bg-slate-100 text-[8px] font-extrabold uppercase text-slate-700">
-              <th className="border border-slate-500 px-2 py-1 text-left">Fecha</th>
-              <th className="border border-slate-500 px-2 py-1 text-left">Vacuna / Biológico</th>
+              <th className="border border-slate-500 px-2 py-1 text-left">Vacunas</th>
               <th className="border border-slate-500 px-2 py-1 text-left">Dosis</th>
+              <th className="border border-slate-500 px-2 py-1 text-left">Fecha</th>
               <th className="border border-slate-500 px-2 py-1 text-left">Lote</th>
-              <th className="border border-slate-500 px-2 py-1 text-left">Fabricante / Cad.</th>
-              <th className="border border-slate-500 px-2 py-1 text-left">Vía / Sitio</th>
-              <th className="border border-slate-500 px-2 py-1 text-left">Próx. Dosis</th>
-              <th className="border border-slate-500 px-2 py-1 text-left">Responsable</th>
+              <th className="border border-slate-500 px-2 py-1 text-center">Esquema completo (X)</th>
+              <th className="border border-slate-500 px-2 py-1 text-left">Responsable de la vacunación</th>
+              <th className="border border-slate-500 px-2 py-1 text-left">Establecimiento donde se colocó</th>
+              <th className="border border-slate-500 px-2 py-1 text-left">Observaciones</th>
             </tr>
           </thead>
           <tbody>
-            {allVaccines.map(v => {
-              const isFocus = v.id === focusVaccination.id
-              return (
-                <tr
-                  key={v.id}
-                  className={`text-[9.5px] ${isFocus ? 'print-keep-colors bg-emerald-50/70' : 'bg-white'}`}
-                >
-                  <td className="border border-slate-500 px-2 py-1 mono">{v.date}</td>
-                  <td className="border border-slate-500 px-2 py-1 font-bold">{v.vacunaNombre}</td>
-                  <td className="border border-slate-500 px-2 py-1">{v.dosis.replace(/_/g, ' ')}</td>
-                  <td className="border border-slate-500 px-2 py-1 mono">{v.lote}</td>
-                  <td className="border border-slate-500 px-2 py-1">
-                    {v.laboratorioFabricante || 'MSP PAI'}
-                    {v.fechaCaducidad ? ` (${v.fechaCaducidad})` : ''}
-                  </td>
-                  <td className="border border-slate-500 px-2 py-1">
-                    {v.viaAplicacion} / {v.sitioAnatomico || 'Deltoides'}
-                  </td>
-                  <td className="border border-slate-500 px-2 py-1 mono">{v.proximaDosis || 'Completa'}</td>
-                  <td className="border border-slate-500 px-2 py-1">{v.medicoNombre}</td>
+            {[
+              ...grid083.fijas.map(f => ({ nombre: f.vaccine.nombre, rows: f.rows, header: undefined as string | undefined })),
+              ...grid083.riesgo.map((r, i) => ({
+                nombre: r.nombre,
+                rows: r.rows.filter((row, j) => row.record || j === 0),
+                header: i === 0 ? 'INMUNIZACIONES DE ACUERDO AL TIPO DE EMPRESA Y RIESGO' : undefined,
+              })),
+            ].map(group => [
+              group.header ? (
+                <tr key={`h-${group.nombre}`} className="print-keep-colors bg-slate-100 text-[8px] font-extrabold uppercase">
+                  <td colSpan={8} className="border border-slate-500 px-2 py-1">{group.header}</td>
                 </tr>
-              )
-            })}
+              ) : null,
+              ...group.rows.map((row, i) => {
+                const v = row.record
+                const isFocus = v?.id === focusVaccination.id
+                return (
+                  <tr
+                    key={`${group.nombre}-${row.dosis}`}
+                    className={`text-[9px] ${isFocus ? 'print-keep-colors bg-emerald-50/70' : 'bg-white'}`}
+                  >
+                    {i === 0 && (
+                      <td rowSpan={group.rows.length} className="border border-slate-500 px-2 py-1 font-bold align-top">
+                        {group.nombre}
+                      </td>
+                    )}
+                    <td className="border border-slate-500 px-2 py-0.5">{row.single ? 'Dosis única' : `${row.dosis}°`}</td>
+                    <td className="border border-slate-500 px-2 py-0.5 mono">{v?.date ?? ''}</td>
+                    <td className="border border-slate-500 px-2 py-0.5 mono">{v?.lote ?? ''}</td>
+                    <td className="border border-slate-500 px-2 py-0.5 text-center font-black">{v?.esquemaCompleto ? 'X' : ''}</td>
+                    <td className="border border-slate-500 px-2 py-0.5">{v ? v.responsableVacunacion ?? v.medicoNombre : ''}</td>
+                    <td className="border border-slate-500 px-2 py-0.5">{v ? v.establecimientoVacunacion ?? BRAND_NAME : ''}</td>
+                    <td className="border border-slate-500 px-2 py-0.5">{v?.observaciones ?? ''}</td>
+                  </tr>
+                )
+              }),
+            ])}
           </tbody>
         </table>
       </div>
@@ -1194,7 +1248,7 @@ export function MspHcu083GridSheet({
 
       <div className="border border-slate-400 bg-slate-50 px-2.5 py-1.5 text-[9px] text-slate-600">
         <strong>NOTA OFICIAL MSP (PAI):</strong> La vacuna contra la Fiebre Amarilla es obligatoria
-        para quien viva o se desplace a la Región Amazónica y zonas endémicas.
+        para quien viva o se desplace a la Región Amazónica, hasta los 59 años.
       </div>
 
       <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 pt-1">

@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Eye,
+  FileText,
   FlaskConical,
   Image as ImageIcon,
   Keyboard,
@@ -36,6 +37,11 @@ import {
   scanLabPhotoWithOcr,
 } from '@/features/lab-exams/services/labImageScanner'
 import { useApp } from '@/app/providers/AppContext'
+import {
+  DocumentViewerModal,
+  isPdf,
+  readAttachment,
+} from '@/shared/components/DocumentViewerModal'
 
 interface Props {
   currentUser: UserAccount
@@ -195,8 +201,49 @@ export function LabResultsView({ currentUser }: Props) {
     )
   }
 
+  // Informe en PDF: se adjunta a la orden (o al examen elegido) sin OCR; el médico lo ve desde la ficha
+  async function attachLabPdf(file: File, targetExamIndex?: number) {
+    const read = await readAttachment(file)
+    if (!read.ok) {
+      notify('warn', 'No se pudo adjuntar el PDF', read.error)
+      return
+    }
+    const targetItem = targetExamIndex !== undefined ? draftItems[targetExamIndex] : undefined
+    const linkedCodes = targetItem ? [targetItem.examCode] : draftItems.map(i => i.examCode)
+    if (targetExamIndex !== undefined) {
+      setDraftItems(prev =>
+        prev.map((item, idx) => (idx === targetExamIndex ? { ...item, sourcePhotoName: file.name } : item)),
+      )
+    }
+    setDraftPhotos(prev =>
+      [
+        {
+          id: `doc-${Date.now()}`,
+          fileName: file.name,
+          mimeType: 'application/pdf',
+          dataUrl: read.doc.dataUrl,
+          extractedText: '',
+          detectedCodes: linkedCodes,
+          scannedAt: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        },
+        ...prev,
+      ].slice(0, 5),
+    )
+    notify(
+      'success',
+      'Informe PDF adjuntado',
+      targetItem
+        ? `Vinculado a ${targetItem.examName}. Ingrese el resultado manualmente.`
+        : 'Vinculado a todos los exámenes de la orden. Ingrese los resultados manualmente.',
+    )
+  }
+
   async function processLabImage(file: File, targetExamIndex?: number) {
     if (!editingOrder) return
+    if (isPdf({ mimeType: file.type, fileName: file.name })) {
+      await attachLabPdf(file, targetExamIndex)
+      return
+    }
     const targetItem = targetExamIndex !== undefined ? draftItems[targetExamIndex] : undefined
     setScanning(true)
     setScanProgress(5)
@@ -250,6 +297,7 @@ export function LabResultsView({ currentUser }: Props) {
       const photoRecord: ScannedLabPhoto = {
         id: `photo-${Date.now()}`,
         fileName: file.name,
+        mimeType: file.type || 'image/jpeg',
         dataUrl: result.dataUrl,
         extractedText: result.rawText,
         detectedCodes: result.matches.map(m => m.examCode),
@@ -720,7 +768,7 @@ export function LabResultsView({ currentUser }: Props) {
                   <input
                     ref={fullScanInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,application/pdf"
                     onChange={e => {
                       const f = e.target.files?.[0]
                       if (f) void processLabImage(f)
@@ -762,7 +810,7 @@ export function LabResultsView({ currentUser }: Props) {
                         ) : (
                           <Upload className="w-3.5 h-3.5" />
                         )}
-                        Subir / Tomar Foto
+                        Subir foto o PDF
                       </button>
                       <button
                         type="button"
@@ -807,7 +855,7 @@ export function LabResultsView({ currentUser }: Props) {
                   {draftPhotos.length > 0 && (
                     <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'rgba(0,82,155,0.2)' }}>
                       <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--primary)' }}>
-                        Fotos procesadas en esta orden ({draftPhotos.length})
+                        Fotos e informes de esta orden ({draftPhotos.length})
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {draftPhotos.map(photo => (
@@ -816,13 +864,25 @@ export function LabResultsView({ currentUser }: Props) {
                             className="rounded-xl border p-2 flex items-center gap-2.5 text-[11px]"
                             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                           >
-                            <img
-                              src={photo.dataUrl}
-                              alt={photo.fileName}
-                              className="w-11 h-11 rounded-lg object-cover border cursor-pointer"
-                              style={{ borderColor: 'var(--border)' }}
-                              onClick={() => setPreviewPhoto(photo)}
-                            />
+                            {isPdf(photo) ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewPhoto(photo)}
+                                className="w-11 h-11 rounded-lg border flex flex-col items-center justify-center cursor-pointer text-[9px] font-extrabold"
+                                style={{ borderColor: 'var(--border)', color: '#dc2626' }}
+                              >
+                                <FileText className="w-4 h-4" />
+                                PDF
+                              </button>
+                            ) : (
+                              <img
+                                src={photo.dataUrl}
+                                alt={photo.fileName}
+                                className="w-11 h-11 rounded-lg object-cover border cursor-pointer"
+                                style={{ borderColor: 'var(--border)' }}
+                                onClick={() => setPreviewPhoto(photo)}
+                              />
+                            )}
                             <div className="min-w-0">
                               <p className="font-bold truncate max-w-[160px]">{photo.fileName}</p>
                               <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
@@ -835,8 +895,9 @@ export function LabResultsView({ currentUser }: Props) {
                                   className="text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
                                   style={{ color: 'var(--primary)' }}
                                 >
-                                  <Eye className="w-3 h-3" /> Ver foto
+                                  <Eye className="w-3 h-3" /> {isPdf(photo) ? 'Ver PDF' : 'Ver foto'}
                                 </button>
+                                {!isPdf(photo) && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -847,6 +908,7 @@ export function LabResultsView({ currentUser }: Props) {
                                 >
                                   {showRawOcrId === photo.id ? 'Ocultar texto' : 'Ver texto OCR'}
                                 </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1116,12 +1178,12 @@ export function LabResultsView({ currentUser }: Props) {
                                 borderColor: 'var(--border)',
                                 color: 'var(--primary)',
                               }}
-                              title="Subir foto individual solo para este examen"
+                              title="Subir foto o PDF solo para este examen"
                             >
                               <ImageIcon className="w-3.5 h-3.5" />
                               <input
                                 type="file"
-                                accept="image/*"
+                                accept="image/*,application/pdf"
                                 className="hidden"
                                 disabled={scanning}
                                 onChange={e => {
@@ -1257,39 +1319,17 @@ export function LabResultsView({ currentUser }: Props) {
         </div>
       )}
 
-      {/* Lightbox for Scanned Lab Photo */}
+      {/* Visor de foto o PDF del informe */}
       {previewPhoto && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs"
-          onClick={() => setPreviewPhoto(null)}
-        >
-          <div
-            className="max-w-3xl w-full rounded-2xl border overflow-hidden shadow-2xl"
-            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            onClick={e => e.stopPropagation()}
-          >
-            <div
-              className="px-4 py-3 border-b flex items-center justify-between"
-              style={{ borderColor: 'var(--border)' }}
-            >
-              <p className="text-xs font-bold">Foto escaneada · {previewPhoto.fileName}</p>
-              <button
-                type="button"
-                onClick={() => setPreviewPhoto(null)}
-                className="p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 max-h-[75vh] overflow-auto flex justify-center bg-slate-900/5">
-              <img
-                src={previewPhoto.dataUrl}
-                alt={previewPhoto.fileName}
-                className="max-w-full rounded-lg shadow-sm"
-              />
-            </div>
-          </div>
-        </div>
+        <DocumentViewerModal
+          doc={{
+            fileName: previewPhoto.fileName,
+            mimeType: previewPhoto.mimeType ?? 'image/jpeg',
+            dataUrl: previewPhoto.dataUrl,
+          }}
+          title="Informe de laboratorio"
+          onClose={() => setPreviewPhoto(null)}
+        />
       )}
     </div>
   )

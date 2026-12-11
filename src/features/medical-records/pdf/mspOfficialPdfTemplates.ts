@@ -6,6 +6,7 @@ import {
   calculateAge,
   EVALUATION_TYPE_META,
   PHYSICAL_REGIONS,
+  resolveRetiroEvaluacion,
 } from '@/domain/catalogs'
 import { evaluateExamResult } from '@/domain/examEvaluator'
 import type {
@@ -20,6 +21,7 @@ import type {
   VaccinationRecord,
   VitalSigns,
 } from '@/domain/types'
+import { buildHcu083Grid, type Hcu083Row } from '@/features/medical-records/catalogs/hcu083Catalog'
 import {
   buildFirmaEcOfficialQrText,
   signPdfDocumentWithP12,
@@ -1369,7 +1371,35 @@ export async function generateOfficialCertHcu081Pdf(params: {
   // D. EVALUACION MEDICA DE RETIRO (Si aplica)
   if (!isDescanso && !isAtencion) {
     y = drawSectionBar(page, fonts, y - 5, 'D. EVALUACION MEDICA DE RETIRO')
-    const retH = 20
+    const r = resolveRetiroEvaluacion(evalType, certificate?.retiroEvaluacion)
+    const retiroRows: { label: string; opts: [string, boolean][] }[] = [
+      {
+        label: 'El usuario se realizo la evaluacion medica de retiro',
+        opts: [
+          ['SI', r.realizada === 'SI'],
+          ['NO', r.realizada === 'NO'],
+          ['NO APLICA', r.realizada === 'NO_APLICA'],
+        ],
+      },
+      {
+        label: 'Condicion del diagnostico',
+        opts: [
+          ['PRESUNTIVA', r.condicionDiagnostico === 'PRESUNTIVA'],
+          ['DEFINITIVA', r.condicionDiagnostico === 'DEFINITIVA'],
+          ['NO APLICA', r.condicionDiagnostico === 'NO_APLICA'],
+        ],
+      },
+      {
+        label: 'La condicion de salud esta relacionada con el trabajo',
+        opts: [
+          ['SI', r.relacionadaTrabajo === 'SI'],
+          ['NO', r.relacionadaTrabajo === 'NO'],
+          ['NO APLICA', r.relacionadaTrabajo === 'NO_APLICA'],
+        ],
+      },
+    ]
+    const rowH = 14
+    const retH = rowH * retiroRows.length
     page.drawRectangle({
       x: M_X,
       y: y - retH,
@@ -1379,19 +1409,22 @@ export async function generateOfficialCertHcu081Pdf(params: {
       borderColor: C_BORDER,
       borderWidth: 0.55,
     })
-    let rx = M_X + 8
-    const ry = y - 13.5
-    page.drawText('El usuario se realizo la evaluacion medica de retiro:', {
-      x: rx,
-      y: ry + 1,
-      size: 6.8,
-      font: fonts.regular,
-      color: C_DARK,
+    retiroRows.forEach((row, i) => {
+      const ry = y - rowH * i - 10
+      if (i > 0) {
+        page.drawLine({
+          start: { x: M_X, y: y - rowH * i },
+          end: { x: M_X + CONTENT_W, y: y - rowH * i },
+          thickness: 0.35,
+          color: C_BORDER,
+        })
+      }
+      page.drawText(row.label, { x: M_X + 8, y: ry + 1, size: 6.8, font: fonts.regular, color: C_DARK })
+      let rx = M_X + 250
+      for (const [lbl, on] of row.opts) {
+        rx = drawCheckboxItem(page, fonts, rx, ry, lbl, on) + 12
+      }
     })
-    rx += 180
-    rx = drawCheckboxItem(page, fonts, rx, ry, 'SI', evalType === 'RETIRO')
-    rx = drawCheckboxItem(page, fonts, rx + 8, ry, 'NO', false)
-    drawCheckboxItem(page, fonts, rx + 8, ry, 'NO APLICA', evalType !== 'RETIRO')
     y -= retH
   }
 
@@ -1593,15 +1626,25 @@ export async function generateOfficialHcu002Pdf(params: {
     '9. MAL FORMACION',
     '10. OTRO',
   ]
-  const antPerText = `${profile.antecedentesPersonales} · Quirurgicos: ${profile.antecedentesQuirurgicos} · Alergias: ${collaborator.alergias || 'Ninguna'}`
+  // Con ficha HCU-002 estructurada se usan las casillas del médico; si no, se infieren del texto arrastrado
+  const h002 = cons?.hcu002
+  const antPerText = h002
+    ? [h002.antecedentesPersonalesDesc, `Quirurgicos: ${profile.antecedentesQuirurgicos}`, `Alergias: ${collaborator.alergias || 'Ninguna'}`]
+        .filter(Boolean)
+        .join(' · ')
+    : `${profile.antecedentesPersonales} · Quirurgicos: ${profile.antecedentesQuirurgicos} · Alergias: ${collaborator.alergias || 'Ninguna'}`
+  const isMarked = (ids: string[] | undefined, cat: string, text: string) => {
+    if (ids) return ids.includes(cat.split('.')[0].trim())
+    const kw = cat.split('.')[1]?.trim().slice(0, 6) ?? ''
+    return new RegExp(kw, 'i').test(text)
+  }
   y = drawGridRow(
     p1,
     fonts,
     y,
     18,
     patCategories.map(cat => {
-      const kw = cat.split('.')[1]?.trim().slice(0, 6) ?? ''
-      const matched = new RegExp(kw, 'i').test(antPerText)
+      const matched = isMarked(h002?.antecedentesPersonales, cat, antPerText)
       return {
         width: 1,
         value: `${cat.split('.')[0]}. ${matched ? '[X]' : '[ ]'}`,
@@ -1618,15 +1661,14 @@ export async function generateOfficialHcu002Pdf(params: {
 
   // D. ANTECEDENTES PATOLOGICOS FAMILIARES (1-10 + arrastre automático)
   y = drawSectionBar(p1, fonts, y - 4, 'D. ANTECEDENTES PATOLOGICOS FAMILIARES')
-  const antFamText = profile.antecedentesFamiliares
+  const antFamText = h002 ? h002.antecedentesFamiliaresDesc || 'Sin antecedentes familiares patologicos.' : profile.antecedentesFamiliares
   y = drawGridRow(
     p1,
     fonts,
     y,
     18,
     patCategories.map(cat => {
-      const kw = cat.split('.')[1]?.trim().slice(0, 6) ?? ''
-      const matched = new RegExp(kw, 'i').test(antFamText)
+      const matched = isMarked(h002?.antecedentesFamiliares, cat, antFamText)
       return {
         width: 1,
         value: `${cat.split('.')[0]}. ${matched ? '[X]' : '[ ]'}`,
@@ -1671,13 +1713,35 @@ export async function generateOfficialHcu002Pdf(params: {
     { width: 0.75, label: 'TALLA cm', value: sv.tallaCm ? `${sv.tallaCm}` : '--', fontSize: 6.2 },
     { width: 0.75, label: 'IMC', value: sv.imc ? `${sv.imc}` : '--', boldValue: true, fontSize: 6.2 },
     { width: 0.8, label: 'P. ABD', value: sv.perimetroAbdominal ? `${sv.perimetroAbdominal}` : '--', fontSize: 6.2 },
-    { width: 0.9, label: 'HB g/dL', value: profile.latestHemoglobina?.slice(0, 10) || '--', fontSize: 5.8 },
-    { width: 0.95, label: 'GLUC mg/dL', value: profile.latestGlucosa?.slice(0, 10) || '--', fontSize: 5.8 },
+    { width: 0.9, label: 'HB g/dL', value: h002?.hemoglobinaCapilar ? `${h002.hemoglobinaCapilar}` : profile.latestHemoglobina?.slice(0, 10) || '--', fontSize: 5.8 },
+    { width: 0.95, label: 'GLUC mg/dL', value: h002?.glucosaCapilar ? `${h002.glucosaCapilar}` : profile.latestGlucosa?.slice(0, 10) || '--', fontSize: 5.8 },
     { width: 0.8, label: 'SpO2 %', value: sv.saturacionO2 ? `${sv.saturacionO2}%` : '--', fontSize: 6.2 },
   ])
 
   // G. REVISION ACTUAL DE ORGANOS Y SISTEMAS
-  y = drawSectionBar(p1, fonts, y - 4, 'G. REVISION ACTUAL DE ORGANOS Y SISTEMAS', '1.PIEL · 2.SENTIDOS · 3.RESP · 4.CARDIO · 5.DIGEST · 6.GENITOURIN · 7.MUSC-ESQ · 8.ENDOCR · 9.HEMOLINF · 10.NERVIOSO')
+  y = drawSectionBar(p1, fonts, y - 4, 'G. REVISION ACTUAL DE ORGANOS Y SISTEMAS', 'MARCAR CON PATOLOGIA')
+  y = drawGridRow(
+    p1,
+    fonts,
+    y,
+    18,
+    (
+      [
+        ['1', 'SENTIDOS'], ['2', 'RESPIRATORIO'], ['3', 'CARDIOVASC.'], ['4', 'DIGESTIVO'], ['5', 'GENITAL'],
+        ['6', 'URINARIO'], ['7', 'MUSC-ESQ.'], ['8', 'ENDOCRINO'], ['9', 'HEMO-LINF.'], ['10', 'NERVIOSO'],
+      ] as const
+    ).map(([id, label]) => {
+      const on = h002?.revisionOrganos.includes(id) ?? false
+      return {
+        width: 1,
+        label,
+        value: h002 ? `${id}. ${on ? '[X]' : '[ ]'}` : `${id}.`,
+        bg: on ? C_AMBER_BG : C_SUB_BG,
+        boldValue: on,
+        fontSize: 5.8,
+      }
+    }),
+  )
   y = drawGridRow(p1, fonts, y, Math.max(58, y - 34), [
     {
       width: 1,
@@ -1708,12 +1772,50 @@ export async function generateOfficialHcu002Pdf(params: {
 
   // H. EXAMEN FISICO (Regional 1R-15R / Sistemico 1S-10S)
   y2 = drawSectionBar(p2, fonts, y2, 'H. EXAMEN FISICO (REGIONAL 1R-15R / SISTEMICO 1S-10S)')
-  y2 = drawGridRow(p2, fonts, y2, 16, [
-    { width: 1, value: '1R PIEL · 2R CABEZA · 3R OJOS · 4R OIDOS · 5R NARIZ · 6R BOCA · 7R OROFARINGE · 8R CUELLO · 9R AXILAS · 10R TORAX · 11R ABDOMEN · 12R COLUMNA · 13R INGLE · 14R MMSS · 15R MMII', bg: C_SUB_BG, fontSize: 5.3, valueColor: C_MUTED },
-  ])
-  y2 = drawGridRow(p2, fonts, y2, 16, [
-    { width: 1, value: '1S SENTIDOS · 2S RESPIRATORIO · 3S CARDIOVASCULAR · 4S DIGESTIVO · 5S GENITAL · 6S URINARIO · 7S MUSCULO-ESQUELETICO · 8S ENDOCRINO · 9S HEMOLINFATICO · 10S NEUROLOGICO', bg: C_SUB_BG, fontSize: 5.3, valueColor: C_MUTED },
-  ])
+  // Casillas marcadas = con patología (solo en fichas HCU-002 estructuradas)
+  const h002p2 = cons?.hcu002
+  const regionCells = (
+    items: [string, string][],
+    marked: string[] | undefined,
+  ) =>
+    items.map(([id, label]) => {
+      const on = marked?.includes(id) ?? false
+      return {
+        width: 1,
+        label,
+        value: `${id} ${marked ? (on ? '[X]' : '[ ]') : ''}`.trim(),
+        bg: on ? C_AMBER_BG : C_SUB_BG,
+        boldValue: on,
+        fontSize: 5.6,
+      }
+    })
+  y2 = drawGridRow(
+    p2,
+    fonts,
+    y2,
+    18,
+    regionCells(
+      [
+        ['1R', 'PIEL'], ['2R', 'CABEZA'], ['3R', 'OJOS'], ['4R', 'OIDOS'], ['5R', 'NARIZ'], ['6R', 'BOCA'],
+        ['7R', 'OROFAR.'], ['8R', 'CUELLO'], ['9R', 'AXIL-MAM'], ['10R', 'TORAX'], ['11R', 'ABDOMEN'],
+        ['12R', 'COLUMNA'], ['13R', 'INGLE'], ['14R', 'MMSS'], ['15R', 'MMII'],
+      ],
+      h002p2?.examenRegional,
+    ),
+  )
+  y2 = drawGridRow(
+    p2,
+    fonts,
+    y2,
+    18,
+    regionCells(
+      [
+        ['1S', 'SENTIDOS'], ['2S', 'RESPIR.'], ['3S', 'CARDIOV.'], ['4S', 'DIGEST.'], ['5S', 'GENITAL'],
+        ['6S', 'URINARIO'], ['7S', 'MUSC-ESQ'], ['8S', 'ENDOCR.'], ['9S', 'HEMO-LIN'], ['10S', 'NEUROL.'],
+      ],
+      h002p2?.examenSistemico,
+    ),
+  )
   y2 = drawGridRow(p2, fonts, y2, 96, [
     {
       width: 1,
@@ -1754,7 +1856,7 @@ export async function generateOfficialHcu002Pdf(params: {
       ? cons.medications
           .map(
             (m, idx) =>
-              `${idx + 1}) ${m.medicamento} ${m.concentracion} - ${m.dosis} (${m.via}) ${m.frecuencia} x ${m.duracion}${m.indicaciones ? ` [${m.indicaciones}]` : ''}`,
+              `${idx + 1}) ${m.medicamento} ${m.concentracion}${m.formaFarmaceutica ? ` ${m.formaFarmaceutica}` : ''}${m.cantidad ? ` #${m.cantidad}` : ''} - ${m.dosis} (${m.via}) ${m.frecuencia} x ${m.duracion}${m.indicaciones ? ` [${m.indicaciones}]` : ''}`,
           )
           .join(' | ')
       : cons?.tratamientoReceta || 'Medidas generales e hidratacion. Control segun evolucion.'
@@ -1884,47 +1986,48 @@ export async function generateOfficialHcu083Pdf(params: {
     hojaLabel: `${allVaccines.length} DOSIS REGISTRADA(S)`,
   })
 
-  // B. INMUNIZACIONES (Tabla oficial acumulada)
-  y = drawSectionBar(
+  // B. INMUNIZACIONES (tabla oficial HCU-083: filas fijas + vacunas por tipo de empresa y riesgo)
+  y = drawSectionBar(page, fonts, y - 5, 'B. INMUNIZACIONES', 'Dosis registradas del colaborador')
+  const W083 = [1.5, 0.6, 0.8, 0.8, 0.6, 1.5, 1.4, 1.4]
+  y = drawGridRow(
     page,
     fonts,
-    y - 5,
-    'B. INMUNIZACIONES - ESQUEMA DE VACUNACION OCUPACIONAL DEL COLABORADOR',
-    'Arrastre automatico de todas las dosis aplicadas',
+    y,
+    18,
+    ['VACUNAS', 'DOSIS', 'FECHA', 'LOTE', 'ESQUEMA COMPLETO (X)', 'RESPONSABLE DE LA VACUNACION', 'ESTABLECIMIENTO DONDE SE COLOCO', 'OBSERVACIONES'].map(
+      (value, i) => ({ width: W083[i], value, boldValue: true, bg: C_SUB_BG, fontSize: 5.2, maxLines: 2 }),
+    ),
   )
-  y = drawGridRow(page, fonts, y, 16, [
-    { width: 0.9, value: 'FECHA', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 1.7, value: 'VACUNA / BIOLOGICO', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 0.9, value: 'DOSIS', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 1.0, value: 'LOTE', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 1.1, value: 'FABRICANTE / CAD.', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 1.1, value: 'VIA / SITIO', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 0.9, value: 'PROX. DOSIS', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
-    { width: 1.4, value: 'RESPONSABLE', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
+  const grid083 = buildHcu083Grid(allVaccines)
+  const ROW083 = 11.5
+  const drawVaccineGroup = (nombre: string, rows: Hcu083Row[]) => {
+    rows.forEach((row, i) => {
+      const v = row.record
+      const bg = v && focusVaccination?.id === v.id ? C_GREEN_BG : C_WHITE
+      y = drawGridRow(page, fonts, y, ROW083, [
+        { width: W083[0], value: i === 0 ? nombre : '', boldValue: true, fontSize: 5.8, bg: C_WHITE },
+        { width: W083[1], value: row.single ? 'UNICA' : `${row.dosis}°`, fontSize: 5.8, bg },
+        { width: W083[2], value: v?.date ?? '', fontSize: 5.8, bg },
+        { width: W083[3], value: v?.lote ?? '', fontSize: 5.6, bg },
+        { width: W083[4], value: v?.esquemaCompleto ? 'X' : '', boldValue: true, fontSize: 6.2, bg },
+        { width: W083[5], value: v ? v.responsableVacunacion ?? v.medicoNombre : '', fontSize: 5.2, bg },
+        { width: W083[6], value: v ? v.establecimientoVacunacion ?? BRAND_NAME : '', fontSize: 5.2, bg },
+        { width: W083[7], value: v?.observaciones ?? '', fontSize: 5.2, bg },
+      ])
+    })
+  }
+  for (const f of grid083.fijas) drawVaccineGroup(f.vaccine.nombre.toUpperCase(), f.rows)
+  y = drawGridRow(page, fonts, y, 12, [
+    { width: 1, value: 'INMUNIZACIONES DE ACUERDO AL TIPO DE EMPRESA Y RIESGO', boldValue: true, bg: C_SUB_BG, fontSize: 5.8 },
   ])
-
-  const maxRows = 14
-  if (allVaccines.length === 0) {
-    y = drawGridRow(page, fonts, y, 26, [
-      {
-        width: 1,
-        value: 'El colaborador aun no registra dosis de vacunacion ocupacional en Salud123. Las nuevas aplicaciones apareceran automaticamente aqui.',
-        valueColor: C_MUTED,
-      },
+  if (grid083.riesgo.length === 0) {
+    y = drawGridRow(page, fonts, y, ROW083, [
+      { width: 1, value: 'Sin vacunas adicionales registradas por riesgo laboral.', valueColor: C_MUTED, fontSize: 5.8 },
     ])
   } else {
-    for (const v of allVaccines.slice(0, maxRows)) {
-      const isFocus = focusVaccination?.id === v.id
-      y = drawGridRow(page, fonts, y, 22, [
-        { width: 0.9, value: v.date, fontSize: 6.0, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 1.7, value: v.vacunaNombre, boldValue: true, fontSize: 6.1, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 0.9, value: v.dosis.replace(/_/g, ' '), fontSize: 6.0, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 1.0, value: v.lote, fontSize: 6.0, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 1.1, value: `${v.laboratorioFabricante || 'PAI MSP'}${v.fechaCaducidad ? ` (${v.fechaCaducidad})` : ''}`, fontSize: 5.6, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 1.1, value: `${v.viaAplicacion} / ${v.sitioAnatomico || 'Deltoides'}`, fontSize: 5.6, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 0.9, value: v.proximaDosis || 'Completa', fontSize: 5.8, bg: isFocus ? C_GREEN_BG : C_WHITE },
-        { width: 1.4, value: `${v.medicoNombre} (${v.medicoMsp})`, fontSize: 5.6, bg: isFocus ? C_GREEN_BG : C_WHITE },
-      ])
+    // Solo las dosis registradas (y al menos una fila) para que entre en una hoja
+    for (const r of grid083.riesgo.slice(0, 4)) {
+      drawVaccineGroup(r.nombre.toUpperCase(), r.rows.filter((row, j) => row.record || j === 0))
     }
   }
 
@@ -1952,7 +2055,7 @@ export async function generateOfficialHcu083Pdf(params: {
       width: 1,
       bg: C_SUB_BG,
       value:
-        'NOTA OFICIAL MSP (PAI): La vacuna contra la Fiebre Amarilla es obligatoria para quien viva o se desplace a la Region Amazonica y zonas endemicas. Conserve este registro como respaldo de su esquema ocupacional de inmunizacion.',
+        'NOTA: La vacuna contra la Fiebre Amarilla es obligatoria para quien viva o se desplace a la Region Amazonica, hasta los 59 anos de edad. Conserve este registro como respaldo de su esquema ocupacional de inmunizacion.',
       fontSize: 6.2,
       valueColor: C_MUTED,
       maxLines: 2,

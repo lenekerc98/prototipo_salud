@@ -1,6 +1,7 @@
 import { createDefaultPhysicalExam } from '@/domain/catalogs'
 import type {
   Collaborator,
+  Hcu077Antecedente,
   FemoEvaluation,
   Hcu077CalificacionIess,
   Hcu077Consumo,
@@ -27,6 +28,55 @@ export const HCU077_IDENTIDAD = [
   'Trans-masculino',
   'No sabe / no responde',
 ]
+
+// ═══ Sección C: sugerencias para la lista de antecedentes ═══
+export const HCU077_SUGERENCIAS_CLINICOS = [
+  'Hipertensión arterial',
+  'Diabetes mellitus tipo 2',
+  'Dislipidemia',
+  'Asma bronquial',
+  'Hipotiroidismo',
+  'Gastritis',
+  'Migraña',
+  'Lumbalgia crónica',
+  'Obesidad',
+  'Alergia a medicamentos',
+  'Hospitalización',
+  'COVID-19',
+]
+export const HCU077_SUGERENCIAS_QUIRURGICOS = [
+  'Apendicectomía',
+  'Colecistectomía',
+  'Cesárea',
+  'Herniorrafia inguinal',
+  'Hernioplastia umbilical',
+  'Amigdalectomía',
+  'Artroscopia de rodilla',
+  'Osteosíntesis por fractura',
+  'Histerectomía',
+  'Cirugía refractiva ocular',
+]
+
+/** Convierte un texto antiguo ("HTA; gastritis") en filas de antecedentes. */
+export function antecedentesFromText(text?: string): Hcu077Antecedente[] {
+  return (text ?? '')
+    .split(/\n|;/)
+    .map(t => t.trim())
+    .filter(Boolean)
+    .map(descripcion => ({ descripcion, anio: '', observacion: '' }))
+}
+
+/** Texto resumido de la lista (para impresión, PDF y fichas antiguas). */
+export function antecedentesToText(list: Hcu077Antecedente[]): string {
+  return list
+    .filter(a => a.descripcion.trim())
+    .map(a =>
+      [a.descripcion.trim(), a.anio.trim() && `(${a.anio.trim()})`, a.observacion.trim() && `— ${a.observacion.trim()}`]
+        .filter(Boolean)
+        .join(' '),
+    )
+    .join('; ')
+}
 
 // ═══ Sección D: riesgos de empleos anteriores ═══
 export const HCU077_RIESGOS_EMPLEO = [
@@ -337,6 +387,9 @@ export function carryOverHcu077(collaborator: Collaborator, previous?: FemoEvalu
     enfermedadProfesional: prev.enfermedadProfesional,
     antecedentesFamiliaresTipos: prev.antecedentesFamiliaresTipos,
     actividadesExtraLaborales: prev.actividadesExtraLaborales,
+    // Los incidentes y presuntos no reportados son propios de cada ficha: no se heredan
+    riesgoTiempoTrabajoMeses: prev.riesgoTiempoTrabajoMeses,
+    medidasPreventivas: prev.medidasPreventivas,
   }
 }
 
@@ -355,8 +408,10 @@ export function summarizeConsumo(label: string, c: Hcu077Consumo): string {
   return ''
 }
 
-// ═══ CIE-10 completo (14.212 códigos en español), cargado bajo demanda desde /cie10.json ═══
-export type Cie10Entry = { code: string; description: string }
+// ═══ CIE-10 oficial del MSP Ecuador, cargado bajo demanda desde /cie10.json ═══
+// Fuente: catálogo CIE del sistema RDACAA del MSP (gitlab.com/MSP_EC/rdacaa, base_rdacaa/Scripts/SCRIPTS_SQLITE/CIE.sql).
+// Incluye solo los códigos habilitados para registrar diagnóstico y su restricción por sexo (F/M).
+export type Cie10Entry = { code: string; description: string; sex?: 'F' | 'M' }
 let cie10Cache: Promise<Cie10Entry[]> | null = null
 
 export function loadFullCie10(): Promise<Cie10Entry[]> {
@@ -364,9 +419,9 @@ export function loadFullCie10(): Promise<Cie10Entry[]> {
     cie10Cache = fetch(`${import.meta.env.BASE_URL}cie10.json`)
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return r.json() as Promise<[string, string][]>
+        return r.json() as Promise<[string, string, ('F' | 'M')?][]>
       })
-      .then(rows => rows.map(([code, description]) => ({ code, description })))
+      .then(rows => rows.map(([code, description, sex]) => (sex ? { code, description, sex } : { code, description })))
       .catch(err => {
         cie10Cache = null
         throw err

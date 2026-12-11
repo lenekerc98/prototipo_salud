@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -18,6 +18,7 @@ import {
   APTITUDE_META,
   calculateAge,
   calculateImc,
+  CERO_CLINIC_INFO,
   CIE10_CATALOG,
 } from '@/domain/catalogs'
 import { LAB_ORDER_SECTIONS, PHYSIO_PLAN_GROUPS } from '@/features/medical-records/catalogs/clinicalOrdersCatalog'
@@ -30,6 +31,7 @@ import type {
   ExternalConsultationRecord,
   FemoDiagnosis,
   FemoEvaluation,
+  Hcu002Data,
   PrescriptionMedication,
   UserAccount,
   VaccinationRecord,
@@ -39,6 +41,56 @@ import type {
 import { collectCollaboratorCarryoverProfile } from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
 import { Hcu077AntecedentsDetail } from '@/features/medical-records/components/Hcu077AntecedentsDetail'
 import { useApp } from '@/app/providers/AppContext'
+import {
+  buildHcu083Grid,
+  doseKey,
+  doseNumber,
+  HCU083_ESQUEMA_FIJO,
+  HCU083_MAX_DOSIS_RIESGO,
+  HCU083_MAX_VACUNAS_RIESGO,
+  HCU083_NOTA_FIEBRE_AMARILLA,
+  HCU083_SUGERENCIAS_RIESGO,
+  matchHcu083Vaccine,
+} from '@/features/medical-records/catalogs/hcu083Catalog'
+import {
+  createEmptyHcu002,
+  FORMAS_FARMACEUTICAS,
+  HCU002_ANTECEDENTES,
+  HCU002_MAX_DIAGNOSTICOS,
+  HCU002_ORGANOS,
+  HCU002_REGIONAL,
+  HCU002_SISTEMICO,
+  summarizeChecks,
+  VIAS_ADMINISTRACION,
+} from '@/features/medical-records/catalogs/hcu002Catalog'
+import { loadFullCie10, searchCie10, type Cie10Entry } from '@/features/medical-records/catalogs/hcu077Catalog'
+import { numberToSpanishWords } from '@/shared/lib/numberToWords'
+
+/** Signos vitales vacíos: el médico debe tomarlos en cada atención. */
+export const EMPTY_CLINICAL_VITALS: VitalSigns = {
+  presionArterial: '',
+  frecuenciaCardiaca: 0,
+  frecuenciaRespiratoria: 0,
+  temperatura: 0,
+  saturacionO2: 0,
+  pesoKg: 0,
+  tallaCm: 0,
+  imc: 0,
+  perimetroAbdominal: 0,
+}
+
+/** PA con formato 120/80 y el resto de constantes y antropometría mayores que cero. */
+export function areVitalsComplete(v: VitalSigns): boolean {
+  return (
+    /^\d{2,3}\s*\/\s*\d{2,3}$/.test(v.presionArterial.trim()) &&
+    v.frecuenciaCardiaca > 0 &&
+    v.frecuenciaRespiratoria > 0 &&
+    v.temperatura > 0 &&
+    v.saturacionO2 > 0 &&
+    v.pesoKg > 0 &&
+    v.tallaCm > 0
+  )
+}
 
 export const DEFAULT_CLINICAL_VITALS: VitalSigns = {
   presionArterial: '118/76',
@@ -51,17 +103,6 @@ export const DEFAULT_CLINICAL_VITALS: VitalSigns = {
   imc: 24.2,
   perimetroAbdominal: 84,
 }
-
-const VACCINE_OPTIONS = [
-  'Antitetánica (Td / dT)',
-  'Hepatitis B',
-  'Influenza Estacional',
-  'COVID-19 (Refuerzo)',
-  'Fiebre Amarilla',
-  'Hepatitis A',
-  'Neumococo',
-  'Otra vacuna ocupacional',
-]
 
 const SPECIALTY_OPTIONS = [
   'Medicina General',
@@ -911,91 +952,143 @@ export function VaccinationModal({
   onCertificateEmitted: (cert: AptitudeCertificate) => void
   onRecordCreated?: (record: VaccinationRecord, cert?: AptitudeCertificate) => void
 }) {
-  const { addVaccination, updateVaccination } = useApp()
-  const KNOWN_DOSES = ['1RA_DOSIS', '2DA_DOSIS', '3RA_DOSIS', 'REFUERZO', 'DOSIS_UNICA']
-  const existingVacInCatalog = existingRecord
-    ? VACCINE_OPTIONS.includes(existingRecord.vacunaNombre)
-    : true
-  const existingDoseInCatalog = existingRecord
-    ? KNOWN_DOSES.includes(existingRecord.dosis)
-    : true
+  const { db, addVaccination, updateVaccination } = useApp()
+
+  // Dosis ya registradas del colaborador (sin la que se está editando): alimentan la tabla B del HCU-083
+  const previousRecords = (db.vaccinations ?? []).filter(
+    v => v.collaboratorId === collaborator.id && v.id !== existingRecord?.id,
+  )
+  const grid = buildHcu083Grid(previousRecords)
 
   const [step, setStep] = useState<'FICHA' | 'APTITUD'>('FICHA')
+
+  // Dosis a registrar: vacuna (del esquema fijo o por riesgo) + número de dosis
+  const initialTarget = (() => {
+    if (existingRecord) {
+      const fixed = matchHcu083Vaccine(existingRecord.vacunaNombre)
+      return {
+        vacuna: fixed?.nombre ?? existingRecord.vacunaNombre,
+        dosis: doseNumber(existingRecord.dosis) || 1,
+        single: fixed ? fixed.dosis === 1 : false,
+      }
+    }
+    // Sugiere la primera dosis pendiente del esquema fijo
+    for (const f of grid.fijas) {
+      const next = f.rows.find(r => !r.record)
+      if (next) return { vacuna: f.vaccine.nombre, dosis: next.dosis, single: next.single }
+    }
+    return { vacuna: '', dosis: 1, single: false }
+  })()
+  const [target, setTarget] = useState(initialTarget)
+  const [nuevaVacunaRiesgo, setNuevaVacunaRiesgo] = useState('')
+  const [extraRiesgo, setExtraRiesgo] = useState<string[]>(
+    existingRecord && !matchHcu083Vaccine(existingRecord.vacunaNombre) && !grid.riesgo.some(r => r.nombre === existingRecord.vacunaNombre)
+      ? [existingRecord.vacunaNombre]
+      : [],
+  )
+
   const [date, setDate] = useState(existingRecord?.date ?? new Date().toISOString().slice(0, 10))
-  const [vacunaNombre, setVacunaNombre] = useState(
-    existingRecord
-      ? existingVacInCatalog
-        ? existingRecord.vacunaNombre
-        : 'Otra vacuna ocupacional'
-      : VACCINE_OPTIONS[0],
+  const [lote, setLote] = useState(existingRecord?.lote ?? '')
+  const [esquemaCompletoManual, setEsquemaCompletoManual] = useState<boolean | undefined>(
+    existingRecord?.esquemaCompleto,
   )
-  const [vacunaNombreManual, setVacunaNombreManual] = useState(
-    existingRecord && !existingVacInCatalog ? existingRecord.vacunaNombre : '',
+  const [responsable, setResponsable] = useState(
+    existingRecord?.responsableVacunacion ??
+      `${currentUser.name} (${currentUser.mspRegistration ?? 'MSP-1024-88914'})`,
   )
-  const [dosis, setDosis] = useState<string>(
-    existingRecord ? (existingDoseInCatalog ? existingRecord.dosis : 'OTRA') : '1RA_DOSIS',
+  const [establecimiento, setEstablecimiento] = useState(
+    existingRecord?.establecimientoVacunacion ?? `Centro Médico CERO · ${CERO_CLINIC_INFO.city}`,
   )
-  const [dosisManual, setDosisManual] = useState(
-    existingRecord && !existingDoseInCatalog ? existingRecord.dosis : '',
-  )
-  const [lote, setLote] = useState(existingRecord?.lote ?? 'LOTE-EC-2026A')
-  const [laboratorioFabricante, setLaboratorioFabricante] = useState(
-    existingRecord?.laboratorioFabricante ?? 'Sanofi Pasteur / MSP PAI',
-  )
-  const [fechaCaducidad, setFechaCaducidad] = useState(
-    existingRecord?.fechaCaducidad ?? '2027-12-31',
-  )
+  const [observaciones, setObservaciones] = useState(existingRecord?.observaciones ?? '')
+
+  // Datos del biológico (PAI) y vigilancia ESAVI
+  const [laboratorioFabricante, setLaboratorioFabricante] = useState(existingRecord?.laboratorioFabricante ?? '')
+  const [fechaCaducidad, setFechaCaducidad] = useState(existingRecord?.fechaCaducidad ?? '')
   const [viaAplicacion, setViaAplicacion] = useState<'INTRAMUSCULAR' | 'SUBCUTANEA' | 'ORAL'>(
     existingRecord?.viaAplicacion ?? 'INTRAMUSCULAR',
   )
-  const [sitioAnatomico, setSitioAnatomico] = useState(
-    existingRecord?.sitioAnatomico ?? 'Deltoides brazo izquierdo',
-  )
+  const [sitioAnatomico, setSitioAnatomico] = useState(existingRecord?.sitioAnatomico ?? 'Deltoides brazo izquierdo')
   const [proximaDosis, setProximaDosis] = useState(existingRecord?.proximaDosis ?? '')
   const [reaccionAdversa, setReaccionAdversa] = useState(
     existingRecord?.reaccionAdversa ?? 'Ninguna reacción adversa inmediata.',
   )
-  const [vitals, setVitals] = useState<VitalSigns>(
-    existingRecord?.signosVitales ?? DEFAULT_CLINICAL_VITALS,
-  )
+  const [vitals, setVitals] = useState<VitalSigns>(existingRecord?.signosVitales ?? EMPTY_CLINICAL_VITALS)
 
-  // Step 2: Ficha de Aptitud
+  // Paso 2: aptitud
   const [aptitud, setAptitud] = useState<AptitudeStatus>(existingRecord?.aptitud ?? 'APTO')
   const [detalleLimitaciones, setDetalleLimitaciones] = useState(
     'Sin restricciones médicas posteriores a inmunización ocupacional.',
   )
   const [recomendaciones, setRecomendaciones] = useState(
-    existingRecord?.observaciones ??
-      'Mantener esquema de vacunación ocupacional al día y reportar cualquier síntoma local.',
+    'Mantener esquema de vacunación ocupacional al día y reportar cualquier síntoma local.',
   )
 
-  const isCustomVaccine = vacunaNombre === 'Otra vacuna ocupacional'
-  const isCustomDose = dosis === 'OTRA'
+  // Esquema completo: se sugiere cuando la dosis registrada es la última del esquema
+  const fixedTarget = HCU083_ESQUEMA_FIJO.find(v => v.nombre === target.vacuna)
+  const esquemaCompletoSugerido = fixedTarget ? target.dosis >= fixedTarget.dosis : false
+  const esquemaCompleto = esquemaCompletoManual ?? esquemaCompletoSugerido
+
+  const riesgoNombres = [...grid.riesgo.map(r => r.nombre), ...extraRiesgo.filter(n => !grid.riesgo.some(r => r.nombre === n))]
+  const riesgoRows = riesgoNombres.map(nombre => ({
+    nombre,
+    rows:
+      grid.riesgo.find(r => r.nombre === nombre)?.rows ??
+      Array.from({ length: HCU083_MAX_DOSIS_RIESGO }, (_, i) => ({ vacuna: nombre, dosis: i + 1, single: false })),
+  }))
+
+  const vitalsOk = areVitalsComplete(vitals)
+  const missing: string[] = []
+  if (!target.vacuna.trim()) missing.push('Vacuna y dosis (B)')
+  if (!lote.trim()) missing.push('Lote')
+  if (!vitalsOk) missing.push('Signos vitales completos')
+
+  const isAge59Plus = calculateAge(collaborator.fechaNacimiento) > 59
+
+  function selectRow(vacuna: string, dosis: number, single: boolean) {
+    setTarget({ vacuna, dosis, single })
+    setEsquemaCompletoManual(undefined)
+  }
+
+  function addRiesgo() {
+    const name = nuevaVacunaRiesgo.trim()
+    if (!name) return
+    if (matchHcu083Vaccine(name)) {
+      const f = matchHcu083Vaccine(name)!
+      const row = grid.fijas.find(x => x.vaccine.id === f.id)?.rows.find(r => !r.record)
+      if (row) selectRow(f.nombre, row.dosis, row.single)
+    } else {
+      if (!riesgoNombres.includes(name)) setExtraRiesgo(p => [...p, name])
+      const existingRows = grid.riesgo.find(r => r.nombre === name)?.rows
+      const next = existingRows?.find(r => !r.record)?.dosis ?? 1
+      selectRow(name, next, false)
+    }
+    setNuevaVacunaRiesgo('')
+  }
 
   function handleFinalSubmit() {
-    const resolvedVacuna =
-      isCustomVaccine && vacunaNombreManual.trim()
-        ? vacunaNombreManual.trim()
-        : vacunaNombre
-    const resolvedDosis =
-      isCustomDose && dosisManual.trim() ? dosisManual.trim() : isCustomDose ? 'Otra dosis' : dosis
-
+    if (missing.length > 0) {
+      setStep('FICHA')
+      return
+    }
     const payload = {
       companyId: company.id,
       collaboratorId: collaborator.id,
       date,
-      vacunaNombre: resolvedVacuna,
-      dosis: resolvedDosis,
-      lote,
+      vacunaNombre: target.vacuna.trim(),
+      dosis: doseKey(target.dosis, target.single),
+      lote: lote.trim(),
       laboratorioFabricante,
       fechaCaducidad,
       viaAplicacion,
       sitioAnatomico,
       proximaDosis: proximaDosis || undefined,
       reaccionAdversa,
+      esquemaCompleto,
+      responsableVacunacion: responsable,
+      establecimientoVacunacion: establecimiento,
       signosVitales: vitals,
       aptitud,
-      observaciones: recomendaciones,
+      observaciones: observaciones || recomendaciones,
       medicoNombre: currentUser.name,
       medicoMsp: currentUser.mspRegistration ?? 'MSP-1024-88914',
     }
@@ -1013,58 +1106,146 @@ export function VaccinationModal({
     }
   }
 
+  const fieldStyle = { background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }
+  const inputCls = 'w-full px-2.5 py-1.5 rounded-lg border text-xs'
+  const th = 'border px-2 py-1.5 text-left font-bold text-[10.5px] uppercase'
+
+  function renderRows(vacuna: string, rows: { vacuna: string; dosis: number; single: boolean; record?: VaccinationRecord }[], nota?: string) {
+    return rows.map((row, i) => {
+      const selected = target.vacuna === vacuna && target.dosis === row.dosis
+      const r = row.record
+      return (
+        <tr
+          key={`${vacuna}-${row.dosis}`}
+          style={{
+            background: selected ? 'rgba(224, 111, 28, 0.10)' : r ? 'var(--card)' : 'var(--background)',
+            borderColor: 'var(--border)',
+          }}
+        >
+          {i === 0 && (
+            <td rowSpan={rows.length} className="border px-2 py-1.5 font-extrabold align-top" style={{ borderColor: 'var(--border)' }}>
+              {vacuna}
+              {nota && (
+                <p className="text-[10px] font-semibold mt-1" style={{ color: 'var(--accent)' }}>
+                  {nota}
+                </p>
+              )}
+            </td>
+          )}
+          <td className="border px-2 py-1.5 whitespace-nowrap" style={{ borderColor: 'var(--border)' }}>
+            {row.single ? 'Dosis única' : `${row.dosis}.ª`}
+          </td>
+          <td className="border px-2 py-1.5 mono" style={{ borderColor: 'var(--border)' }}>
+            {selected ? date : r?.date ?? ''}
+          </td>
+          <td className="border px-2 py-1.5 mono" style={{ borderColor: 'var(--border)' }}>
+            {selected ? lote : r?.lote ?? ''}
+          </td>
+          <td className="border px-2 py-1.5 text-center font-black" style={{ borderColor: 'var(--border)' }}>
+            {(selected ? esquemaCompleto : r?.esquemaCompleto) ? 'X' : ''}
+          </td>
+          <td className="border px-2 py-1.5" style={{ borderColor: 'var(--border)' }}>
+            {selected ? responsable : r ? r.responsableVacunacion ?? r.medicoNombre : ''}
+          </td>
+          <td className="border px-2 py-1.5" style={{ borderColor: 'var(--border)' }}>
+            {selected ? establecimiento : r ? r.establecimientoVacunacion ?? 'Centro Médico CERO' : ''}
+          </td>
+          <td className="border px-2 py-1.5" style={{ borderColor: 'var(--border)' }}>
+            {selected ? observaciones : r?.observaciones ?? ''}
+          </td>
+          <td className="border px-1.5 py-1 text-center" style={{ borderColor: 'var(--border)' }}>
+            {selected ? (
+              <span className="text-[10px] font-extrabold" style={{ color: 'var(--accent)' }}>
+                Registrando
+              </span>
+            ) : r ? (
+              <CheckCircle2 className="w-4 h-4 mx-auto" style={{ color: '#059669' }} />
+            ) : (
+              <button
+                type="button"
+                onClick={() => selectRow(vacuna, row.dosis, row.single)}
+                className="px-2 py-0.5 rounded-md border text-[10.5px] font-bold cursor-pointer"
+                style={{ borderColor: 'var(--primary)', color: 'var(--primary)', background: 'var(--card)' }}
+              >
+                Registrar
+              </button>
+            )}
+          </td>
+        </tr>
+      )
+    })
+  }
+
+  const tableHead = (
+    <thead>
+      <tr style={{ background: 'var(--muted)' }}>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Vacunas</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Dosis</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Fecha</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Lote</th>
+        <th className={`${th} text-center`} style={{ borderColor: 'var(--border)' }}>Esquema completo</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Responsable de la vacunación</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Establecimiento donde se colocó</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }}>Observaciones</th>
+        <th className={th} style={{ borderColor: 'var(--border)' }} />
+      </tr>
+    </thead>
+  )
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
       <div
-        className="w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-6xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[95vh]"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
         <div
           className="px-5 py-3.5 text-white flex items-center justify-between gap-2"
-          style={{ background: 'linear-gradient(135deg, #0d9488 0%, #0284c7 100%)' }}
+          style={{ background: 'linear-gradient(135deg, #1a2965 0%, #273E97 100%)' }}
         >
-          <div className="flex items-center gap-2.5">
-            <Syringe className="w-5 h-5" />
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest opacity-90">
-                HISTORIAL CLÍNICO HC N.° {collaborator.cedula} · ATENCIONES MÉDICAS · VACUNACIÓN
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Syringe className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-widest text-blue-100 font-bold">
+                Formato HCU-083 · Registro de vacunas ocupacionales · HC {collaborator.cedula}
               </p>
-              <h2 className="font-display text-base font-extrabold">
-                Registro de Vacunación · {collaborator.nombres} {collaborator.apellidos}
+              <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight truncate">
+                {collaborator.nombres} {collaborator.apellidos}
               </h2>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/15 cursor-pointer">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer" aria-label="Cerrar">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-5 py-2.5 border-b flex items-center gap-2 text-xs" style={{ borderColor: 'var(--border)' }}>
-          <button
-            type="button"
-            onClick={() => setStep('FICHA')}
-            className="px-3 py-1.5 rounded-lg font-bold cursor-pointer"
-            style={{
-              background: step === 'FICHA' ? 'var(--primary)' : 'var(--muted)',
-              color: step === 'FICHA' ? '#fff' : 'var(--foreground)',
-            }}
-          >
-            1. Signos Vitales y Ficha de Vacunación
-          </button>
-          <button
-            type="button"
-            onClick={() => setStep('APTITUD')}
-            className="px-3 py-1.5 rounded-lg font-bold cursor-pointer"
-            style={{
-              background: step === 'APTITUD' ? 'var(--primary)' : 'var(--muted)',
-              color: step === 'APTITUD' ? '#fff' : 'var(--foreground)',
-            }}
-          >
-            2. Ficha de Aptitud y Certificado Automático
-          </button>
+        <div className="px-4 py-2.5 border-b flex gap-1.5 text-xs" style={{ borderColor: 'var(--border)' }}>
+          {(
+            [
+              ['FICHA', 'A–B · Datos e inmunizaciones'],
+              ['APTITUD', 'Aptitud y certificado'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setStep(id)}
+              className="px-3 py-1.5 rounded-lg font-bold cursor-pointer flex items-center gap-1.5"
+              style={{
+                background: step === id ? 'var(--primary)' : 'var(--muted)',
+                color: step === id ? '#fff' : 'var(--foreground)',
+              }}
+            >
+              {label}
+              {id === 'FICHA' && missing.length > 0 && (
+                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--accent)' }} />
+              )}
+            </button>
+          ))}
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4 text-xs">
+        <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
           <DayOneAntecedentsBanner
             collaborator={collaborator}
             evaluations={evaluations}
@@ -1076,183 +1257,180 @@ export function VaccinationModal({
 
           {step === 'FICHA' ? (
             <>
-              <VitalSignsInputBlock vitals={vitals} onChange={setVitals} />
+              <section className="space-y-2">
+                <ModalSectionTitle letter="A" title="Datos del establecimiento, empresa y usuario" />
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                  <ModalReadOnly label="Empresa" value={company.razonSocial} className="col-span-2" />
+                  <ModalReadOnly label="RUC" value={company.ruc} />
+                  <ModalReadOnly label="N.° historia clínica" value={collaborator.cedula} />
+                  <ModalReadOnly label="Sexo" value={collaborator.sexo === 'M' ? 'Masculino' : 'Femenino'} />
+                  <ModalReadOnly label="Edad (años)" value={String(calculateAge(collaborator.fechaNacimiento))} />
+                  <ModalReadOnly label="Apellidos" value={collaborator.apellidos} className="col-span-2" />
+                  <ModalReadOnly label="Nombres" value={collaborator.nombres} className="col-span-2" />
+                  <ModalReadOnly label="Cargo / ocupación" value={collaborator.puestoTrabajo} className="col-span-2" />
+                </div>
+              </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Vacuna Aplicada *</label>
-                  <select
-                    value={vacunaNombre}
-                    onChange={e => setVacunaNombre(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border font-semibold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    {VACCINE_OPTIONS.map(v => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Dosis *</label>
-                  <select
-                    value={dosis}
-                    onChange={e => setDosis(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border font-semibold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    <option value="1RA_DOSIS">1ra Dosis</option>
-                    <option value="2DA_DOSIS">2da Dosis</option>
-                    <option value="3RA_DOSIS">3ra Dosis</option>
-                    <option value="REFUERZO">Refuerzo</option>
-                    <option value="UNICA">Dosis Única</option>
-                    <option value="OTRA">Otra dosis (especificar manual)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Fecha de Aplicación *</label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-              </div>
+              <section className="space-y-2">
+                <ModalSectionTitle letter="SV" title="Signos vitales previos a la vacunación" hint="Obligatorios" />
+                {!vitalsOk && (
+                  <p className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Complete presión arterial (ej. 120/80), FC, FR, temperatura, saturación, peso y talla.
+                  </p>
+                )}
+                <VitalSignsInputBlock vitals={vitals} onChange={setVitals} />
+              </section>
 
-              {(isCustomVaccine || isCustomDose) && (
-                <div
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border p-3"
-                  style={{
-                    background: 'var(--primary-soft)',
-                    borderColor: 'rgba(0, 82, 155, 0.28)',
-                  }}
-                >
-                  {isCustomVaccine && (
-                    <div>
-                      <label
-                        className="block font-bold mb-1"
-                        style={{ color: 'var(--primary)' }}
-                      >
-                        Nombre de la Vacuna (Manual) *
-                      </label>
-                      <input
-                        required
-                        value={vacunaNombreManual}
-                        onChange={e => setVacunaNombreManual(e.target.value)}
-                        placeholder="Ej. Rabia, Meningococo, Varicela, Tifoidea..."
-                        className="w-full px-3 py-2 rounded-xl border"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--primary)',
-                          color: 'var(--foreground)',
-                        }}
-                      />
-                    </div>
-                  )}
-                  {isCustomDose && (
-                    <div>
-                      <label
-                        className="block font-bold mb-1"
-                        style={{ color: 'var(--primary)' }}
-                      >
-                        Especificar Dosis (Manual) *
-                      </label>
-                      <input
-                        required
-                        value={dosisManual}
-                        onChange={e => setDosisManual(e.target.value)}
-                        placeholder="Ej. 4ta Dosis, 5ta Dosis, Refuerzo decenal..."
-                        className="w-full px-3 py-2 rounded-xl border"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--primary)',
-                          color: 'var(--foreground)',
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Nro. de Lote *</label>
-                  <input
-                    value={lote}
-                    onChange={e => setLote(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Laboratorio Fabricante (PAI) *</label>
-                  <input
-                    value={laboratorioFabricante}
-                    onChange={e => setLaboratorioFabricante(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Fecha de Caducidad</label>
-                  <input
-                    type="date"
-                    value={fechaCaducidad}
-                    onChange={e => setFechaCaducidad(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Vía de Administración</label>
-                  <select
-                    value={viaAplicacion}
-                    onChange={e => setViaAplicacion(e.target.value as typeof viaAplicacion)}
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    <option value="INTRAMUSCULAR">Intramuscular (IM)</option>
-                    <option value="SUBCUTANEA">Subcutánea (SC)</option>
-                    <option value="ORAL">Oral</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Sitio Anatómico (PAI) *</label>
-                  <input
-                    value={sitioAnatomico}
-                    onChange={e => setSitioAnatomico(e.target.value)}
-                    placeholder="Ej. Deltoides brazo izquierdo"
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Próxima Dosis (Opcional)</label>
-                  <input
-                    type="date"
-                    value={proximaDosis}
-                    onChange={e => setProximaDosis(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">Observación / Reacción Post-Vacunación</label>
-                <input
-                  value={reaccionAdversa}
-                  onChange={e => setReaccionAdversa(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+              <section className="space-y-2">
+                <ModalSectionTitle
+                  letter="B"
+                  title="Inmunizaciones"
+                  hint="Las dosis anteriores se cargan solas · pulse «Registrar» en la dosis que aplica hoy"
                 />
-              </div>
+                <div className="rounded-xl border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
+                  <table className="w-full text-xs border-collapse min-w-[900px]">
+                    {tableHead}
+                    <tbody>
+                      {grid.fijas.map(f =>
+                        renderRows(f.vaccine.nombre, f.rows, f.vaccine.id === 'FA' && isAge59Plus ? 'Mayor de 59 años: valorar indicación' : undefined),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[10.5px] italic" style={{ color: 'var(--muted-foreground)' }}>
+                  Nota: {HCU083_NOTA_FIEBRE_AMARILLA}
+                </p>
+
+                <div className="rounded-xl border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
+                  <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2" style={{ background: 'var(--muted)' }}>
+                    <p className="font-extrabold uppercase text-[10.5px]" style={{ color: 'var(--primary)' }}>
+                      Inmunizaciones de acuerdo al tipo de empresa y riesgo ({riesgoRows.length}/{HCU083_MAX_VACUNAS_RIESGO})
+                    </p>
+                    {riesgoRows.length < HCU083_MAX_VACUNAS_RIESGO && (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          list="hcu083-riesgo"
+                          value={nuevaVacunaRiesgo}
+                          onChange={e => setNuevaVacunaRiesgo(e.target.value)}
+                          onKeyDown={e => e.key === 'Enter' && addRiesgo()}
+                          placeholder="Vacuna (ej. COVID-19, Rabia…)"
+                          className="px-2.5 py-1 rounded-lg border text-xs w-56"
+                          style={fieldStyle}
+                        />
+                        <datalist id="hcu083-riesgo">
+                          {HCU083_SUGERENCIAS_RIESGO.map(s => (
+                            <option key={s} value={s} />
+                          ))}
+                        </datalist>
+                        <button
+                          type="button"
+                          onClick={addRiesgo}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                          style={{ background: 'var(--primary)' }}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Agregar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {riesgoRows.length === 0 ? (
+                    <p className="px-3 py-2.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Sin vacunas adicionales por riesgo laboral. Agréguelas según la actividad de la empresa.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs border-collapse min-w-[900px]">
+                      {tableHead}
+                      <tbody>{riesgoRows.map(r => renderRows(r.nombre, r.rows))}</tbody>
+                    </table>
+                  )}
+                </div>
+              </section>
+
+              <section
+                className="rounded-xl border-2 p-3.5 space-y-3"
+                style={{ borderColor: 'rgba(224, 111, 28, 0.45)', background: 'var(--card)' }}
+              >
+                <p className="font-extrabold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                  <Syringe className="w-4 h-4" />
+                  {target.vacuna
+                    ? `Dosis a registrar: ${target.vacuna} · ${target.single ? 'dosis única' : `${target.dosis}.ª dosis`}`
+                    : 'Seleccione en la tabla la vacuna y dosis a registrar'}
+                </p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Fecha *</span>
+                    <input type="date" value={date} onChange={e => setDate(e.target.value)} className={`${inputCls} mono`} style={fieldStyle} />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Lote *</span>
+                    <input value={lote} onChange={e => setLote(e.target.value)} className={`${inputCls} mono`} style={fieldStyle} />
+                  </label>
+                  <label className="space-y-1 col-span-2">
+                    <span className="block font-bold text-[11px]">Responsable de la vacunación</span>
+                    <input value={responsable} onChange={e => setResponsable(e.target.value)} className={inputCls} style={fieldStyle} />
+                  </label>
+                  <label className="space-y-1 col-span-2">
+                    <span className="block font-bold text-[11px]">Establecimiento donde se colocó</span>
+                    <input value={establecimiento} onChange={e => setEstablecimiento(e.target.value)} className={inputCls} style={fieldStyle} />
+                  </label>
+                  <label className="space-y-1 col-span-2">
+                    <span className="block font-bold text-[11px]">Observaciones</span>
+                    <input value={observaciones} onChange={e => setObservaciones(e.target.value)} className={inputCls} style={fieldStyle} />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={esquemaCompleto}
+                    onChange={e => setEsquemaCompletoManual(e.target.checked)}
+                    className="accent-[#273E97]"
+                  />
+                  Esquema completo
+                  {esquemaCompletoManual === undefined && esquemaCompletoSugerido && (
+                    <span className="text-[10px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
+                      (última dosis del esquema)
+                    </span>
+                  )}
+                </label>
+
+                <details className="rounded-lg border p-2.5" style={{ borderColor: 'var(--border)' }}>
+                  <summary className="font-bold cursor-pointer" style={{ color: 'var(--primary)' }}>
+                    Datos del biológico y vigilancia ESAVI (opcional)
+                  </summary>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mt-2.5">
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Laboratorio fabricante</span>
+                      <input value={laboratorioFabricante} onChange={e => setLaboratorioFabricante(e.target.value)} className={inputCls} style={fieldStyle} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Fecha de caducidad</span>
+                      <input type="date" value={fechaCaducidad} onChange={e => setFechaCaducidad(e.target.value)} className={`${inputCls} mono`} style={fieldStyle} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Vía</span>
+                      <select value={viaAplicacion} onChange={e => setViaAplicacion(e.target.value as typeof viaAplicacion)} className={inputCls} style={fieldStyle}>
+                        <option value="INTRAMUSCULAR">Intramuscular (IM)</option>
+                        <option value="SUBCUTANEA">Subcutánea (SC)</option>
+                        <option value="ORAL">Oral</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Sitio anatómico</span>
+                      <input value={sitioAnatomico} onChange={e => setSitioAnatomico(e.target.value)} className={inputCls} style={fieldStyle} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Próxima dosis</span>
+                      <input type="date" value={proximaDosis} onChange={e => setProximaDosis(e.target.value)} className={`${inputCls} mono`} style={fieldStyle} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Reacción adversa (ESAVI)</span>
+                      <input value={reaccionAdversa} onChange={e => setReaccionAdversa(e.target.value)} className={inputCls} style={fieldStyle} />
+                    </label>
+                  </div>
+                </details>
+              </section>
             </>
           ) : (
             <AptitudeStepBlock
@@ -1267,42 +1445,97 @@ export function VaccinationModal({
         </div>
 
         <div
-          className="px-5 py-3.5 border-t flex items-center justify-between gap-2"
+          className="px-5 py-3 border-t flex flex-wrap items-center justify-between gap-2"
           style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
         >
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            Cancelar
-          </button>
-          {step === 'FICHA' ? (
+          <div className="text-[11px] min-w-0 flex-1" style={{ color: 'var(--muted-foreground)' }}>
+            {missing.length > 0 ? (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="font-bold" style={{ color: 'var(--accent)' }}>
+                  Falta:
+                </span>
+                {missing.join(' · ')}
+              </span>
+            ) : (
+              <>
+                Responsable: <strong style={{ color: 'var(--foreground)' }}>{currentUser.name}</strong>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setStep('APTITUD')}
-              className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
             >
-              <ClipboardCheck className="w-4 h-4" />
-              Continuar a Ficha de Aptitud y Certificado →
+              Cancelar
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleFinalSubmit}
-              className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
-            >
-              <FileCheck2 className="w-4 h-4" />
-              {existingRecord
-                ? `Guardar Cambios (${existingRecord.folio})`
-                : 'Guardar Vacunación y Emitir Certificado de Aptitud'}
-            </button>
-          )}
+            {step === 'FICHA' ? (
+              <button
+                type="button"
+                onClick={() => setStep('APTITUD')}
+                className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
+                style={{ background: 'var(--primary)' }}
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                Siguiente: aptitud y certificado
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={missing.length > 0}
+                onClick={handleFinalSubmit}
+                className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: 'var(--accent)' }}
+              >
+                <FileCheck2 className="w-4 h-4" />
+                {existingRecord ? `Guardar cambios (${existingRecord.folio})` : 'Registrar vacuna y emitir certificado'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Título de sección con la letra del formulario MSP. */
+function ModalSectionTitle({ letter, title, hint }: { letter: string; title: string; hint?: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
+      <h3 className="text-[13px] font-extrabold flex items-center gap-2">
+        <span
+          className="min-w-6 h-6 px-1 rounded-md flex items-center justify-center text-[11px] font-extrabold text-white shrink-0"
+          style={{ background: 'var(--primary)' }}
+        >
+          {letter}
+        </span>
+        {title}
+      </h3>
+      {hint && (
+        <span className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+          {hint}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function ModalReadOnly({ label, value, className = '' }: { label: string; value: string; className?: string }) {
+  return (
+    <div className={className}>
+      <p className="text-[10px] font-bold uppercase mb-0.5" style={{ color: 'var(--muted-foreground)' }}>
+        {label}
+      </p>
+      <p
+        className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold truncate"
+        style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+        title={value}
+      >
+        {value || '—'}
+      </p>
     </div>
   )
 }
@@ -1357,31 +1590,52 @@ export function ExternalConsultationModal({
     existingRecord?.motivoConsulta ?? initialMotivo,
   )
   const [enfermedadActual, setEnfermedadActual] = useState(existingRecord?.enfermedadActual ?? '')
+  // F. Signos vitales: se toman en cada atención (solo la talla se arrastra)
   const [vitals, setVitals] = useState<VitalSigns>(
-    existingRecord?.signosVitales ??
-      (carryover.latestVitals
-        ? {
-            ...DEFAULT_CLINICAL_VITALS,
-            pesoKg: carryover.latestVitals.pesoKg || DEFAULT_CLINICAL_VITALS.pesoKg,
-            tallaCm: carryover.latestVitals.tallaCm || DEFAULT_CLINICAL_VITALS.tallaCm,
-            imc: carryover.latestVitals.imc || DEFAULT_CLINICAL_VITALS.imc,
-            perimetroAbdominal:
-              carryover.latestVitals.perimetroAbdominal ?? DEFAULT_CLINICAL_VITALS.perimetroAbdominal,
-          }
-        : DEFAULT_CLINICAL_VITALS),
+    existingRecord?.signosVitales ?? { ...EMPTY_CLINICAL_VITALS, tallaCm: carryover.latestVitals?.tallaCm || 0 },
   )
+  // C–D, G–H del HCU-002: los antecedentes se arrastran de la última consulta del colaborador
+  const previousHcu002 = (db.externalConsultations ?? [])
+    .filter(c => c.collaboratorId === collaborator.id && c.id !== existingRecord?.id && c.hcu002)
+    .sort((a, b) => b.date.localeCompare(a.date))[0]?.hcu002
+  const [hcu002, setHcu002] = useState<Hcu002Data>(() => existingRecord?.hcu002 ?? createEmptyHcu002(previousHcu002))
+  function patch002(patch: Partial<Hcu002Data>) {
+    setHcu002(p => ({ ...p, ...patch }))
+  }
+  const toggleId = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
+  // Texto del médico; en fichas nuevas el resumen se arma con las casillas al guardar
   const [revisionOrganosSistemas, setRevisionOrganosSistemas] = useState(
-    existingRecord?.revisionOrganosSistemas ??
-      'Órganos de los sentidos, respiratorio, cardiovascular, digestivo, urinario y neurológico sin patología aparente.',
+    existingRecord?.hcu002 ? existingRecord.revisionOrganosSistemas ?? '' : '',
   )
   const [examenFisicoResumen, setExamenFisicoResumen] = useState(
-    existingRecord?.examenFisicoResumen ??
-      'Paciente consciente, orientado, cardiopulmonar sin ruidos sobreañadidos, abdomen blando depresible.',
+    existingRecord?.hcu002 ? existingRecord.examenFisicoResumen : '',
   )
   const [diagnosticos, setDiagnosticos] = useState<FemoDiagnosis[]>(
     existingRecord?.diagnosticos ?? [],
   )
   const [cieQuery, setCieQuery] = useState('')
+  const [cieList, setCieList] = useState<Cie10Entry[] | null>(null)
+  const [cieState, setCieState] = useState<'idle' | 'loading' | 'error'>('idle')
+  function ensureCieLoaded() {
+    if (cieList || cieState === 'loading') return
+    setCieState('loading')
+    loadFullCie10()
+      .then(list => {
+        setCieList(list)
+        setCieState('idle')
+      })
+      .catch(() => setCieState('error'))
+  }
+  // Solo códigos compatibles con el sexo del colaborador (restricción del catálogo MSP)
+  const cieForPatient = useMemo(
+    () => (cieList ?? []).filter(c => !c.sex || c.sex === collaborator.sexo),
+    [cieList, collaborator.sexo],
+  )
+  const cieResults: { code: string; description: string }[] = cieQuery.trim()
+    ? [...searchCie10(CIE10_CATALOG, cieQuery, 10), ...searchCie10(cieForPatient, cieQuery, 30)]
+        .filter((item, i, arr) => arr.findIndex(x => x.code === item.code) === i)
+        .slice(0, 30)
+    : CIE10_CATALOG.slice(0, 12)
   const [tratamientoReceta, setTratamientoReceta] = useState(
     existingRecord?.tratamientoReceta ?? '',
   )
@@ -1390,13 +1644,26 @@ export function ExternalConsultationModal({
   )
   const [medDraft, setMedDraft] = useState<PrescriptionMedication>({
     medicamento: '',
-    concentracion: '500 mg',
+    concentracion: '',
+    formaFarmaceutica: 'Tableta',
+    cantidad: undefined,
     dosis: '1 tableta',
-    via: 'Oral (VO)',
+    via: 'Oral',
     frecuencia: 'Cada 8 horas',
     duracion: '5 días',
-    indicaciones: 'Tomar después de las comidas',
+    indicaciones: '',
   })
+  // AM 1124: DCI, concentración, forma farmacéutica, cantidad y pauta (dosis, frecuencia, duración)
+  const medDraftValid = Boolean(
+    medDraft.medicamento.trim() &&
+      medDraft.concentracion.trim() &&
+      medDraft.formaFarmaceutica &&
+      medDraft.cantidad &&
+      medDraft.cantidad > 0 &&
+      medDraft.dosis.trim() &&
+      medDraft.frecuencia.trim() &&
+      medDraft.duracion.trim(),
+  )
   const [signosAlarma, setSignosAlarma] = useState(
     existingRecord?.signosAlarma ??
       'Acudir a emergencias ante fiebre > 38.5 °C persistente, disnea, dolor torácico o reacción alérgica.',
@@ -1489,13 +1756,22 @@ export function ExternalConsultationModal({
     }
   }
 
-  const filteredCie = CIE10_CATALOG.filter(item => {
-    const q = cieQuery.toLowerCase().trim()
-    if (!q) return true
-    return item.code.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)
-  })
+  const vitalsOk = areVitalsComplete(vitals)
+  const missing: string[] = []
+  if (!motivoConsulta.trim()) missing.push('Motivo de consulta (B)')
+  if (!vitalsOk) missing.push('Signos vitales (F)')
+  if (diagnosticos.length === 0) missing.push('Diagnóstico CIE-10 (I)')
+
+  // Estilos de los campos HCU-002
+  const hInput = 'w-full px-2.5 py-1.5 rounded-lg border text-xs'
+  const hField = { background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }
+  const hCard = { background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }
 
   function handleFinalSubmit() {
+    if (missing.length > 0) {
+      setStep('FICHA')
+      return
+    }
     const payload = {
       companyId: company.id,
       collaboratorId: collaborator.id,
@@ -1506,13 +1782,20 @@ export function ExternalConsultationModal({
       motivoConsulta: motivoConsulta.trim() || 'Consulta médica general / seguimiento.',
       enfermedadActual: enfermedadActual.trim() || 'Cuadro clínico evaluado en consulta externa.',
       signosVitales: vitals,
-      revisionOrganosSistemas,
-      examenFisicoResumen,
+      hcu002,
+      revisionOrganosSistemas: summarizeChecks(HCU002_ORGANOS, hcu002.revisionOrganos, revisionOrganosSistemas),
+      examenFisicoResumen: summarizeChecks(
+        [...HCU002_REGIONAL, ...HCU002_SISTEMICO],
+        [...hcu002.examenRegional, ...hcu002.examenSistemico],
+        examenFisicoResumen,
+      ),
       diagnosticos,
       tratamientoReceta:
         tratamientoReceta.trim() ||
         (medications.length > 0
-          ? medications.map(m => `${m.medicamento} ${m.concentracion} (${m.dosis} ${m.frecuencia} x ${m.duracion})`).join('; ')
+          ? medications
+              .map(m => `${m.medicamento} ${m.concentracion} ${m.formaFarmaceutica ?? ''} #${m.cantidad ?? ''} (${m.dosis} ${m.frecuencia} x ${m.duracion})`)
+              .join('; ')
           : 'Medidas generales y control ambulatorio.'),
       medications: medications.length > 0 ? medications : undefined,
       signosAlarma: signosAlarma.trim() || undefined,
@@ -1569,27 +1852,27 @@ export function ExternalConsultationModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
       <div
-        className="w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-6xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[95vh]"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
         <div
           className="px-5 py-3.5 text-white flex items-center justify-between gap-2"
-          style={{ background: 'linear-gradient(135deg, #00529b 0%, #4f46e5 100%)' }}
+          style={{ background: 'linear-gradient(135deg, #1a2965 0%, #273E97 100%)' }}
         >
-          <div className="flex items-center gap-2.5">
-            <Stethoscope className="w-5 h-5" />
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest opacity-90">
-                HC N.° {collaborator.cedula} · FORMULARIO SNS-MSP/HCU-002 · FICHA DE CONSULTA
-                EXTERNA (GENERAL / ESPECIALIDAD)
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-widest text-blue-100 font-bold">
+                Formato SNS-MSP / HCU-form.002 / 2021 · Consulta externa · HC {collaborator.cedula}
               </p>
-              <h2 className="font-display text-base font-extrabold">
-                Consulta Externa · {collaborator.nombres} {collaborator.apellidos} (
-                {calculateAge(collaborator.fechaNacimiento)} años)
+              <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight truncate">
+                {collaborator.nombres} {collaborator.apellidos} · {calculateAge(collaborator.fechaNacimiento)} años
               </h2>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/15 cursor-pointer">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer" aria-label="Cerrar">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1604,7 +1887,7 @@ export function ExternalConsultationModal({
               color: step === 'FICHA' ? '#fff' : 'var(--foreground)',
             }}
           >
-            1. Signos Vitales y Ficha Consulta Externa (HCU-002)
+            A–K · Ficha de consulta externa{missing.length > 0 ? ' •' : ''}
           </button>
           <button
             type="button"
@@ -1615,7 +1898,7 @@ export function ExternalConsultationModal({
               color: step === 'APTITUD' ? '#fff' : 'var(--foreground)',
             }}
           >
-            2. Certificado a Emitir (Atención / Descanso / Aptitud)
+            Certificado a emitir (atención / descanso / aptitud)
           </button>
         </div>
 
@@ -1631,302 +1914,515 @@ export function ExternalConsultationModal({
 
           {step === 'FICHA' ? (
             <>
-              <VitalSignsInputBlock vitals={vitals} onChange={setVitals} />
+              <section className="space-y-2">
+                <ModalSectionTitle letter="A" title="Datos del establecimiento y usuario" />
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                  <ModalReadOnly label="Institución / empresa" value={company.razonSocial} className="col-span-2" />
+                  <ModalReadOnly label="Establecimiento" value={`Centro Médico CERO · ${CERO_CLINIC_INFO.city}`} className="col-span-2" />
+                  <ModalReadOnly label="N.° historia clínica" value={collaborator.cedula} />
+                  <ModalReadOnly label="Sexo · edad" value={`${collaborator.sexo === 'M' ? 'Masculino' : 'Femenino'} · ${calculateAge(collaborator.fechaNacimiento)} años`} />
+                </div>
+              </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Modalidad (Bloque B)</label>
-                  <select
-                    value={tipoConsulta}
-                    onChange={e => setTipoConsulta(e.target.value as typeof tipoConsulta)}
-                    className="w-full px-2.5 py-2 rounded-xl border font-bold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    <option value="PRIMERA_VEZ">Primera vez</option>
-                    <option value="SUBSECUENTE">Subsecuente</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Tipo de Consulta *</label>
-                  <select
-                    value={tipoAtencion}
-                    onChange={e => {
-                      const val = e.target.value as typeof tipoAtencion
-                      setTipoAtencion(val)
-                      if (val === 'CONSULTA_GENERAL') setEspecialidad('Medicina General')
-                      else if (especialidad === 'Medicina General') setEspecialidad('Traumatología y Ortopedia')
-                    }}
-                    className="w-full px-2.5 py-2 rounded-xl border font-bold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    <option value="CONSULTA_GENERAL">Consulta General</option>
-                    <option value="ESPECIALIDAD">Especialidad Médica</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Especialidad</label>
-                  <select
-                    value={especialidad}
-                    disabled={tipoAtencion === 'CONSULTA_GENERAL'}
-                    onChange={e => setEspecialidad(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border disabled:opacity-60"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    {SPECIALTY_OPTIONS.map(s => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Fecha de Atención *</label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Días de Reposo</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={diasReposo}
-                    onChange={e => handleDiasReposoChange(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Motivo de Consulta *</label>
-                  <input
-                    value={motivoConsulta}
-                    onChange={e => setMotivoConsulta(e.target.value)}
-                    placeholder="Ej. Cefalea, lumbalgia, control de presión arterial..."
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Enfermedad Actual / Evolución</label>
-                  <input
-                    value={enfermedadActual}
-                    onChange={e => setEnfermedadActual(e.target.value)}
-                    placeholder="Tiempo de evolución y síntomas principales..."
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">
-                    Bloque G · Revisión Actual de Órganos y Sistemas (HCU-002)
+              <section className="space-y-2">
+                <ModalSectionTitle letter="B" title="Motivo de consulta" hint="Anotar la causa del problema en la versión del informante" />
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Consulta</span>
+                    <select value={tipoConsulta} onChange={e => setTipoConsulta(e.target.value as typeof tipoConsulta)} className={hInput} style={hField}>
+                      <option value="PRIMERA_VEZ">Primera vez</option>
+                      <option value="SUBSECUENTE">Subsecuente</option>
+                    </select>
                   </label>
-                  <textarea
-                    rows={2}
-                    value={revisionOrganosSistemas}
-                    onChange={e => setRevisionOrganosSistemas(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">
-                    Bloque H · Examen Físico Regional y Sistémico (HCU-002)
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Tipo de atención *</span>
+                    <select
+                      value={tipoAtencion}
+                      onChange={e => {
+                        const val = e.target.value as typeof tipoAtencion
+                        setTipoAtencion(val)
+                        if (val === 'CONSULTA_GENERAL') setEspecialidad('Medicina General')
+                        else if (especialidad === 'Medicina General') setEspecialidad('Traumatología y Ortopedia')
+                      }}
+                      className={hInput}
+                      style={hField}
+                    >
+                      <option value="CONSULTA_GENERAL">Consulta general</option>
+                      <option value="ESPECIALIDAD">Especialidad médica</option>
+                    </select>
                   </label>
-                  <textarea
-                    rows={2}
-                    value={examenFisicoResumen}
-                    onChange={e => setExamenFisicoResumen(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Especialidad</span>
+                    <select
+                      value={especialidad}
+                      disabled={tipoAtencion === 'CONSULTA_GENERAL'}
+                      onChange={e => setEspecialidad(e.target.value)}
+                      className={`${hInput} disabled:opacity-60`}
+                      style={hField}
+                    >
+                      {SPECIALTY_OPTIONS.map(s => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Fecha de atención *</span>
+                    <input type="date" value={date} onChange={e => setDate(e.target.value)} className={`${hInput} mono`} style={hField} />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Días de reposo</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={diasReposo || ''}
+                      placeholder="0"
+                      onChange={e => handleDiasReposoChange(Number(e.target.value))}
+                      className={`${hInput} mono`}
+                      style={hField}
+                    />
+                  </label>
                 </div>
+                <textarea
+                  rows={2}
+                  value={motivoConsulta}
+                  onChange={e => setMotivoConsulta(e.target.value)}
+                  placeholder="Ej. «Dolor en la espalda baja desde hace 3 días»"
+                  className={hInput}
+                  style={hField}
+                />
+              </section>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {(
+                  [
+                    ['C', 'Antecedentes patológicos personales', 'antecedentesPersonales', 'antecedentesPersonalesDesc'],
+                    ['D', 'Antecedentes patológicos familiares', 'antecedentesFamiliares', 'antecedentesFamiliaresDesc'],
+                  ] as const
+                ).map(([letter, title, key, descKey]) => (
+                  <section key={key} className="space-y-2">
+                    <ModalSectionTitle letter={letter} title={title} hint="Marque y describa con el número" />
+                    <div className="grid grid-cols-2 gap-1">
+                      {HCU002_ANTECEDENTES.map(a => (
+                        <HcuCheck
+                          key={a.id}
+                          checked={hcu002[key].includes(a.id)}
+                          onToggle={() => patch002({ [key]: toggleId(hcu002[key], a.id) })}
+                        >
+                          {a.id}. {a.label}
+                        </HcuCheck>
+                      ))}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={hcu002[descKey]}
+                      onChange={e => patch002({ [descKey]: e.target.value })}
+                      placeholder={letter === 'C' ? 'Ej. 2. HTA desde 2019 en tratamiento con losartán' : 'Ej. 4. Madre con diabetes tipo 2'}
+                      className={hInput}
+                      style={hField}
+                    />
+                  </section>
+                ))}
               </div>
 
-              {/* CIE-10 */}
-              <div className="rounded-xl border p-3 space-y-2" style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}>
-                <p className="font-bold">Diagnóstico CIE-10 ({diagnosticos.length})</p>
+              <section className="space-y-2">
+                <ModalSectionTitle letter="E" title="Enfermedad o problema actual" />
+                <textarea
+                  rows={3}
+                  value={enfermedadActual}
+                  onChange={e => setEnfermedadActual(e.target.value)}
+                  placeholder="Cronología, localización, características, intensidad, frecuencia y factores agravantes"
+                  className={hInput}
+                  style={hField}
+                />
+              </section>
+
+              <section className="space-y-2">
+                <ModalSectionTitle letter="F" title="Constantes vitales y antropometría" hint="Obligatorio en cada atención" />
+                {!vitalsOk && (
+                  <p className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Complete presión arterial (ej. 120/80), FC, FR, temperatura, saturación, peso y talla.
+                  </p>
+                )}
+                <VitalSignsInputBlock vitals={vitals} onChange={setVitals} />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Hemoglobina capilar (g/dL)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={hcu002.hemoglobinaCapilar ?? ''}
+                      onChange={e => patch002({ hemoglobinaCapilar: e.target.value ? Number(e.target.value) : undefined })}
+                      className={`${hInput} mono`}
+                      style={hField}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-bold text-[11px]">Glucosa capilar (mg/dL)</span>
+                    <input
+                      type="number"
+                      value={hcu002.glucosaCapilar ?? ''}
+                      onChange={e => patch002({ glucosaCapilar: e.target.value ? Number(e.target.value) : undefined })}
+                      className={`${hInput} mono`}
+                      style={hField}
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <ModalSectionTitle letter="G" title="Revisión actual de órganos y sistemas" hint="Marque si hay patología y describa abajo" />
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-1">
+                  {HCU002_ORGANOS.map(o => (
+                    <HcuCheck
+                      key={o.id}
+                      checked={hcu002.revisionOrganos.includes(o.id)}
+                      onToggle={() => patch002({ revisionOrganos: toggleId(hcu002.revisionOrganos, o.id) })}
+                    >
+                      {o.id}. {o.label}
+                    </HcuCheck>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={revisionOrganosSistemas}
+                  onChange={e => setRevisionOrganosSistemas(e.target.value)}
+                  placeholder={hcu002.revisionOrganos.length ? `Describa los hallazgos de: ${hcu002.revisionOrganos.join(', ')}` : 'Sin patología aparente'}
+                  className={hInput}
+                  style={hField}
+                />
+              </section>
+
+              <section className="space-y-2">
+                <ModalSectionTitle letter="H" title="Examen físico" hint="Marque si hay patología y describa abajo con el código (ej. 11R)" />
+                <p className="font-bold text-[11px]" style={{ color: 'var(--primary)' }}>Regional</p>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-1">
+                  {HCU002_REGIONAL.map(o => (
+                    <HcuCheck
+                      key={o.id}
+                      checked={hcu002.examenRegional.includes(o.id)}
+                      onToggle={() => patch002({ examenRegional: toggleId(hcu002.examenRegional, o.id) })}
+                    >
+                      {o.id} {o.label}
+                    </HcuCheck>
+                  ))}
+                </div>
+                <p className="font-bold text-[11px]" style={{ color: 'var(--primary)' }}>Sistémico</p>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-1">
+                  {HCU002_SISTEMICO.map(o => (
+                    <HcuCheck
+                      key={o.id}
+                      checked={hcu002.examenSistemico.includes(o.id)}
+                      onToggle={() => patch002({ examenSistemico: toggleId(hcu002.examenSistemico, o.id) })}
+                    >
+                      {o.id} {o.label}
+                    </HcuCheck>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={examenFisicoResumen}
+                  onChange={e => setExamenFisicoResumen(e.target.value)}
+                  placeholder={
+                    hcu002.examenRegional.length + hcu002.examenSistemico.length
+                      ? `Describa: ${[...hcu002.examenRegional, ...hcu002.examenSistemico].join(', ')}`
+                      : 'Sin patología aparente'
+                  }
+                  className={hInput}
+                  style={hField}
+                />
+              </section>
+
+              <section className="space-y-2">
+                <ModalSectionTitle
+                  letter="I"
+                  title={`Diagnóstico (${diagnosticos.length}/${HCU002_MAX_DIAGNOSTICOS})`}
+                  hint="CIE-10 MSP · PRE = presuntivo · DEF = definitivo"
+                />
                 {diagnosticos.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {diagnosticos.map((d, idx) => (
-                      <span key={idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold badge-pendiente">
-                        {d.code} · {d.description}
-                        <button type="button" onClick={() => setDiagnosticos(prev => prev.filter((_, i) => i !== idx))}>
-                          <Trash2 className="w-3 h-3 text-red-500 cursor-pointer" />
-                        </button>
-                      </span>
-                    ))}
+                  <div className="rounded-xl border overflow-x-auto" style={{ borderColor: 'var(--border)' }}>
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: 'var(--muted)' }}>
+                          <th className="text-left px-3 py-1.5 font-bold w-8">#</th>
+                          <th className="text-left px-3 py-1.5 font-bold">Diagnóstico</th>
+                          <th className="text-left px-3 py-1.5 font-bold w-24">CIE</th>
+                          <th className="px-2 py-1.5 font-bold w-14">PRE</th>
+                          <th className="px-2 py-1.5 font-bold w-14">DEF</th>
+                          <th className="w-8" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {diagnosticos.map((d, idx) => (
+                          <tr key={d.code} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                            <td className="px-3 py-1.5 mono">{idx + 1}</td>
+                            <td className="px-3 py-1.5 font-semibold">{d.description}</td>
+                            <td className="px-3 py-1.5 mono font-bold">{d.code}</td>
+                            {(['PRESUNTIVO', 'DEFINITIVO'] as const).map(t => (
+                              <td key={t} className="px-2 py-1.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={d.type === t}
+                                  onChange={() => setDiagnosticos(prev => prev.map((x, i) => (i === idx ? { ...x, type: t } : x)))}
+                                  className="accent-[#273E97] w-4 h-4 cursor-pointer"
+                                />
+                              </td>
+                            ))}
+                            <td className="px-1 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setDiagnosticos(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer"
+                                aria-label="Quitar diagnóstico"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 opacity-50" />
                   <input
                     value={cieQuery}
-                    onChange={e => setCieQuery(e.target.value)}
-                    placeholder="Buscar CIE-10 (ej. J06, M54.5, I10, R51)..."
+                    onFocus={ensureCieLoaded}
+                    onChange={e => {
+                      ensureCieLoaded()
+                      setCieQuery(e.target.value)
+                    }}
+                    placeholder="Buscar en el CIE-10 del MSP por código o nombre (ej. M54.5, lumbago, faringitis)…"
                     className="w-full pl-8 pr-3 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                    style={hField}
                   />
                 </div>
-                <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                  {filteredCie.slice(0, 8).map(c => (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => {
-                        if (!diagnosticos.some(d => d.code === c.code)) {
+                <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+                  {cieState === 'loading'
+                    ? 'Cargando catálogo CIE-10 del MSP…'
+                    : cieState === 'error'
+                      ? 'No se pudo cargar el catálogo completo; se muestran los códigos frecuentes.'
+                      : cieList
+                        ? `${cieForPatient.length.toLocaleString('es-EC')} códigos MSP disponibles para ${collaborator.sexo === 'M' ? 'hombre' : 'mujer'}`
+                        : 'Códigos frecuentes · al escribir se busca en todo el catálogo'}
+                </p>
+                <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
+                  {cieResults.map(c => {
+                    const added = diagnosticos.some(d => d.code === c.code)
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        disabled={added || diagnosticos.length >= HCU002_MAX_DIAGNOSTICOS}
+                        onClick={() => {
                           setDiagnosticos(prev => [
                             ...prev,
-                            { code: c.code, description: c.description, type: 'DEFINITIVO', relatedToWork: false },
+                            { code: c.code, description: c.description, type: 'PRESUNTIVO', relatedToWork: false },
                           ])
-                        }
-                      }}
-                      className="text-[10px] font-bold px-2 py-1 rounded border cursor-pointer"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                    >
-                      <Plus className="w-2.5 h-2.5 inline mr-0.5" />
-                      {c.code} {c.description.slice(0, 28)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* RECETA MÉDICA ESTRUCTURADA (Se genera firmada electrónicamente .p12) */}
-              <div
-                className="rounded-xl border p-3.5 space-y-2.5"
-                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-extrabold text-xs" style={{ color: 'var(--primary)' }}>
-                    Bloque J · Receta Médica Electrónica ({medications.length} medicamento(s))
-                  </p>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">
-                    Firma electrónica .p12
-                  </span>
-                </div>
-
-                {medications.length > 0 && (
-                  <div className="space-y-1.5">
-                    {medications.map((m, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                          setCieQuery('')
+                        }}
+                        className="text-[10.5px] font-semibold px-2 py-1 rounded-lg border cursor-pointer text-left disabled:opacity-40 disabled:cursor-not-allowed"
                         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                        title={c.description}
                       >
-                        <div className="min-w-0">
-                          <span className="font-bold">
-                            {idx + 1}. {m.medicamento} {m.concentracion}
-                          </span>{' '}
-                          · {m.dosis} · {m.via} · {m.frecuencia} por <strong>{m.duracion}</strong>
-                          {m.indicaciones ? ` (${m.indicaciones})` : ''}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setMedications(prev => prev.filter((_, i) => i !== idx))}
-                          className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                        <Plus className="w-2.5 h-2.5 inline mr-0.5" />
+                        <span className="mono font-bold">{c.code}</span> {c.description.length > 60 ? `${c.description.slice(0, 60)}…` : c.description}
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <ModalSectionTitle
+                  letter="J"
+                  title="Plan de tratamiento"
+                  hint="Diagnóstico (exámenes), terapéutico (receta) y educacional (indicaciones)"
+                />
+                <div className="rounded-xl border p-3.5 space-y-2.5" style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-extrabold text-xs" style={{ color: 'var(--primary)' }}>
+                      Receta médica · AM 1124 ({medications.length} medicamento(s))
+                    </p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-apto">Firma electrónica .p12</span>
+                  </div>
+
+                  {medications.length > 0 && (
+                    <div className="space-y-1.5">
+                      {medications.map((m, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                          <div className="min-w-0">
+                            <span className="font-bold">
+                              {idx + 1}. {m.medicamento} {m.concentracion} · {m.formaFarmaceutica ?? '—'}
+                            </span>{' '}
+                            · #{m.cantidad ?? '—'}
+                            {m.cantidad ? ` (${numberToSpanishWords(m.cantidad)})` : ''} · {m.dosis} · {m.via} · {m.frecuencia} por{' '}
+                            <strong>{m.duracion}</strong>
+                            {m.indicaciones ? ` · ${m.indicaciones}` : ''}
+                            {m.fueraCnmb && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9.5px] font-extrabold" style={{ background: 'rgba(224,111,28,0.15)', color: 'var(--accent)' }}>
+                                Fuera del CNMB
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMedDraft(m)
+                                setMedications(prev => prev.filter((_, i) => i !== idx))
+                              }}
+                              className="px-2 py-0.5 rounded border text-[10.5px] font-bold cursor-pointer"
+                              style={{ borderColor: 'var(--border)' }}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMedications(prev => prev.filter((_, i) => i !== idx))}
+                              className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                              aria-label="Quitar medicamento"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                  <input
-                    value={medDraft.medicamento}
-                    onChange={e => setMedDraft({ ...medDraft, medicamento: e.target.value })}
-                    placeholder="Medicamento (ej. Paracetamol)"
-                    className="col-span-2 px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                  <input
-                    value={medDraft.concentracion}
-                    onChange={e => setMedDraft({ ...medDraft, concentracion: e.target.value })}
-                    placeholder="500 mg"
-                    className="px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                  <input
-                    value={medDraft.dosis}
-                    onChange={e => setMedDraft({ ...medDraft, dosis: e.target.value })}
-                    placeholder="1 tableta"
-                    className="px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                  <input
-                    value={medDraft.frecuencia}
-                    onChange={e => setMedDraft({ ...medDraft, frecuencia: e.target.value })}
-                    placeholder="Cada 8h"
-                    className="px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                  <input
-                    value={medDraft.duracion}
-                    onChange={e => setMedDraft({ ...medDraft, duracion: e.target.value })}
-                    placeholder="5 días"
-                    className="px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    value={medDraft.indicaciones ?? ''}
-                    onChange={e => setMedDraft({ ...medDraft, indicaciones: e.target.value })}
-                    placeholder="Indicaciones adicionales (ej. Tomar después de comer)..."
-                    className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg border text-xs"
-                    style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!medDraft.medicamento.trim()) return
-                      setMedications(prev => [...prev, { ...medDraft, medicamento: medDraft.medicamento.trim() }])
-                      setMedDraft(prev => ({ ...prev, medicamento: '' }))
-                    }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer"
-                    style={{ background: 'var(--primary)' }}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Añadir a Receta
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  <div>
-                    <label className="block font-bold mb-1 text-[11px]">
-                      Indicaciones Generales / Plan No Farmacológico
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                    <label className="space-y-1 col-span-2">
+                      <span className="block font-bold text-[10.5px]">Nombre genérico (DCI) *</span>
+                      <input
+                        value={medDraft.medicamento}
+                        onChange={e => setMedDraft({ ...medDraft, medicamento: e.target.value })}
+                        placeholder="Ej. Paracetamol (sin siglas ni abreviaturas)"
+                        className={hInput}
+                        style={hCard}
+                      />
                     </label>
-                    <textarea
-                      rows={2}
-                      value={tratamientoReceta}
-                      onChange={e => setTratamientoReceta(e.target.value)}
-                      placeholder="Ej. Hidratación oral, dieta blanda, control en 72 horas..."
-                      className="w-full px-3 py-1.5 rounded-xl border text-xs"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                    />
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Concentración *</span>
+                      <input value={medDraft.concentracion} onChange={e => setMedDraft({ ...medDraft, concentracion: e.target.value })} placeholder="500 mg" className={hInput} style={hCard} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Forma farmacéutica *</span>
+                      <select
+                        value={medDraft.formaFarmaceutica ?? ''}
+                        onChange={e => setMedDraft({ ...medDraft, formaFarmaceutica: e.target.value })}
+                        className={hInput}
+                        style={hCard}
+                      >
+                        <option value="">Seleccione…</option>
+                        {FORMAS_FARMACEUTICAS.map(f => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Cantidad total *</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={medDraft.cantidad ?? ''}
+                        onChange={e => setMedDraft({ ...medDraft, cantidad: e.target.value ? Number(e.target.value) : undefined })}
+                        placeholder="15"
+                        className={`${hInput} mono`}
+                        style={hCard}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Vía</span>
+                      <select value={medDraft.via} onChange={e => setMedDraft({ ...medDraft, via: e.target.value })} className={hInput} style={hCard}>
+                        {[...new Set([medDraft.via, ...VIAS_ADMINISTRACION])].map(v => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Dosis *</span>
+                      <input value={medDraft.dosis} onChange={e => setMedDraft({ ...medDraft, dosis: e.target.value })} placeholder="1 tableta" className={hInput} style={hCard} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Frecuencia *</span>
+                      <input value={medDraft.frecuencia} onChange={e => setMedDraft({ ...medDraft, frecuencia: e.target.value })} placeholder="Cada 8 horas" className={hInput} style={hCard} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[10.5px]">Duración *</span>
+                      <input value={medDraft.duracion} onChange={e => setMedDraft({ ...medDraft, duracion: e.target.value })} placeholder="5 días" className={hInput} style={hCard} />
+                    </label>
+                    <label className="space-y-1 col-span-2">
+                      <span className="block font-bold text-[10.5px]">Indicaciones para el paciente</span>
+                      <input
+                        value={medDraft.indicaciones ?? ''}
+                        onChange={e => setMedDraft({ ...medDraft, indicaciones: e.target.value })}
+                        placeholder="Ej. Tomar después de las comidas"
+                        className={hInput}
+                        style={hCard}
+                      />
+                    </label>
+                    <label className="flex items-end gap-1.5 pb-1.5 cursor-pointer font-semibold text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(medDraft.fueraCnmb)}
+                        onChange={e => setMedDraft({ ...medDraft, fueraCnmb: e.target.checked })}
+                        className="accent-[#E06F1C] w-4 h-4"
+                      />
+                      Fuera del CNMB
+                    </label>
                   </div>
-                  <div>
-                    <label className="block font-bold mb-1 text-[11px]">Signos de Alarma (Receta)</label>
-                    <textarea
-                      rows={2}
-                      value={signosAlarma}
-                      onChange={e => setSignosAlarma(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-xl border text-xs"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                    />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10.5px]" style={{ color: 'var(--muted-foreground)' }}>
+                      {medDraft.cantidad
+                        ? `Cantidad en letras: ${numberToSpanishWords(medDraft.cantidad)}`
+                        : 'La cantidad se imprime en números y letras.'}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={!medDraftValid}
+                      onClick={() => {
+                        setMedications(prev => [...prev, { ...medDraft, medicamento: medDraft.medicamento.trim() }])
+                        setMedDraft(prev => ({ ...prev, medicamento: '', cantidad: undefined, fueraCnmb: false }))
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ background: 'var(--primary)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Añadir a la receta
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Indicaciones generales · plan educacional</span>
+                      <textarea
+                        rows={2}
+                        value={tratamientoReceta}
+                        onChange={e => setTratamientoReceta(e.target.value)}
+                        placeholder="Ej. Hidratación oral, dieta blanda, pausas activas, control en 72 horas…"
+                        className={hInput}
+                        style={hCard}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block font-bold text-[11px]">Signos de alarma</span>
+                      <textarea rows={2} value={signosAlarma} onChange={e => setSignosAlarma(e.target.value)} className={hInput} style={hCard} />
+                    </label>
                   </div>
                 </div>
-              </div>
+              </section>
 
               {/* 1. ORDEN DE EXÁMENES DE LABORATORIO CLÍNICO (23 secciones · Catálogo completo) */}
               <div
@@ -2295,6 +2791,21 @@ export function ExternalConsultationModal({
                   </div>
                 )}
               </div>
+              <section className="space-y-2">
+                <ModalSectionTitle letter="K" title="Datos del profesional responsable" hint="Cargado del médico que atiende" />
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                  <ModalReadOnly label="Fecha" value={date} />
+                  <label className="space-y-0.5">
+                    <span className="block text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
+                      Hora
+                    </span>
+                    <input type="time" value={horaAtencion} onChange={e => setHoraAtencion(e.target.value)} className={`${hInput} mono`} style={hField} />
+                  </label>
+                  <ModalReadOnly label="Nombres y apellidos" value={currentUser.name} className="col-span-2" />
+                  <ModalReadOnly label="Registro MSP" value={currentUser.mspRegistration ?? 'MSP-1024-88914'} />
+                  <ModalReadOnly label="Firma y sello" value="Firma electrónica .p12" />
+                </div>
+              </section>
             </>
           ) : (
             <div className="space-y-4">
@@ -2519,11 +3030,26 @@ export function ExternalConsultationModal({
           className="px-5 py-3.5 border-t flex items-center justify-between gap-2"
           style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
         >
+          <div className="text-[11px] min-w-0 flex-1" style={{ color: 'var(--muted-foreground)' }}>
+            {missing.length > 0 ? (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="font-bold" style={{ color: 'var(--accent)' }}>
+                  Falta:
+                </span>
+                {missing.join(' · ')}
+              </span>
+            ) : (
+              <>
+                Médico: <strong style={{ color: 'var(--foreground)' }}>{currentUser.name}</strong>
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
             className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
-            style={{ borderColor: 'var(--border)' }}
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
           >
             Cancelar
           </button>
@@ -2532,17 +3058,18 @@ export function ExternalConsultationModal({
               type="button"
               onClick={() => setStep('APTITUD')}
               className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              style={{ background: 'var(--primary)' }}
             >
               <ClipboardCheck className="w-4 h-4" />
-              Continuar a Certificado (Atención / Descanso / Aptitud) →
+              Siguiente: certificado a emitir
             </button>
           ) : (
             <button
               type="button"
+              disabled={missing.length > 0}
               onClick={handleFinalSubmit}
-              className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ background: 'var(--accent)' }}
             >
               <CheckCircle2 className="w-4 h-4" />
               {existingRecord
@@ -2559,5 +3086,22 @@ export function ExternalConsultationModal({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Casilla del formulario MSP (marcada = con patología). */
+function HcuCheck({ checked, onToggle, children }: { checked: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <label
+      className="flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer text-[11px] select-none"
+      style={{
+        background: checked ? 'rgba(224, 111, 28, 0.10)' : 'var(--card)',
+        borderColor: checked ? 'var(--accent)' : 'var(--border)',
+        fontWeight: checked ? 700 : 500,
+      }}
+    >
+      <input type="checkbox" checked={checked} onChange={onToggle} className="accent-[#E06F1C]" />
+      <span className="truncate">{children}</span>
+    </label>
   )
 }

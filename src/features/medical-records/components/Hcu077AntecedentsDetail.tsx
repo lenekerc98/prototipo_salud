@@ -88,10 +88,34 @@ export function Hcu077AntecedentsDetail({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
       <Card title="C. Clínicos y quirúrgicos">
-        <p>{femo.antecedentesClinicos || 'Sin registro.'}</p>
-        <p style={{ color: 'var(--muted-foreground)' }}>
-          Qx: {femo.antecedentesQuirurgicos || 'Sin registro.'}
-        </p>
+        {h?.antecedentesClinicosLista && h.antecedentesClinicosLista.length > 0 ? (
+          <ul className="list-disc pl-4">
+            {h.antecedentesClinicosLista.map((a, i) => (
+              <li key={i}>
+                {a.descripcion}
+                {a.anio && ` (${a.anio})`}
+                {a.observacion && <span style={{ color: 'var(--muted-foreground)' }}> — {a.observacion}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>{femo.antecedentesClinicos || 'Sin registro.'}</p>
+        )}
+        {h?.antecedentesQuirurgicosLista && h.antecedentesQuirurgicosLista.length > 0 ? (
+          <ul className="list-disc pl-4" style={{ color: 'var(--muted-foreground)' }}>
+            {h.antecedentesQuirurgicosLista.map((a, i) => (
+              <li key={i}>
+                Qx: {a.descripcion}
+                {a.anio && ` (${a.anio})`}
+                {a.observacion && ` — ${a.observacion}`}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p style={{ color: 'var(--muted-foreground)' }}>
+            Qx: {femo.antecedentesQuirurgicos || 'Sin registro.'}
+          </p>
+        )}
         <p style={{ color: 'var(--muted-foreground)' }}>Alergias: {collaborator.alergias || 'Ninguna'}</p>
       </Card>
 
