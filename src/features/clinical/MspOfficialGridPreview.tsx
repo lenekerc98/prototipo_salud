@@ -40,20 +40,20 @@ function MspBanner({
   codeBadge: string
 }) {
   return (
-    <div className="print-keep-colors bg-[#00478a] text-white px-3 py-2 flex items-center justify-between gap-3 border border-slate-700">
+    <div className="print-keep-colors bg-[#273E97] text-white px-3 py-2 flex items-center justify-between gap-3 border border-slate-700 border-b-4 border-b-[#E06F1C]">
       <div className="min-w-0">
-        <p className="text-[8.5px] font-bold uppercase tracking-widest text-sky-200">
-          REPÚBLICA DEL ECUADOR · MINISTERIO DE SALUD PÚBLICA (SNS-MSP)
+        <p className="text-[8.5px] font-bold uppercase tracking-widest text-orange-200">
+          REPÚBLICA DEL ECUADOR · MINISTERIO DE SALUD PÚBLICA · CENTRO MÉDICO CERO (ENLA S.A.)
         </p>
         <h2 className="font-display text-sm sm:text-base font-extrabold leading-tight tracking-tight">
           {title}
         </h2>
-        <p className="text-[9.5px] text-sky-100 leading-snug">{subtitle}</p>
+        <p className="text-[9.5px] text-blue-100 leading-snug">{subtitle}</p>
       </div>
       <div className="bg-white text-slate-900 px-2.5 py-1.5 shrink-0 border border-slate-300 text-right min-w-[148px]">
-        <p className="mono text-[10.5px] font-extrabold text-[#00478a]">HC N.° {hcNumber}</p>
+        <p className="mono text-[10.5px] font-extrabold text-[#273E97]">HC N.° {hcNumber}</p>
         <p className="mono text-[9px] text-slate-700">Folio: {folio}</p>
-        <p className="text-[8.5px] font-extrabold text-teal-700 uppercase">{codeBadge}</p>
+        <p className="text-[8.5px] font-extrabold text-[#E06F1C] uppercase">{codeBadge}</p>
       </div>
     </div>
   )

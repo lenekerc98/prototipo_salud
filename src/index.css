@@ -21,46 +21,54 @@
 }
 
 :root {
-  /* Paleta clínica inspirada en Veris Empresas / Salud Ocupacional */
-  --background: #f4f8fb;
-  --foreground: #0f2238;
+  /* Paleta oficial Centro Médico CERO (ENLA S.A. · Guayaquil) */
+  --background: #f5f7fb;
+  --foreground: #121d38;
   --card: #ffffff;
-  --card-foreground: #0f2238;
-  --primary: #00529b;
-  --primary-hover: #003e78;
-  --primary-soft: rgba(0, 82, 155, 0.08);
+  --card-foreground: #121d38;
+  --primary: #273e97;
+  --primary-hover: #1a2965;
+  --primary-soft: rgba(39, 62, 151, 0.09);
   --primary-foreground: #ffffff;
-  --secondary: #e8f1f8;
-  --secondary-foreground: #0f2238;
-  --muted: #eef4f9;
-  --muted-foreground: #526880;
-  --accent: #00a3a6;
-  --accent-soft: rgba(0, 163, 166, 0.11);
+  --secondary: #eaeff9;
+  --secondary-foreground: #121d38;
+  --muted: #eef2fa;
+  --muted-foreground: #4c5d78;
+  --accent: #e06f1c;
+  --accent-soft: rgba(224, 111, 28, 0.13);
   --accent-foreground: #ffffff;
-  --border: #dce6f0;
-  --ring: #00529b;
-  --radius: 10px;
+  --border: #dce2ef;
+  --ring: #273e97;
+  --radius: 12px;
 }
 
 [data-theme='dark'] {
-  --background: #081320;
-  --foreground: #e7f0f9;
-  --card: #0f2034;
-  --card-foreground: #e7f0f9;
-  --primary: #38bdf8;
-  --primary-hover: #0ea5e9;
-  --primary-soft: rgba(56, 189, 248, 0.14);
-  --primary-foreground: #071320;
-  --secondary: #152b45;
-  --secondary-foreground: #cbd9e8;
-  --muted: #132740;
-  --muted-foreground: #90a8c0;
-  --accent: #2dd4bf;
-  --accent-soft: rgba(45, 212, 191, 0.14);
-  --accent-foreground: #071320;
-  --border: #1d3654;
-  --ring: #38bdf8;
-  --radius: 10px;
+  --background: #0b1224;
+  --foreground: #edf2ff;
+  --card: #121d38;
+  --card-foreground: #edf2ff;
+  --primary: #6f8cff;
+  --primary-hover: #5777f5;
+  --primary-soft: rgba(111, 140, 255, 0.16);
+  --primary-foreground: #0b1224;
+  --secondary: #19284c;
+  --secondary-foreground: #d2dcf5;
+  --muted: #162343;
+  --muted-foreground: #96a8ce;
+  --accent: #f38a3b;
+  --accent-soft: rgba(243, 138, 59, 0.18);
+  --accent-foreground: #0b1224;
+  --border: #24355e;
+  --ring: #6f8cff;
+  --radius: 12px;
+}
+
+/* Escalado de accesibilidad (Letra Normal / Grande / Extra Grande para 3ra edad) */
+html[data-font-size='large'] {
+  font-size: 112.5%;
+}
+html[data-font-size='xlarge'] {
+  font-size: 122%;
 }
 
 * {

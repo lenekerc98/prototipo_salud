@@ -101,8 +101,8 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
     <div className="space-y-6">
       {/* Welcome Header */}
       <div
-        className="rounded-2xl p-6 text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-        style={{ background: 'linear-gradient(135deg, #00529b 0%, #0077b6 55%, #00a3a6 100%)' }}
+        className="rounded-2xl p-6 text-white shadow-sm border-b-4 border-[#E06F1C] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        style={{ background: 'linear-gradient(135deg, #1A2965 0%, #273E97 65%, #344FB8 100%)' }}
       >
         <div>
           <span className="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25">
@@ -114,8 +114,8 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
           </h1>
           <p className="text-xs sm:text-sm text-sky-100 mt-1 max-w-2xl">
             {isCompanyScoped
-              ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP.`
-              : 'Control integral de empresas convenio, nóminas, laboratorio ocupacional, fichas FEMO (Acuerdo MSP 00025-2025) y certificados automáticos.'}
+              ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
+              : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
           </p>
         </div>
 
@@ -126,7 +126,8 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
               <button
                 type="button"
                 onClick={() => onNavigate('payroll')}
-                className="px-3.5 py-2 rounded-xl bg-white text-[#00529b] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-sky-50"
+                className="px-3.5 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:opacity-95"
+                style={{ background: '#E06F1C' }}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 Subir Nómina
@@ -146,7 +147,8 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
               <button
                 type="button"
                 onClick={() => onNavigate('epidemiology')}
-                className="px-3.5 py-2 rounded-xl bg-white text-[#00529b] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-sky-50"
+                className="px-3.5 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:opacity-95"
+                style={{ background: '#E06F1C' }}
               >
                 <HeartPulse className="w-3.5 h-3.5" />
                 Dashboard Médico

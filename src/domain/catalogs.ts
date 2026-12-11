@@ -10,16 +10,26 @@ import type {
   UserRole,
 } from './types'
 
-export const BRAND_NAME = 'Salud123'
-export const BRAND_SUBTITLE = 'Salud Ocupacional & Gestión Empresarial · MSP'
+export const BRAND_NAME = 'Centro Médico CERO'
+export const BRAND_SUBTITLE = 'Rehabilitación Osteomuscular & Salud Ocupacional · ENLA S.A.'
 export const MSP_AGREEMENT_LABEL = 'Acuerdo Ministerial Nro. 00025-2025 · FEMO'
 
+export const CERO_CLINIC_INFO = {
+  legalName: 'Centro de Investigación y Tratamiento de Enfermedades Laborales ENLA S.A.',
+  address: 'Kennedy Norte, Av. Luis Orrantia Mz. 109 Solar 2223 y Víctor Hugo Sicouret, Ed. Rafermartz PB Of. B',
+  city: 'Guayaquil, Ecuador',
+  phone: '04-2680008',
+  whatsapp: '0979712979',
+  email: 'Terapiafisicacero@gmail.com',
+  hours: 'Lun–Vie 8:00–19:00 · Sáb 8:00–13:00',
+  website: 'https://www.centromedicocero.com/',
+  resultsPortal: 'https://resultados.centromedicocero.com/',
+}
+
 export const VERIS_BRANCHES = [
-  'Central Guayaquil · Kennedy Norte',
-  'Central Guayaquil · Sur (Av. 25 de Julio)',
-  'Central Guayaquil · Vía a la Costa',
-  'Central Guayaquil · Norte (Alborada)',
-  'Central Guayaquil · Samborondón / La Puntilla',
+  'Centro Médico CERO · Kennedy Norte (Ed. Rafermartz)',
+  'Unidad de Fisioterapia y Rehabilitación CERO',
+  'Laboratorio Clínico e Imagenología CERO',
   'Brigada In-Company (Planta del Cliente)',
 ]
 
@@ -54,9 +64,9 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     label: 'Superadministrador',
     shortLabel: 'Superadmin',
     desc: 'Todas las empresas, catálogos, roles y auditoría global',
-    color: '#00529b',
-    bg: 'rgba(0, 82, 155, 0.10)',
-    border: 'rgba(0, 82, 155, 0.30)',
+    color: '#273E97',
+    bg: 'rgba(39, 62, 151, 0.10)',
+    border: 'rgba(39, 62, 151, 0.30)',
     modules: [
       'dashboard',
       'epidemiology',
@@ -77,9 +87,9 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     label: 'Médico Ocupacional',
     shortLabel: 'Médico MSP',
     desc: 'Historia clínica, fichas FEMO, diagnósticos CIE-10 y aptitud',
-    color: '#0d9488',
-    bg: 'rgba(13, 148, 136, 0.10)',
-    border: 'rgba(13, 148, 136, 0.30)',
+    color: '#E06F1C',
+    bg: 'rgba(224, 111, 28, 0.12)',
+    border: 'rgba(224, 111, 28, 0.32)',
     modules: [
       'dashboard',
       'epidemiology',
@@ -163,9 +173,9 @@ export function getRoleMeta(
     label: String(roleId),
     shortLabel: String(roleId),
     desc: 'Rol personalizado del sistema',
-    color: '#00529b',
-    bg: 'rgba(0, 82, 155, 0.10)',
-    border: 'rgba(0, 82, 155, 0.30)',
+    color: '#273E97',
+    bg: 'rgba(39, 62, 151, 0.10)',
+    border: 'rgba(39, 62, 151, 0.30)',
     modules: ['dashboard'],
   }
 }

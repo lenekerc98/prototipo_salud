@@ -2,17 +2,20 @@ import { useState } from 'react'
 import {
   Building2,
   ClipboardCheck,
+  ExternalLink,
   FileSpreadsheet,
   Lock,
+  MapPin,
   Moon,
+  Phone,
   ShieldCheck,
   Stethoscope,
   Sun,
   UserCheck,
   ArrowRight,
 } from 'lucide-react'
-import { BrandLogo, DataResetControl } from '@/components/BrandMark'
-import { getCompanyDisplayName, getRoleMeta, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
+import { BrandLogo, DataResetControl, FontSizeControl } from '@/components/BrandMark'
+import { CERO_CLINIC_INFO, getCompanyDisplayName, getRoleMeta, MSP_AGREEMENT_LABEL } from '@/domain/catalogs'
 import { useApp } from '@/store/AppContext'
 
 export function AuthPage() {
@@ -66,11 +69,31 @@ export function AuthPage() {
     >
       {/* Top Navbar */}
       <header
-        className="px-4 sm:px-8 py-3.5 border-b flex items-center justify-between gap-3 sticky top-0 z-30"
-        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        className="px-4 sm:px-8 py-3.5 border-b-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30"
+        style={{ background: 'var(--card)', borderColor: '#E06F1C' }}
       >
         <BrandLogo />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={CERO_CLINIC_INFO.resultsPortal}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3 py-1.5 rounded-lg text-xs font-extrabold text-white flex items-center gap-1.5 transition-opacity hover:opacity-90"
+            style={{ background: '#E06F1C' }}
+          >
+            <span>Resultados en Línea</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+          <a
+            href={CERO_CLINIC_INFO.website}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden md:inline-flex px-2.5 py-1.5 rounded-lg border text-xs font-bold items-center gap-1"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--primary)' }}
+          >
+            centromedicocero.com
+          </a>
+          <FontSizeControl />
           <DataResetControl />
           <button
             type="button"
@@ -106,14 +129,27 @@ export function AuthPage() {
 
           <div className="space-y-3">
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-              Medicina Ocupacional y{' '}
-              <span style={{ color: 'var(--primary)' }}>Exámenes Empresariales</span> en una sola plataforma
+              <span style={{ color: 'var(--primary)' }}>Centro Médico CERO</span> ·{' '}
+              <span style={{ color: 'var(--accent)' }}>Medicina Ocupacional</span> y Rehabilitación
             </h1>
             <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
-              Centraliza la carga de nómina por empresa, asigna baterías de exámenes según perfil de
-              riesgo, digitaliza las fichas ocupacionales del MSP (Ingreso, Periódico, Reintegro y
-              Retiro) y emite automáticamente el Certificado de Aptitud listo para imprimir.
+              Plataforma corporativa de <strong>ENLA S.A.</strong> para gestión de nóminas convenio,
+              exámenes de laboratorio, fichas oficiales MSP (FEMO, Consulta Externa HCU-002, Vacunas
+              HCU-083), planes de terapia física y firma electrónica FirmaEC / manual.
             </p>
+            <div
+              className="rounded-xl border px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+            >
+              <span className="flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span>Kennedy Norte · Ed. Rafermartz PB Of. B · Guayaquil</span>
+              </span>
+              <span className="flex items-center gap-1.5 font-semibold shrink-0" style={{ color: 'var(--primary)' }}>
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>{CERO_CLINIC_INFO.phone} / {CERO_CLINIC_INFO.whatsapp}</span>
+              </span>
+            </div>
           </div>
 
           {/* Feature Highlights */}

@@ -5,6 +5,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   FileCheck2,
   FileSpreadsheet,
   FlaskConical,
@@ -21,8 +22,8 @@ import {
   UserMinus,
   X,
 } from 'lucide-react'
-import { BrandLogo, DataResetControl, ToastStack } from '@/components/BrandMark'
-import { getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
+import { BrandLogo, DataResetControl, FontSizeControl, ToastStack } from '@/components/BrandMark'
+import { CERO_CLINIC_INFO, getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
 import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/admin/UsersRolesView'
 import { AppointmentsView } from '@/features/appointments/AppointmentsView'
@@ -526,12 +527,28 @@ export default function App() {
                 {navItems.find(n => n.id === effectiveView)?.label ?? 'Panel'}
               </p>
               <p className="text-[10px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                Sistema Ocupacional MSP · Acuerdo 00025-2025 (FEMO)
+                Centro Médico CERO (ENLA S.A.) · Salud Ocupacional MSP · Acuerdo 00025-2025
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <a
+              href={CERO_CLINIC_INFO.resultsPortal}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors hover:opacity-90"
+              style={{
+                background: 'var(--accent-soft)',
+                borderColor: 'rgba(224, 111, 28, 0.35)',
+                color: 'var(--accent)',
+              }}
+              title="Abrir el portal oficial de resultados de laboratorio en línea de Centro Médico CERO"
+            >
+              <span>Resultados CERO</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <FontSizeControl />
             <DataResetControl />
             <button
               type="button"

@@ -189,14 +189,14 @@ const PAGE_H = 841.89
 const M_X = 26
 const CONTENT_W = PAGE_W - M_X * 2 // 543.28 pt
 
-const C_NAVY = rgb(0.0, 0.28, 0.54) // MSP institutional navy
-const C_SEC_BG = rgb(0.84, 0.89, 0.95) // MSP light blue-gray section bar
-const C_SUB_BG = rgb(0.94, 0.96, 0.98) // MSP subtle header cell bg
+const C_NAVY = rgb(0.153, 0.243, 0.592) // Centro Medico CERO Cobalt (#273E97)
+const C_SEC_BG = rgb(0.87, 0.9, 0.97) // Soft CERO blue-gray section bar
+const C_SUB_BG = rgb(0.95, 0.96, 0.99) // Subtle header cell bg
 const C_BORDER = rgb(0.32, 0.38, 0.46)
 const C_DARK = rgb(0.08, 0.11, 0.16)
 const C_MUTED = rgb(0.36, 0.42, 0.5)
 const C_WHITE = rgb(1, 1, 1)
-const C_TEAL = rgb(0.0, 0.56, 0.58)
+const C_TEAL = rgb(0.878, 0.435, 0.11) // Centro Medico CERO Burnt Orange (#E06F1C)
 const C_GREEN_BG = rgb(0.91, 0.98, 0.94)
 const C_GREEN_TXT = rgb(0.04, 0.45, 0.28)
 const C_AMBER_BG = rgb(0.99, 0.95, 0.86)
@@ -281,6 +281,13 @@ function drawOfficialTopBanner(
     width: CONTENT_W,
     height: bannerH,
     color: C_NAVY,
+  })
+  page.drawRectangle({
+    x: M_X,
+    y,
+    width: CONTENT_W,
+    height: 2.5,
+    color: C_TEAL,
   })
   page.drawText('REPUBLICA DEL ECUADOR · MINISTERIO DE SALUD PUBLICA (SNS-MSP)', {
     x: M_X + 8,

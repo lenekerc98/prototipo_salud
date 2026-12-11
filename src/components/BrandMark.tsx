@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CheckCircle2,
   Database,
@@ -16,42 +16,116 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 select-none">
       <div
-        className="w-9 h-9 rounded-xl flex items-center justify-center shadow-xs shrink-0"
+        className="h-10 px-2.5 rounded-xl flex items-center justify-center shadow-xs shrink-0 border-b-2"
         style={{
-          background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)',
+          background: '#273E97',
+          borderColor: '#E06F1C',
         }}
       >
-        <svg viewBox="0 0 28 28" className="w-5 h-5 text-white" fill="none">
-          <path
-            d="M11.5 5h5v6.5H23v5h-6.5V23h-5v-6.5H5v-5h6.5V5Z"
-            fill="currentColor"
-          />
+        <svg viewBox="0 0 116 44" className="h-8 w-auto" fill="none" aria-label="Centro médico CERO">
+          <path d="M84 4 H110 Q113 4 113 7 V18" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M3 24 V37 Q3 40 6 40 H44" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+          <text x="10" y="13" fill="#FFFFFF" fontFamily="Arial, Helvetica, sans-serif" fontSize="8.5" fontWeight="700">
+            Centro médico
+          </text>
+          <text
+            x="10"
+            y="34"
+            fill="#FFFFFF"
+            fontFamily="Arial Rounded MT Bold, Arial, Helvetica, sans-serif"
+            fontSize="24"
+            fontWeight="900"
+            letterSpacing="-0.8"
+          >
+            cer
+          </text>
+          <circle cx="70" cy="26.5" r="7.5" stroke="#E06F1C" strokeWidth="4.8" fill="none" />
         </svg>
       </div>
-      <div className="leading-tight">
+      <div className="leading-tight min-w-0">
         <div className="flex items-center gap-1.5">
           <span
-            className="font-display font-extrabold text-lg tracking-tight"
+            className="font-display font-extrabold text-sm sm:text-base tracking-tight truncate"
             style={{ color: 'var(--primary)' }}
           >
             {BRAND_NAME}
           </span>
           <span
-            className="mono text-[10px] font-bold px-1.5 py-0.5 rounded uppercase"
+            className="mono text-[9.5px] font-extrabold px-1.5 py-0.5 rounded uppercase shrink-0"
             style={{
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
             }}
           >
-            MSP
+            ENLA
           </span>
         </div>
         {!compact && (
-          <p className="text-[11px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-[11px] font-medium truncate" style={{ color: 'var(--muted-foreground)' }}>
             {BRAND_SUBTITLE}
           </p>
         )}
       </div>
+    </div>
+  )
+}
+
+type FontScaleMode = 'normal' | 'large' | 'xlarge'
+const FONT_SIZE_KEY = 'cero.ui.fontSize.v1'
+
+export function FontSizeControl() {
+  const [size, setSize] = useState<FontScaleMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(FONT_SIZE_KEY)
+      if (saved === 'large' || saved === 'xlarge') return saved
+    } catch {
+      // ignore
+    }
+    return 'normal'
+  })
+
+  useEffect(() => {
+    if (size === 'normal') {
+      document.documentElement.removeAttribute('data-font-size')
+    } else {
+      document.documentElement.setAttribute('data-font-size', size)
+    }
+    try {
+      window.localStorage.setItem(FONT_SIZE_KEY, size)
+    } catch {
+      // ignore
+    }
+  }, [size])
+
+  return (
+    <div
+      className="inline-flex items-center rounded-lg border p-0.5"
+      style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+      title="Aumentar tamaño de letra para una lectura más cómoda"
+    >
+      {(
+        [
+          { id: 'normal' as const, label: 'A', cls: 'text-[11px]' },
+          { id: 'large' as const, label: 'A+', cls: 'text-xs' },
+          { id: 'xlarge' as const, label: 'A++', cls: 'text-[13px]' },
+        ]
+      ).map(opt => {
+        const active = size === opt.id
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setSize(opt.id)}
+            className={`px-2 py-1 rounded-md font-extrabold cursor-pointer transition-colors ${opt.cls}`}
+            style={{
+              background: active ? 'var(--accent)' : 'transparent',
+              color: active ? '#ffffff' : 'var(--muted-foreground)',
+            }}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
     </div>
   )
 }
