@@ -3,6 +3,7 @@ import {
   APTITUDE_META,
   BRAND_NAME,
   calculateAge,
+  EPP_OPTIONS,
   EVALUATION_TYPE_META,
   PHYSICAL_REGIONS,
   resolveRetiroEvaluacion,
@@ -19,6 +20,24 @@ import type {
   VitalSigns,
 } from '@/domain/types'
 import { buildHcu083Grid } from '@/features/medical-records/catalogs/hcu083Catalog'
+import {
+  HCU002_ANTECEDENTES,
+  HCU002_ORGANOS,
+  HCU002_REGIONAL,
+  HCU002_SISTEMICO,
+} from '@/features/medical-records/catalogs/hcu002Catalog'
+import {
+  buildFemoEppChecklist,
+  buildFemoRiskGroups,
+  buildFullChecklist,
+  buildLabOrderGroups,
+  buildPhysioPlanGroups,
+  countChecked,
+  hasLabOrder,
+  hasPhysioPlan,
+  type FullChecklistGroup,
+  type FullChecklistItem,
+} from '@/features/medical-records/catalogs/fullFormChecklists'
 import {
   collectCollaboratorCarryoverProfile,
   splitCollaboratorNames,
@@ -256,6 +275,102 @@ function MspFooterBar({ leftCode, rightTitle }: { leftCode: string; rightTitle: 
   )
 }
 
+/* ── FORMULARIO COMPLETO: todas las opciones del formato con X en lo seleccionado ── */
+
+function MspMiniCheck({ item }: { item: FullChecklistItem }) {
+  return (
+    <div
+      className={`flex items-start gap-1 px-1 py-[1px] leading-tight ${item.checked ? 'print-keep-colors bg-amber-50' : ''}`}
+    >
+      <span
+        className={`print-keep-colors mt-[1px] inline-flex items-center justify-center w-2.5 h-2.5 shrink-0 border border-slate-600 text-[7px] font-extrabold leading-none ${
+          item.checked ? 'bg-[#00478a] text-white' : 'bg-white text-transparent'
+        }`}
+      >
+        X
+      </span>
+      <span className={`text-[8.5px] ${item.checked ? 'font-extrabold text-[#003b73]' : 'text-slate-700'}`}>
+        {item.label}
+      </span>
+    </div>
+  )
+}
+
+/** Recuadros por grupo en una cuadrícula fija (factores de riesgo, EPP). */
+function MspChecklistBoxes({ groups, cols = 3 }: { groups: FullChecklistGroup[]; cols?: 2 | 3 }) {
+  return (
+    <div
+      className={`grid grid-cols-1 ${cols === 3 ? 'sm:grid-cols-3 print:grid-cols-3' : 'sm:grid-cols-2 print:grid-cols-2'} border-l border-t border-slate-500`}
+    >
+      {groups.map(g => (
+        <div key={g.title} className="border-r border-b border-slate-500 bg-white">
+          <div className="print-keep-colors bg-slate-100 border-b border-slate-400 px-1.5 py-0.5 flex items-center justify-between">
+            <span className="text-[8px] font-extrabold uppercase text-[#003b73]">{g.title}</span>
+            <span className="mono text-[8px] font-bold text-slate-500">
+              {g.items.filter(i => i.checked).length}/{g.items.length}
+            </span>
+          </div>
+          <div className="py-0.5">
+            {g.items.map(it => (
+              <MspMiniCheck key={it.label} item={it} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Grupos que fluyen en columnas (orden de laboratorio / plan de terapia física). */
+function MspChecklistColumns({ groups, cols }: { groups: FullChecklistGroup[]; cols: 3 | 4 }) {
+  return (
+    <div
+      className={`border border-slate-500 p-1.5 gap-x-2 ${cols === 4 ? 'columns-2 sm:columns-4 print:columns-4' : 'columns-1 sm:columns-3 print:columns-3'}`}
+    >
+      {groups.map(g => (
+        <div key={g.title} className="break-inside-avoid-column mb-1.5">
+          <div className="print-keep-colors bg-[#273E97] text-white px-1.5 py-0.5 text-[8px] font-extrabold uppercase flex justify-between gap-1">
+            <span>{g.title}</span>
+            <span className="mono">{g.items.filter(i => i.checked).length}</span>
+          </div>
+          {g.items.map(it => (
+            <MspMiniCheck key={it.label} item={it} />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function MspHcu002CheckRow({
+  list,
+  marked,
+  cols,
+}: {
+  list: readonly { id: string; label: string }[]
+  marked: string[] | undefined
+  cols: string
+}) {
+  return (
+    <div className={`grid ${cols} border-l border-slate-500`}>
+      {list.map(it => {
+        const on = marked?.includes(it.id) ?? false
+        return (
+          <div
+            key={it.id}
+            className={`border-r border-b border-slate-500 px-1 py-1 text-center ${on ? 'print-keep-colors bg-amber-100' : 'bg-slate-50'}`}
+          >
+            <p className="text-[7px] font-bold text-slate-600 truncate" title={it.label}>
+              {it.id}. {it.label}
+            </p>
+            <p className="mono text-[9px] font-extrabold text-[#00478a]">{on ? '[X]' : '[ ]'}</p>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    1. FEMO 2025 (SNS-MSP / HCU-form.123 / 2025) — BLOQUES A–P
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -413,19 +528,16 @@ export function MspFemo123GridSheet({
 
       {/* G, H, I. FACTORES DE RIESGO Y ANTECEDENTES LABORALES */}
       <div className="print-avoid-break">
-        <MspSectionBar title="G. FACTORES DE RIESGO DEL PUESTO · H. ACCIDENTES / ENFERMEDADES OCUPACIONALES · I. EXTRALABORALES" />
+        <MspSectionBar
+          title="G. FACTORES DE RIESGO DEL PUESTO DE TRABAJO ACTUAL"
+          rightHint={`Marcar con X la exposición · ${countChecked(buildFemoRiskGroups(evaluation.factoresRiesgo))} marcado(s)`}
+        />
+        <MspChecklistBoxes groups={buildFemoRiskGroups(evaluation.factoresRiesgo)} />
+      </div>
+      <div className="print-avoid-break">
+        <MspSectionBar title="H. ACCIDENTES / ENFERMEDADES OCUPACIONALES · I. EXTRALABORALES" />
         <table className="w-full border-collapse table-fixed">
           <tbody>
-            <tr>
-              <MspCell label="FÍSICOS" value={evaluation.factoresRiesgo.fisicos.join(', ') || 'Sin exposición'} colSpan={2} />
-              <MspCell label="MECÁNICOS" value={evaluation.factoresRiesgo.mecanicos.join(', ') || 'Sin exposición'} colSpan={2} />
-              <MspCell label="QUÍMICOS" value={evaluation.factoresRiesgo.quimicos.join(', ') || 'Sin exposición'} colSpan={2} />
-            </tr>
-            <tr>
-              <MspCell label="BIOLÓGICOS" value={evaluation.factoresRiesgo.biologicos.join(', ') || 'Sin exposición'} colSpan={2} />
-              <MspCell label="ERGONÓMICOS" value={evaluation.factoresRiesgo.ergonomicos.join(', ') || 'Sin exposición'} colSpan={2} />
-              <MspCell label="PSICOSOCIALES" value={evaluation.factoresRiesgo.psicosociales.join(', ') || 'Sin exposición'} colSpan={2} />
-            </tr>
             <tr>
               <MspCell
                 label="H. INCIDENTES / ACCIDENTES LABORALES Y ENF. PROFESIONALES"
@@ -546,13 +658,26 @@ export function MspFemo123GridSheet({
                 colSpan={6}
               />
               <MspCell
-                label="M. RECOMENDACIONES / CONTROL Y EPP"
-                value={`${evaluation.recomendaciones} · Control cada ${evaluation.periodicidadControlMeses} meses · EPP: ${evaluation.eppRecomendado.join(', ') || 'Estándar del puesto'}`}
+                label="M. RECOMENDACIONES / CONTROL"
+                value={`${evaluation.recomendaciones} · Control cada ${evaluation.periodicidadControlMeses} meses`}
                 colSpan={6}
               />
             </tr>
           </tbody>
         </table>
+        {(() => {
+          const epp = buildFemoEppChecklist(evaluation)
+          const half = Math.ceil(epp.length / 2)
+          return (
+            <MspChecklistBoxes
+              cols={2}
+              groups={[
+                { title: 'EPP RECOMENDADO', items: epp.slice(0, half) },
+                { title: 'EPP RECOMENDADO (CONT.)', items: epp.slice(half) },
+              ]}
+            />
+          )
+        })()}
       </div>
 
       {/* O & P. FIRMAS */}
@@ -809,16 +934,23 @@ export function MspCertHcu081GridSheet({
               <MspCell
                 label="RECOMENDACIONES PARA LA EMPRESA Y EL TRABAJADOR"
                 value={certificate.recomendacionesEmpresa}
-                colSpan={8}
-              />
-              <MspCell
-                label="EPP RECOMENDADO"
-                value={certificate.eppRecomendado.join(', ') || 'Estándar según matriz de riesgos.'}
-                colSpan={4}
               />
             </tr>
           </tbody>
         </table>
+        {(() => {
+          const epp = buildFullChecklist(EPP_OPTIONS, certificate.eppRecomendado)
+          const half = Math.ceil(epp.length / 2)
+          return (
+            <MspChecklistBoxes
+              cols={2}
+              groups={[
+                { title: 'EPP RECOMENDADO', items: epp.slice(0, half) },
+                { title: 'EPP RECOMENDADO (CONT.)', items: epp.slice(half) },
+              ]}
+            />
+          )
+        })()}
       </div>
 
       <div className="border border-slate-400 bg-slate-50 px-2.5 py-1.5 text-[9px] text-slate-600">
@@ -856,18 +988,83 @@ export function MspCertHcu081GridSheet({
    3. CONSULTA EXTERNA (SNS-MSP / HCU-form.002 / 2021) — BLOQUES A–K
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const HCU002_PAT_LIST = [
-  '1. CARDIOPATÍA',
-  '2. HIPERTENSIÓN',
-  '3. ENF. C. VASC.',
-  '4. ENDOCRINO MET.',
-  '5. CÁNCER',
-  '6. TUBERCULOSIS',
-  '7. ENF. MENTAL',
-  '8. ENF. INFECC.',
-  '9. MAL FORMACIÓN',
-  '10. OTRO',
-]
+
+/** Hoja anexa impresa en página nueva (orden de laboratorio / plan de terapia física). */
+function MspOrderAnnexSheet({
+  title,
+  subtitle,
+  badge,
+  folio,
+  consultation,
+  collaborator,
+  company,
+  info,
+  note,
+  children,
+}: {
+  title: string
+  subtitle: string
+  badge: string
+  folio: string
+  consultation: ExternalConsultationRecord
+  collaborator: Collaborator
+  company: Company
+  info: [string, string][]
+  note?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="space-y-2 pt-6 print:pt-0 print:break-before-page">
+      <MspBanner
+        title={title}
+        subtitle={subtitle}
+        hcNumber={collaborator.cedula}
+        folio={folio}
+        codeBadge={badge}
+      />
+      <table className="w-full border-collapse table-fixed">
+        <tbody>
+          <tr>
+            <MspCell label="PACIENTE" value={`${collaborator.apellidos} ${collaborator.nombres}`} boldValue colSpan={3} />
+            <MspCell label="CÉDULA / HC" value={collaborator.cedula} colSpan={2} />
+            <MspCell label="SEXO" value={collaborator.sexo} />
+            <MspCell label="EMPRESA" value={company.razonSocial} colSpan={3} />
+            <MspCell label="FECHA" value={consultation.date} colSpan={2} />
+          </tr>
+          <tr>
+            {info.map(([label, value], i) => (
+              <MspCell key={label} label={label} value={value} colSpan={i === info.length - 1 ? 11 - (info.length - 1) * 2 : 2} />
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      {children}
+      {note && (
+        <table className="w-full border-collapse">
+          <tbody>
+            <tr>
+              <MspCell value={note} />
+            </tr>
+          </tbody>
+        </table>
+      )}
+      <table className="w-full border-collapse table-fixed">
+        <tbody>
+          <tr>
+            <MspCell
+              label="PROFESIONAL SOLICITANTE"
+              value={`${consultation.medicoNombre} · Reg. MSP ${consultation.medicoMsp}`}
+              boldValue
+              colSpan={3}
+            />
+            <MspCell label="FIRMA Y SELLO" value="Firmado electrónicamente en el formulario HCU-002 (hoja 2)." colSpan={2} />
+          </tr>
+        </tbody>
+      </table>
+      <MspFooterBar leftCode="CENTRO MÉDICO CERO · ANEXO HCU-002" rightTitle={title} />
+    </div>
+  )
+}
 
 export function MspHcu002GridSheet({
   consultation,
@@ -933,34 +1130,39 @@ export function MspHcu002GridSheet({
           title="C. ANTECEDENTES PATOLÓGICOS PERSONALES"
           rightHint="Arrastrados automáticamente del expediente"
         />
-        <div className="grid grid-cols-5 sm:grid-cols-10 border-l border-slate-500">
-          {HCU002_PAT_LIST.map(cat => {
-            const kw = cat.split('.')[1]?.trim().slice(0, 6) ?? ''
-            const matched = new RegExp(kw, 'i').test(antPerText)
-            return (
-              <div
-                key={`p-${cat}`}
-                className={`border-r border-b border-slate-500 px-1 py-1 text-center ${matched ? 'print-keep-colors bg-amber-100' : 'bg-slate-50'}`}
-              >
-                <p className="text-[7px] font-bold text-slate-600 truncate">{cat}</p>
-                <p className="mono text-[9px] font-extrabold text-[#00478a]">{matched ? '[X]' : '[ ]'}</p>
-              </div>
-            )
-          })}
-        </div>
+        <MspHcu002CheckRow
+          list={HCU002_ANTECEDENTES}
+          marked={
+            consultation.hcu002?.antecedentesPersonales ??
+            HCU002_ANTECEDENTES.filter(a =>
+              new RegExp(a.label.replace(/[.]/g, '').slice(0, 6), 'i').test(antPerText),
+            ).map(a => a.id)
+          }
+          cols="grid-cols-5 sm:grid-cols-10 print:grid-cols-10"
+        />
         <table className="w-full border-collapse">
           <tbody>
             <tr>
-              <MspCell value={antPerText} />
+              <MspCell value={consultation.hcu002?.antecedentesPersonalesDesc || antPerText} />
             </tr>
           </tbody>
         </table>
 
         <MspSectionBar title="D. ANTECEDENTES PATOLÓGICOS FAMILIARES" />
+        <MspHcu002CheckRow
+          list={HCU002_ANTECEDENTES}
+          marked={
+            consultation.hcu002?.antecedentesFamiliares ??
+            HCU002_ANTECEDENTES.filter(a =>
+              new RegExp(a.label.replace(/[.]/g, '').slice(0, 6), 'i').test(antFamText),
+            ).map(a => a.id)
+          }
+          cols="grid-cols-5 sm:grid-cols-10 print:grid-cols-10"
+        />
         <table className="w-full border-collapse">
           <tbody>
             <tr>
-              <MspCell value={antFamText} />
+              <MspCell value={consultation.hcu002?.antecedentesFamiliaresDesc || antFamText} />
             </tr>
           </tbody>
         </table>
@@ -1005,22 +1207,40 @@ export function MspHcu002GridSheet({
         </table>
       </div>
 
-      {/* G & H. REVISION DE ORGANOS Y EXAMEN FISICO */}
+      {/* G. REVISION DE ORGANOS Y SISTEMAS */}
       <div className="print-avoid-break">
-        <MspSectionBar title="G. REVISIÓN ACTUAL DE ÓRGANOS Y SISTEMAS · H. EXAMEN FÍSICO (REGIONAL 1R–15R / SISTÉMICO 1S–10S)" />
-        <table className="w-full border-collapse table-fixed">
+        <MspSectionBar title="G. REVISIÓN ACTUAL DE ÓRGANOS Y SISTEMAS" rightHint="MARCAR CON X = CON PATOLOGÍA" />
+        <MspHcu002CheckRow
+          list={HCU002_ORGANOS}
+          marked={consultation.hcu002?.revisionOrganos ?? []}
+          cols="grid-cols-5 sm:grid-cols-10 print:grid-cols-10"
+        />
+        <table className="w-full border-collapse">
           <tbody>
             <tr>
-              <MspCell
-                label="G. REVISIÓN DE ÓRGANOS Y SISTEMAS (1–10)"
-                value={consultation.revisionOrganosSistemas || 'Sin patología aparente.'}
-                colSpan={6}
-              />
-              <MspCell
-                label="H. EXAMEN FÍSICO REGIONAL Y SISTÉMICO"
-                value={consultation.examenFisicoResumen}
-                colSpan={6}
-              />
+              <MspCell value={consultation.revisionOrganosSistemas || 'Sin patología aparente.'} />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* H. EXAMEN FISICO REGIONAL Y SISTEMICO */}
+      <div className="print-avoid-break">
+        <MspSectionBar title="H. EXAMEN FÍSICO (REGIONAL 1R–15R / SISTÉMICO 1S–10S)" rightHint="MARCAR CON X = CON PATOLOGÍA" />
+        <MspHcu002CheckRow
+          list={HCU002_REGIONAL}
+          marked={consultation.hcu002?.examenRegional ?? []}
+          cols="grid-cols-5 sm:grid-cols-[repeat(15,minmax(0,1fr))] print:grid-cols-[repeat(15,minmax(0,1fr))]"
+        />
+        <MspHcu002CheckRow
+          list={HCU002_SISTEMICO}
+          marked={consultation.hcu002?.examenSistemico ?? []}
+          cols="grid-cols-5 sm:grid-cols-10 print:grid-cols-10"
+        />
+        <table className="w-full border-collapse">
+          <tbody>
+            <tr>
+              <MspCell label="HALLAZGOS DEL EXAMEN FÍSICO" value={consultation.examenFisicoResumen} />
             </tr>
           </tbody>
         </table>
@@ -1086,7 +1306,12 @@ export function MspHcu002GridSheet({
             <tr>
               <MspCell
                 label="EXÁMENES SOLICITADOS"
-                value={reqExamNames || 'Ninguno solicitado en esta consulta.'}
+                value={
+                  reqExamNames ||
+                  (hasLabOrder(consultation.labOrderRequest)
+                    ? `${countChecked(buildLabOrderGroups(consultation.labOrderRequest))} examen(es) — ver Orden de Laboratorio completa (hoja anexa).`
+                    : 'Ninguno solicitado en esta consulta.')
+                }
                 colSpan={5}
               />
               <MspCell
@@ -1120,6 +1345,61 @@ export function MspHcu002GridSheet({
         leftCode="SNS-MSP / HCU-form.002 / 2021"
         rightTitle="CONSULTA EXTERNA · ANAMNESIS, EXAMEN FÍSICO Y PRESCRIPCIONES"
       />
+
+      {hasLabOrder(consultation.labOrderRequest) && (
+        <MspOrderAnnexSheet
+          title="ORDEN DE EXÁMENES DE LABORATORIO CLÍNICO"
+          subtitle="Formulario completo (anverso y reverso) · Marcado con X lo solicitado"
+          badge="ANEXO HCU-002 · ORDEN LAB"
+          folio={consultation.labOrderRequest!.folio ?? consultation.folio}
+          consultation={consultation}
+          collaborator={collaborator}
+          company={company}
+          info={[
+            ['SERVICIO', consultation.labOrderRequest!.servicio.replace(/_/g, ' ')],
+            ['PRIORIDAD', consultation.labOrderRequest!.prioridad],
+            ['ANTICOAGULANTES', (consultation.labOrderRequest!.recibeAnticoagulantes ?? 'NO_APLICA').replace(/_/g, ' ')],
+            ['MEDICAMENTOS ADMINISTRADOS', consultation.labOrderRequest!.medicamentosAdministrados || 'Ninguno'],
+          ]}
+          note={
+            consultation.labOrderRequest!.otrosExamenes?.trim()
+              ? `OTROS EXÁMENES: ${consultation.labOrderRequest!.otrosExamenes}`
+              : undefined
+          }
+        >
+          <p className="text-[8.5px] font-extrabold uppercase text-slate-600">Anverso</p>
+          <MspChecklistColumns groups={buildLabOrderGroups(consultation.labOrderRequest, 'ANVERSO')} cols={4} />
+          <p className="text-[8.5px] font-extrabold uppercase text-slate-600 pt-1">Reverso</p>
+          <MspChecklistColumns groups={buildLabOrderGroups(consultation.labOrderRequest, 'REVERSO')} cols={4} />
+        </MspOrderAnnexSheet>
+      )}
+
+      {hasPhysioPlan(consultation.physioPlan) && (
+        <MspOrderAnnexSheet
+          title="PLAN DE TRATAMIENTO DE TERAPIA FÍSICA Y REHABILITACIÓN"
+          subtitle="Formulario completo · Marcado con X las modalidades indicadas"
+          badge="ANEXO HCU-002 · TERAPIA FÍSICA"
+          folio={consultation.physioPlan!.folio ?? consultation.folio}
+          consultation={consultation}
+          collaborator={collaborator}
+          company={company}
+          info={[
+            ['N.° DE TERAPIAS', String(consultation.physioPlan!.numTerapias)],
+            [
+              'DIAGNÓSTICO',
+              consultation.diagnosticos.map(d => `${d.code} ${d.description}`).join('; ') ||
+                consultation.motivoConsulta,
+            ],
+          ]}
+          note={
+            consultation.physioPlan!.observaciones?.trim()
+              ? `OBSERVACIONES: ${consultation.physioPlan!.observaciones}`
+              : undefined
+          }
+        >
+          <MspChecklistColumns groups={buildPhysioPlanGroups(consultation.physioPlan)} cols={3} />
+        </MspOrderAnnexSheet>
+      )}
     </div>
   )
 }

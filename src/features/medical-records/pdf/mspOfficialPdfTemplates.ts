@@ -4,6 +4,7 @@ import {
   APTITUDE_META,
   BRAND_NAME,
   calculateAge,
+  EPP_OPTIONS,
   EVALUATION_TYPE_META,
   PHYSICAL_REGIONS,
   resolveRetiroEvaluacion,
@@ -22,6 +23,17 @@ import type {
   VitalSigns,
 } from '@/domain/types'
 import { buildHcu083Grid, type Hcu083Row } from '@/features/medical-records/catalogs/hcu083Catalog'
+import {
+  buildFemoEppChecklist,
+  buildFemoRiskGroups,
+  buildFullChecklist,
+  buildLabOrderGroups,
+  buildPhysioPlanGroups,
+  countChecked,
+  hasLabOrder,
+  hasPhysioPlan,
+  type FullChecklistGroup,
+} from '@/features/medical-records/catalogs/fullFormChecklists'
 import {
   buildFirmaEcOfficialQrText,
   signPdfDocumentWithP12,
@@ -492,6 +504,189 @@ function drawCheckboxItem(
     color: checked ? C_NAVY : C_DARK,
   })
   return x + boxS + 3.5 + fonts.bold.widthOfTextAtSize(txt, size) + 10
+}
+
+/* ── FORMULARIO COMPLETO: todas las opciones con casilla, X solo en lo seleccionado ── */
+
+function fitText(text: string, font: PDFFont, size: number, maxW: number): string {
+  let t = safe(text)
+  if (font.widthOfTextAtSize(t, size) <= maxW) return t
+  while (t.length > 3 && font.widthOfTextAtSize(`${t}...`, size) > maxW) t = t.slice(0, -1)
+  return `${t}...`
+}
+
+function drawMiniCheck(
+  page: PDFPage,
+  fonts: PdfFonts,
+  x: number,
+  y: number,
+  label: string,
+  checked: boolean,
+  size: number,
+  maxW: number,
+) {
+  const box = size + 0.6
+  page.drawRectangle({
+    x,
+    y: y - 0.8,
+    width: box,
+    height: box,
+    color: checked ? C_NAVY : C_WHITE,
+    borderColor: C_BORDER,
+    borderWidth: 0.5,
+  })
+  if (checked) {
+    page.drawText('X', { x: x + 1.15, y: y + 0.2, size: size - 0.3, font: fonts.bold, color: C_WHITE })
+  }
+  const font = checked ? fonts.bold : fonts.regular
+  page.drawText(fitText(label, font, size, maxW - box - 3), {
+    x: x + box + 2.5,
+    y,
+    size,
+    font,
+    color: checked ? C_NAVY : C_DARK,
+  })
+}
+
+/** Fila de N recuadros (uno por grupo) con TODAS las opciones listadas. Devuelve el nuevo yTop. */
+function drawChecklistBoxRow(
+  page: PDFPage,
+  fonts: PdfFonts,
+  yTop: number,
+  groups: FullChecklistGroup[],
+  size = 5.6,
+): number {
+  const colW = CONTENT_W / groups.length
+  const headerH = 10
+  const lineH = size + 2.7
+  const rows = Math.max(1, ...groups.map(g => g.items.length))
+  const height = headerH + rows * lineH + 4
+  const y = yTop - height
+  groups.forEach((g, i) => {
+    const x = M_X + i * colW
+    page.drawRectangle({ x, y, width: colW, height, color: C_WHITE, borderColor: C_BORDER, borderWidth: 0.55 })
+    page.drawRectangle({ x, y: yTop - headerH, width: colW, height: headerH, color: C_SUB_BG, borderColor: C_BORDER, borderWidth: 0.55 })
+    const marked = g.items.filter(it => it.checked).length
+    page.drawText(fitText(`${g.title} (${marked})`, fonts.bold, 5.8, colW - 6), {
+      x: x + 3,
+      y: yTop - headerH + 3,
+      size: 5.8,
+      font: fonts.bold,
+      color: C_NAVY,
+    })
+    g.items.forEach((it, j) => {
+      drawMiniCheck(page, fonts, x + 3, yTop - headerH - 2 - (j + 1) * lineH + 2.2, it.label, it.checked, size, colW - 5)
+    })
+  })
+  return y
+}
+
+function checklistLineH(size: number) {
+  return size + 2.3
+}
+
+/** Simula drawChecklistFlow y devuelve cuántas páginas ocuparía (para autoajustar el tamaño de letra). */
+function countChecklistFlowPages(groups: FullChecklistGroup[], columns: number, size: number, available: number): number {
+  const lineH = checklistLineH(size)
+  const headerH = 9.5
+  const gap = 4
+  let pages = 1
+  let col = 0
+  let used = 0
+  const nextColumn = () => {
+    col += 1
+    if (col >= columns) {
+      pages += 1
+      col = 0
+    }
+    used = 0
+  }
+  for (const g of groups) {
+    if (available - used - headerH - lineH * 2 < 0) nextColumn()
+    used += headerH + 1
+    for (let i = 0; i < g.items.length; i++) {
+      if (available - used - lineH < 0) {
+        nextColumn()
+        used += headerH + 1
+      }
+      used += lineH
+    }
+    used += gap
+  }
+  return pages
+}
+
+/**
+ * Distribuye grupos de casillas en columnas que fluyen de arriba-abajo y de izquierda-derecha,
+ * creando páginas nuevas cuando se llena la hoja (orden de laboratorio / plan de terapia).
+ */
+function drawChecklistFlow(
+  groups: FullChecklistGroup[],
+  opts: {
+    fonts: PdfFonts
+    columns: number
+    size?: number
+    bottomY: number
+    newPage: () => { page: PDFPage; yTop: number }
+  },
+): void {
+  const { fonts, columns, newPage } = opts
+  const size = opts.size ?? 5.4
+  const lineH = checklistLineH(size)
+  const headerH = 9.5
+  const gap = 4
+  const colW = (CONTENT_W - gap * (columns - 1)) / columns
+  let { page, yTop } = newPage()
+  let col = 0
+  let y = yTop
+  // Si todo cabe en una hoja, reparte el contenido de forma equilibrada entre las columnas.
+  const totalH = groups.reduce((acc, g) => acc + headerH + 1 + g.items.length * lineH + gap, 0)
+  const bottomY =
+    totalH <= columns * (yTop - opts.bottomY)
+      ? Math.max(opts.bottomY, yTop - (totalH / columns + headerH + lineH * 2))
+      : opts.bottomY
+
+  const nextColumn = () => {
+    col += 1
+    if (col >= columns) {
+      const np = newPage()
+      page = np.page
+      yTop = np.yTop
+      col = 0
+    }
+    y = yTop
+  }
+
+  for (const g of groups) {
+    if (y - headerH - lineH * 2 < bottomY) nextColumn()
+    const drawHeader = (cont: boolean) => {
+      const x = M_X + col * (colW + gap)
+      page.drawRectangle({ x, y: y - headerH, width: colW, height: headerH, color: C_NAVY })
+      const marked = g.items.filter(it => it.checked).length
+      page.drawText(fitText(`${g.title}${cont ? ' (cont.)' : ''} · ${marked}`, fonts.bold, 5.6, colW - 6), {
+        x: x + 3,
+        y: y - headerH + 2.8,
+        size: 5.6,
+        font: fonts.bold,
+        color: C_WHITE,
+      })
+      y -= headerH + 1
+    }
+    drawHeader(false)
+    for (const it of g.items) {
+      if (y - lineH < bottomY) {
+        nextColumn()
+        drawHeader(true)
+      }
+      const x = M_X + col * (colW + gap)
+      y -= lineH
+      if (it.checked) {
+        page.drawRectangle({ x, y: y - 1.6, width: colW, height: lineH, color: C_AMBER_BG })
+      }
+      drawMiniCheck(page, fonts, x + 2, y, it.label, it.checked, size, colW - 3)
+    }
+    y -= gap
+  }
 }
 
 function drawOfficialFooterLine(
@@ -1024,17 +1219,16 @@ export async function generateOfficialFemo123Pdf(params: {
 
   // G. FACTORES DE RIESGO DEL PUESTO DE TRABAJO ACTUAL
   const risks = ev?.factoresRiesgo ?? profile.latestFemo?.factoresRiesgo
-  y2 = drawSectionBar(p2, fonts, y2, 'G. FACTORES DE RIESGO DEL PUESTO DE TRABAJO ACTUAL')
-  y2 = drawGridRow(p2, fonts, y2, 30, [
-    { width: 1, label: 'FISICOS', value: risks?.fisicos?.length ? risks.fisicos.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-    { width: 1, label: 'MECANICOS', value: risks?.mecanicos?.length ? risks.mecanicos.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-    { width: 1, label: 'QUIMICOS', value: risks?.quimicos?.length ? risks.quimicos.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-  ])
-  y2 = drawGridRow(p2, fonts, y2, 30, [
-    { width: 1, label: 'BIOLOGICOS', value: risks?.biologicos?.length ? risks.biologicos.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-    { width: 1, label: 'ERGONOMICOS', value: risks?.ergonomicos?.length ? risks.ergonomicos.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-    { width: 1, label: 'PSICOSOCIALES', value: risks?.psicosociales?.length ? risks.psicosociales.join(', ') : 'Sin exposicion reportada', maxLines: 2 },
-  ])
+  const riskGroups = buildFemoRiskGroups(risks)
+  y2 = drawSectionBar(
+    p2,
+    fonts,
+    y2,
+    'G. FACTORES DE RIESGO DEL PUESTO DE TRABAJO ACTUAL',
+    `Marcar con X la exposicion · ${countChecked(riskGroups)} marcado(s)`,
+  )
+  y2 = drawChecklistBoxRow(p2, fonts, y2, riskGroups.slice(0, 3))
+  y2 = drawChecklistBoxRow(p2, fonts, y2, riskGroups.slice(3, 6))
 
   // H & I. ACTIVIDAD LABORAL / ACCIDENTES / ACTIVIDADES EXTRALABORALES
   y2 = drawSectionBar(p2, fonts, y2 - 3, 'H. ACTIVIDAD LABORAL / ACCIDENTES / ENFERMEDADES OCUPACIONALES · I. ACTIVIDADES EXTRALABORALES')
@@ -1142,19 +1336,25 @@ export async function generateOfficialFemo123Pdf(params: {
 
   // M & N. RECOMENDACIONES / TRATAMIENTO / EPP / RETIRO
   y2 = drawSectionBar(p2, fonts, y2 - 3, 'M. RECOMENDACIONES Y/O TRATAMIENTO · EPP · N. EVALUACION DE RETIRO')
-  y2 = drawGridRow(p2, fonts, y2, 34, [
+  y2 = drawGridRow(p2, fonts, y2, 28, [
     {
       width: 2.8,
       label: 'M. RECOMENDACIONES / TRATAMIENTO / CONTROL',
       value: `${ev?.recomendaciones || 'Mantener pausas activas, uso correcto de EPP y control ocupacional anual.'} (Control cada ${ev?.periodicidadControlMeses ?? 12} meses)`,
-      maxLines: 3,
+      maxLines: 2,
     },
     {
       width: 1.7,
-      label: 'EPP RECOMENDADO / N. CONDICION AL RETIRO',
-      value: `EPP: ${(ev?.eppRecomendado?.length ? ev.eppRecomendado.join(', ') : 'Estandar del puesto')}${evalType === 'RETIRO' ? ` · Retiro: ${ev?.declaracionSaludEgreso || 'Evaluado al egreso.'}` : ''}`,
-      maxLines: 3,
+      label: 'N. CONDICION AL RETIRO',
+      value: evalType === 'RETIRO' ? ev?.declaracionSaludEgreso || 'Evaluado al egreso.' : 'No aplica (evaluacion distinta a retiro).',
+      maxLines: 2,
     },
+  ])
+  const eppItems = buildFemoEppChecklist(ev)
+  const eppHalf = Math.ceil(eppItems.length / 2)
+  y2 = drawChecklistBoxRow(p2, fonts, y2, [
+    { title: 'EPP RECOMENDADO', items: eppItems.slice(0, eppHalf) },
+    { title: 'EPP RECOMENDADO (CONT.)', items: eppItems.slice(eppHalf) },
   ])
 
   // O & P. FIRMAS
@@ -1430,28 +1630,26 @@ export async function generateOfficialCertHcu081Pdf(params: {
 
   // E. RECOMENDACIONES / OBSERVACIONES Y EPP
   y = drawSectionBar(page, fonts, y - 5, 'E. RECOMENDACIONES / OBSERVACIONES Y EQUIPOS DE PROTECCION PERSONAL (EPP)')
-  y = drawGridRow(page, fonts, y, 64, [
+  y = drawGridRow(page, fonts, y, 30, [
     {
-      width: 2.8,
+      width: 1,
       label: 'RECOMENDACIONES PARA LA EMPRESA Y EL TRABAJADOR',
       value:
         certificate?.recomendacionesEmpresa ||
         evaluation?.recomendaciones ||
         'Cumplir con el uso permanente del EPP asignado, pausas activas y controles de vigilancia de la salud ocupacional.',
-      maxLines: 6,
+      maxLines: 3,
       fontSize: 7.1,
     },
-    {
-      width: 1.5,
-      label: 'EPP RECOMENDADO',
-      value:
-        (certificate?.eppRecomendado?.length
-          ? certificate.eppRecomendado
-          : evaluation?.eppRecomendado ?? []
-        ).join(', ') || 'EPP estandar segun matriz de riesgos del cargo.',
-      maxLines: 6,
-      fontSize: 7.0,
-    },
+  ])
+  const certEpp = buildFullChecklist(
+    EPP_OPTIONS,
+    certificate?.eppRecomendado?.length ? certificate.eppRecomendado : evaluation?.eppRecomendado ?? [],
+  )
+  const certEppHalf = Math.ceil(certEpp.length / 2)
+  y = drawChecklistBoxRow(page, fonts, y, [
+    { title: 'EPP RECOMENDADO', items: certEpp.slice(0, certEppHalf) },
+    { title: 'EPP RECOMENDADO (CONT.)', items: certEpp.slice(certEppHalf) },
   ])
 
   // Confidentiality legal note
@@ -1867,7 +2065,9 @@ export async function generateOfficialHcu002Pdf(params: {
           .map(id => db.examCatalog.find(ex => ex.id === id)?.name)
           .filter(Boolean)
           .join(', ')
-      : 'Ninguno solicitado en esta consulta.'
+      : hasLabOrder(cons?.labOrderRequest)
+        ? `${countChecked(buildLabOrderGroups(cons!.labOrderRequest))} examen(es) - ver Orden de Laboratorio completa (hoja anexa).`
+        : 'Ninguno solicitado en esta consulta.'
 
   y2 = drawGridRow(p2, fonts, y2, 74, [
     {
@@ -1920,6 +2120,64 @@ export async function generateOfficialHcu002Pdf(params: {
     'CONSULTA EXTERNA - EXAMEN FISICO Y PRESCRIPCIONES (2)',
   )
 
+  // HOJAS ANEXAS: Orden de laboratorio y Plan de terapia física COMPLETOS (todas las opciones, X en lo solicitado)
+  if (cons && hasLabOrder(cons.labOrderRequest)) {
+    const req = cons.labOrderRequest!
+    for (const face of ['ANVERSO', 'REVERSO'] as const) {
+      drawClinicalOrderAnnexPages(pdfDoc, fonts, {
+        groups: buildLabOrderGroups(req, face),
+        columns: 4,
+        formTitle: 'ORDEN DE EXAMENES DE LABORATORIO CLINICO',
+        subtitle: `${BRAND_NAME} · Hoja ${face === 'ANVERSO' ? 'anverso' : 'reverso'} · Marcar con X los examenes solicitados`,
+        badge: `ORDEN LAB · ${face}`,
+        folio: req.folio ?? folio,
+        collaborator,
+        company,
+        date: cons.date,
+        medicoNombre: cons.medicoNombre,
+        medicoMsp: cons.medicoMsp,
+        infoCells: [
+          { width: 1.2, label: 'SERVICIO', value: req.servicio.replace(/_/g, ' ') },
+          { width: 0.9, label: 'PRIORIDAD', value: req.prioridad, boldValue: req.prioridad === 'URGENTE' },
+          { width: 1.1, label: 'ANTICOAGULANTES', value: (req.recibeAnticoagulantes ?? 'NO_APLICA').replace(/_/g, ' ') },
+          { width: 2.2, label: 'MEDICAMENTOS ADMINISTRADOS', value: req.medicamentosAdministrados || 'Ninguno' },
+        ],
+        bottomNote:
+          face === 'REVERSO' && req.otrosExamenes?.trim()
+            ? `OTROS EXAMENES: ${req.otrosExamenes}`
+            : undefined,
+        footerRight: `ORDEN DE LABORATORIO - ${face} (${countChecked(buildLabOrderGroups(req))} solicitados)`,
+      })
+    }
+  }
+  if (cons && hasPhysioPlan(cons.physioPlan)) {
+    const plan = cons.physioPlan!
+    drawClinicalOrderAnnexPages(pdfDoc, fonts, {
+      groups: buildPhysioPlanGroups(plan),
+      columns: 3,
+      size: 6.4,
+      formTitle: 'PLAN DE TRATAMIENTO DE TERAPIA FISICA Y REHABILITACION',
+      subtitle: `${BRAND_NAME} · Marcar con X las modalidades indicadas`,
+      badge: 'PLAN TERAPIA FISICA',
+      folio: plan.folio ?? folio,
+      collaborator,
+      company,
+      date: cons.date,
+      medicoNombre: cons.medicoNombre,
+      medicoMsp: cons.medicoMsp,
+      infoCells: [
+        { width: 1, label: 'N. DE TERAPIAS', value: `${plan.numTerapias}`, boldValue: true },
+        {
+          width: 3.5,
+          label: 'DIAGNOSTICO',
+          value: cons.diagnosticos.map(d => `${d.code} ${d.description}`).join('; ') || cons.motivoConsulta,
+        },
+      ],
+      bottomNote: plan.observaciones?.trim() ? `OBSERVACIONES: ${plan.observaciones}` : undefined,
+      footerRight: `PLAN DE TERAPIA FISICA (${countChecked(buildPhysioPlanGroups(plan))} indicados)`,
+    })
+  }
+
   const { bytes, signed } = await finalizePdf(
     pdfDoc,
     p2,
@@ -1933,6 +2191,75 @@ export async function generateOfficialHcu002Pdf(params: {
     fileName: `HCU-002_ConsultaExterna_${collaborator.cedula}_${folio}${signed ? '_firmado' : ''}.pdf`,
     signed,
   }
+}
+
+/** Hojas anexas (orden de laboratorio / plan de terapia) con el formulario completo. */
+function drawClinicalOrderAnnexPages(
+  pdfDoc: PDFDocument,
+  fonts: PdfFonts,
+  o: {
+    groups: FullChecklistGroup[]
+    columns: number
+    size?: number
+    formTitle: string
+    subtitle: string
+    badge: string
+    folio: string
+    collaborator: Collaborator
+    company: Company
+    date: string
+    medicoNombre: string
+    medicoMsp: string
+    infoCells: GridCellDef[]
+    bottomNote?: string
+    footerRight: string
+  },
+) {
+  const pages: PDFPage[] = []
+  const reservedBottom = 30 + 34 // pie + franja de solicitante
+  const bottomY = reservedBottom + (o.bottomNote ? 22 : 0)
+  // Banner (65) + 2 filas de datos (40) + margen (5) por página
+  const available = PAGE_H - 65 - 40 - 5 - bottomY
+  let size = o.size ?? 5.4
+  while (size > 4.6 && countChecklistFlowPages(o.groups, o.columns, size, available) > 1) size -= 0.1
+  drawChecklistFlow(o.groups, {
+    fonts,
+    columns: o.columns,
+    size,
+    bottomY,
+    newPage: () => {
+      const page = pdfDoc.addPage([PAGE_W, PAGE_H])
+      pages.push(page)
+      let y = drawOfficialTopBanner(page, fonts, {
+        formTitle: o.formTitle,
+        subtitle: o.subtitle,
+        hcNumber: o.collaborator.cedula,
+        folio: o.folio,
+        pageBadge: o.badge,
+      })
+      y = drawGridRow(page, fonts, y, 20, [
+        { width: 2.4, label: 'PACIENTE', value: `${o.collaborator.apellidos} ${o.collaborator.nombres}`, boldValue: true },
+        { width: 1.1, label: 'CEDULA / HC', value: o.collaborator.cedula },
+        { width: 0.6, label: 'EDAD', value: `${calculateAge(o.collaborator.fechaNacimiento)} a` },
+        { width: 0.5, label: 'SEXO', value: o.collaborator.sexo },
+        { width: 2.0, label: 'EMPRESA', value: o.company.razonSocial },
+        { width: 0.9, label: 'FECHA', value: o.date },
+      ])
+      y = drawGridRow(page, fonts, y, 20, o.infoCells)
+      return { page, yTop: y - 5 }
+    },
+  })
+  pages.forEach((page, i) => {
+    const isLast = i === pages.length - 1
+    if (isLast && o.bottomNote) {
+      drawGridRow(page, fonts, reservedBottom + 22, 20, [{ width: 1, value: o.bottomNote, maxLines: 2, fontSize: 6.4 }])
+    }
+    drawGridRow(page, fonts, reservedBottom, 30, [
+      { width: 3, label: 'PROFESIONAL SOLICITANTE', value: `${o.medicoNombre} · Reg. MSP ${o.medicoMsp}`, boldValue: true },
+      { width: 2.2, label: 'FIRMA Y SELLO', value: 'Firmado electronicamente en el formulario HCU-002 (hoja 2).', fontSize: 6 },
+    ])
+    drawOfficialFooterLine(page, fonts, 'CENTRO MEDICO CERO · ANEXO HCU-002', `${o.footerRight}${pages.length > 1 ? ` - ${i + 1}/${pages.length}` : ''}`)
+  })
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
