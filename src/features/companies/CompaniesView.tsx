@@ -655,13 +655,13 @@ export function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Código CIIU * (Catálogo oficial Ecuador 4.0)</label>
+                  <label className="block text-xs font-semibold mb-1">Nombre de actividad *</label>
                   <OfficialCodePicker
                     kind="CIIU"
                     required
                     value={form.ciiu}
                     onChange={code => setForm({ ...form, ciiu: code })}
-                    placeholder="Buscar CIIU o actividad..."
+                    placeholder="Buscar actividad económica..."
                   />
                 </div>
               </div>

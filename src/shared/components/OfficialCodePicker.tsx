@@ -59,6 +59,7 @@ export function OfficialCodePicker({
     function handleOutside(ev: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(ev.target as Node)) {
         setOpen(false)
+        setQuery('')
       }
     }
     document.addEventListener('mousedown', handleOutside)
@@ -66,10 +67,11 @@ export function OfficialCodePicker({
   }, [])
 
   const matched = useMemo(() => findOfficialCode(catalog, value), [catalog, value])
+  const displayValue = matched ? matched.name : value
 
   const results = useMemo(() => {
     const q = query.trim()
-    return searchOfficialCodes(catalog, q, q ? 30 : 20)
+    return searchOfficialCodes(catalog, q, q ? 30 : 25)
   }, [catalog, query])
 
   function handleSelect(entry: OfficialCodeEntry) {
@@ -83,16 +85,17 @@ export function OfficialCodePicker({
       <div className="relative flex items-center">
         <input
           required={required}
-          value={open ? query : value}
+          value={open ? query : displayValue}
+          title={displayValue}
           onFocus={() => {
-            setQuery(value)
+            setQuery('')
             setOpen(true)
           }}
           onChange={e => {
             const v = e.target.value
             setQuery(v)
             setOpen(true)
-            onChange(v.toUpperCase())
+            if (!v.trim()) onChange('')
           }}
           onKeyDown={e => {
             if (e.key === 'Escape') {
@@ -100,12 +103,17 @@ export function OfficialCodePicker({
               setQuery('')
             }
           }}
-          placeholder={placeholder ?? (kind === 'CIUO' ? 'Ej. 8332 o camiones...' : 'Ej. C1020 o pesca...')}
-          aria-label={kind === 'CIUO' ? 'Código CIUO-08' : 'Código CIIU Rev. 4.0'}
+          placeholder={
+            placeholder ??
+            (kind === 'CIUO'
+              ? 'Buscar ocupación o actividad...'
+              : 'Buscar actividad económica...')
+          }
+          aria-label={kind === 'CIUO' ? 'Ocupación o actividad' : 'Nombre de actividad económica'}
           autoComplete="off"
           className={
             inputClassName ??
-            'w-full px-3 pr-14 py-2 rounded-xl border text-sm mono'
+            'w-full px-3 pr-14 py-2 rounded-xl border text-sm'
           }
           style={{
             background: 'var(--background)',
@@ -122,7 +130,7 @@ export function OfficialCodePicker({
                 setQuery('')
                 setOpen(true)
               }}
-              aria-label="Limpiar código"
+              aria-label="Limpiar selección"
               className="p-0.5 rounded hover:bg-slate-200/60 cursor-pointer"
               style={{ color: 'var(--muted-foreground)' }}
             >
@@ -132,10 +140,10 @@ export function OfficialCodePicker({
           <button
             type="button"
             onClick={() => {
-              if (!open) setQuery(value)
+              if (!open) setQuery('')
               setOpen(o => !o)
             }}
-            aria-label="Desplegar catálogo"
+            aria-label="Desplegar actividades"
             className="p-0.5 rounded hover:bg-slate-200/60 cursor-pointer"
             style={{ color: 'var(--muted-foreground)' }}
           >
@@ -144,53 +152,31 @@ export function OfficialCodePicker({
         </div>
       </div>
 
-      {/* Selected official description hint */}
-      {!open && matched && (
-        <p
-          className="mt-1 text-[11px] leading-snug truncate"
-          style={{ color: 'var(--muted-foreground)' }}
-          title={`${matched.code} · ${matched.name} (${matched.group})`}
-        >
-          <span className="font-semibold" style={{ color: 'var(--primary)' }}>
-            {kind === 'CIUO' ? 'CIUO-08:' : 'CIIU 4.0:'}
-          </span>{' '}
-          {matched.name}
-        </p>
-      )}
-      {!open && !matched && value && !loading && !loadError && (
-        <p className="mt-1 text-[11px]" style={{ color: 'var(--warning, #d97706)' }}>
-          Código personalizado (no encontrado en {kind === 'CIUO' ? 'CIUO-08' : 'CIIU 4.0 Ecuador'})
-        </p>
-      )}
-
-      {/* Searchable dropdown */}
+      {/* Searchable dropdown — solo nombres de actividades */}
       {open && (
         <div
           className="absolute z-50 left-0 right-0 mt-1 rounded-xl border shadow-xl overflow-hidden min-w-[260px]"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div
-            className="px-3 py-1.5 border-b text-[10.5px] font-semibold flex items-center justify-between"
-            style={{
-              background: 'var(--background)',
-              borderColor: 'var(--border)',
-              color: 'var(--muted-foreground)',
-            }}
-          >
-            <span>
+          {(loading || loadError) && (
+            <div
+              className="px-3 py-2 border-b text-xs"
+              style={{
+                background: 'var(--background)',
+                borderColor: 'var(--border)',
+                color: 'var(--muted-foreground)',
+              }}
+            >
               {loading
-                ? 'Cargando catálogo oficial...'
-                : loadError
-                  ? 'No se pudo cargar el catálogo (puede escribir manual)'
-                  : `${catalog.length} códigos ${kind === 'CIUO' ? 'CIUO-08 (INEC/OIT)' : 'CIIU Rev. 4.0 (Ecuador)'}`}
-            </span>
-            <span className="opacity-75">Buscar por código o nombre</span>
-          </div>
+                ? 'Cargando actividades...'
+                : 'No se pudo cargar el listado de actividades.'}
+            </div>
+          )}
 
           <div className="max-h-60 overflow-y-auto divide-y" style={{ borderColor: 'var(--border)' }}>
             {!loading && !loadError && results.length === 0 ? (
               <div className="px-3 py-3 text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                Sin coincidencias para &ldquo;{query}&rdquo;. Puede mantener el código escrito manualmente.
+                Sin coincidencias para &ldquo;{query}&rdquo;.
               </div>
             ) : (
               results.map(item => {
@@ -203,27 +189,22 @@ export function OfficialCodePicker({
                       e.preventDefault()
                       handleSelect(item)
                     }}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50/70 transition cursor-pointer flex items-start gap-2"
+                    className="w-full text-left px-3 py-2.5 text-xs hover:bg-blue-50/70 transition cursor-pointer"
                     style={{
                       background: isSelected ? 'rgba(39, 62, 151, 0.08)' : undefined,
                     }}
                   >
                     <span
-                      className="mono font-bold shrink-0 px-1.5 py-0.5 rounded text-[11px]"
-                      style={{
-                        background: 'rgba(39, 62, 151, 0.10)',
-                        color: '#273E97',
-                      }}
+                      className="font-semibold block leading-snug"
+                      style={{ color: isSelected ? '#273E97' : 'var(--foreground)' }}
                     >
-                      {item.code}
+                      {item.name}
                     </span>
-                    <span className="min-w-0">
-                      <span className="font-semibold block leading-snug" style={{ color: 'var(--foreground)' }}>
-                        {item.name}
-                      </span>
-                      <span className="text-[10.5px] block truncate" style={{ color: 'var(--muted-foreground)' }}>
-                        {item.group}
-                      </span>
+                    <span
+                      className="text-[11px] block truncate mt-0.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      {item.group.replace(/^[A-U]\.\s*/, '')}
                     </span>
                   </button>
                 )

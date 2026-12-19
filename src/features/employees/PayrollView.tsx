@@ -1264,12 +1264,12 @@ export function PayrollView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">CIUO (Catálogo oficial CIUO-08)</label>
+                  <label className="block text-xs font-semibold mb-1">Nombre de actividad / ocupación</label>
                   <OfficialCodePicker
                     kind="CIUO"
                     value={manualForm.ciuo}
                     onChange={code => setManualForm({ ...manualForm, ciuo: code })}
-                    placeholder="Buscar código o cargo..."
+                    placeholder="Buscar ocupación o actividad..."
                   />
                 </div>
               </div>
