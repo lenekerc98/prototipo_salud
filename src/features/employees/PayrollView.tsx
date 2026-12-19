@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { calculateAge, getCompanyDisplayName } from '@/domain/catalogs'
+import { OfficialCodePicker } from '@/shared/components/OfficialCodePicker'
 import type { Collaborator, UserAccount } from '@/domain/types'
 import {
   COLLABORATOR_STATUS_META,
@@ -1263,16 +1264,12 @@ export function PayrollView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">CIUO</label>
-                  <input
+                  <label className="block text-xs font-semibold mb-1">CIUO (Catálogo oficial CIUO-08)</label>
+                  <OfficialCodePicker
+                    kind="CIUO"
                     value={manualForm.ciuo}
-                    onChange={e => setManualForm({ ...manualForm, ciuo: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border text-sm mono"
-                    style={{
-                      background: 'var(--background)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--foreground)',
-                    }}
+                    onChange={code => setManualForm({ ...manualForm, ciuo: code })}
+                    placeholder="Buscar código o cargo..."
                   />
                 </div>
               </div>

@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Centro Médico CERO (ENLA S.A.) · Salud Ocupacional, Traumatología y Fisioterapia en Guayaquil</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --cero-cobalt: #273E97;
+      --cero-navy: #1A2965;
+      --cero-midnight: #0D1532;
+      --cero-orange: #E06F1C;
+      --cero-orange-hover: #C25A0E;
+      --cero-bg: #F7F9FC;
+      --cero-surface: #FFFFFF;
+      --cero-border: #E4EAF3;
+      --cero-muted: #526077;
+      --cero-soft-blue: #EEF2FF;
+      --cero-soft-orange: #FFF4EC;
+      --radius: 16px;
+      --font-scale: 1;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      scroll-behavior: smooth;
+      font-size: calc(16px * var(--font-scale));
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--cero-midnight);
+      background: var(--cero-bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, h4, .font-display {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      letter-spacing: -0.02em;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* ── Top Utility Bar ── */
+    .topbar {
+      background: var(--cero-midnight);
+      color: #E2E8F0;
+      font-size: 0.8125rem;
+      padding: 8px 0;
+    }
+    .topbar-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .topbar-info {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+    }
+    .topbar-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .a11y-group {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 999px;
+      padding: 2px;
+    }
+    .a11y-btn {
+      background: transparent;
+      border: 0;
+      color: #CBD5E1;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      transition: 0.15s;
+    }
+    .a11y-btn.active {
+      background: var(--cero-orange);
+      color: #FFFFFF;
+    }
+
+    /* ── Sticky Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255,255,255,0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--cero-border);
+    }
+    .navbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 74px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      shrink: 0;
+    }
+    .brand-sub {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .brand-sub strong {
+      font-size: 0.95rem;
+      color: var(--cero-navy);
+      font-weight: 800;
+    }
+    .brand-sub span {
+      font-size: 0.72rem;
+      color: var(--cero-muted);
+      font-weight: 600;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav-links a {
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--cero-midnight);
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-links a:hover {
+      background: var(--cero-soft-blue);
+      color: var(--cero-cobalt);
+    }
+    .nav-ctas {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      border: 1px solid transparent;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--cero-cobalt);
+      color: #FFFFFF;
+      box-shadow: 0 8px 20px -6px rgba(39, 62, 151, 0.45);
+    }
+    .btn-primary:hover { background: var(--cero-navy); transform: translateY(-1px); }
+    .btn-orange {
+      background: var(--cero-orange);
+      color: #FFFFFF;
+      box-shadow: 0 8px 20px -6px rgba(224, 111, 28, 0.45);
+    }
+    .btn-orange:hover { background: var(--cero-orange-hover); transform: translateY(-1px); }
+    .btn-outline {
+      background: #FFFFFF;
+      color: var(--cero-cobalt);
+      border-color: #CBD5E1;
+    }
+    .btn-outline:hover {
+      border-color: var(--cero-cobalt);
+      background: var(--cero-soft-blue);
+    }
+
+    .mobile-toggle {
+      display: none;
+      background: var(--cero-soft-blue);
+      color: var(--cero-cobalt);
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-weight: 700;
+    }
+
+    /* ── Hero ── */
+    .hero {
+      padding: 52px 0 44px;
+      background:
+        radial-gradient(circle at 88% 12%, rgba(224, 111, 28, 0.10), transparent 36%),
+        radial-gradient(circle at 10% 80%, rgba(39, 62, 151, 0.10), transparent 42%),
+        linear-gradient(180deg, #FFFFFF 0%, var(--cero-bg) 100%);
+      border-bottom: 1px solid var(--cero-border);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.95fr;
+      gap: 36px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--cero-soft-orange);
+      color: var(--cero-orange-hover);
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 16px;
+      border: 1px solid rgba(224, 111, 28, 0.25);
+    }
+    .hero h1 {
+      font-size: clamp(2rem, 3.6vw, 2.95rem);
+      line-height: 1.12;
+      color: var(--cero-midnight);
+      margin-bottom: 16px;
+    }
+    .hero h1 span { color: var(--cero-cobalt); }
+    .hero p.lead {
+      font-size: 1.08rem;
+      color: var(--cero-muted);
+      margin-bottom: 24px;
+      max-width: 600px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      padding-top: 20px;
+      border-top: 1px solid var(--cero-border);
+    }
+    .stat-item strong {
+      display: block;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: var(--cero-cobalt);
+    }
+    .stat-item span {
+      font-size: 0.82rem;
+      color: var(--cero-muted);
+      font-weight: 500;
+    }
+
+    /* Quick Access Card */
+    .quick-card {
+      background: #FFFFFF;
+      border: 1px solid var(--cero-border);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: 0 22px 48px -18px rgba(13, 21, 50, 0.14);
+    }
+    .quick-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .quick-card-header h3 {
+      font-size: 1.1rem;
+      color: var(--cero-navy);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #047857;
+      background: #ECFDF5;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10B981;
+    }
+    .quick-list {
+      display: grid;
+      gap: 10px;
+    }
+    .quick-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--cero-border);
+      background: var(--cero-bg);
+      transition: all 0.16s ease;
+    }
+    .quick-link:hover {
+      background: #FFFFFF;
+      border-color: var(--cero-cobalt);
+      transform: translateX(3px);
+      box-shadow: 0 8px 20px -10px rgba(39, 62, 151, 0.25);
+    }
+    .quick-link-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .quick-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
+      shrink: 0;
+    }
+    .qi-blue { background: var(--cero-soft-blue); color: var(--cero-cobalt); }
+    .qi-orange { background: var(--cero-soft-orange); color: var(--cero-orange); }
+    .quick-link strong {
+      display: block;
+      font-size: 0.94rem;
+      color: var(--cero-midnight);
+    }
+    .quick-link small {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--cero-muted);
+    }
+    .quick-arrow {
+      font-weight: 800;
+      color: var(--cero-cobalt);
+      font-size: 1.1rem;
+    }
+
+    /* ── Sections ── */
+    section { padding: 64px 0; }
+    .section-head {
+      max-width: 720px;
+      margin-bottom: 32px;
+    }
+    .section-tag {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cero-orange);
+      margin-bottom: 8px;
+    }
+    .section-head h2 {
+      font-size: clamp(1.6rem, 2.8vw, 2.25rem);
+      color: var(--cero-midnight);
+      margin-bottom: 10px;
+    }
+    .section-head p {
+      color: var(--cero-muted);
+      font-size: 1rem;
+    }
+
+    /* ── Interactive Service Tabs ── */
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .tab-btn {
+      padding: 11px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--cero-border);
+      background: #FFFFFF;
+      color: var(--cero-muted);
+      font-weight: 700;
+      font-size: 0.9rem;
+      transition: all 0.16s ease;
+    }
+    .tab-btn:hover { border-color: var(--cero-cobalt); color: var(--cero-cobalt); }
+    .tab-btn.active {
+      background: var(--cero-cobalt);
+      color: #FFFFFF;
+      border-color: var(--cero-cobalt);
+      box-shadow: 0 8px 18px -8px rgba(39, 62, 151, 0.5);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .cards-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .cards-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid var(--cero-border);
+      border-radius: var(--radius);
+      padding: 22px;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 30px -16px rgba(13, 21, 50, 0.18);
+    }
+    .card-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--cero-soft-blue);
+      color: var(--cero-cobalt);
+      margin-bottom: 12px;
+    }
+    .card-badge.orange {
+      background: var(--cero-soft-orange);
+      color: var(--cero-orange-hover);
+    }
+    .card h3 {
+      font-size: 1.05rem;
+      color: var(--cero-midnight);
+      margin-bottom: 8px;
+    }
+    .card p {
+      font-size: 0.9rem;
+      color: var(--cero-muted);
+    }
+
+    /* ── Corporate / Plataforma Ocupacional Banner ── */
+    .corp-section {
+      background: #FFFFFF;
+      border-top: 1px solid var(--cero-border);
+      border-bottom: 1px solid var(--cero-border);
+    }
+    .corp-box {
+      background: linear-gradient(135deg, var(--cero-navy) 0%, var(--cero-cobalt) 100%);
+      color: #FFFFFF;
+      border-radius: 24px;
+      padding: 36px;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 28px;
+      align-items: center;
+      margin-bottom: 32px;
+    }
+    .corp-box h3 { font-size: 1.65rem; margin-bottom: 10px; }
+    .corp-box p { color: #DBEAFE; margin-bottom: 18px; }
+    .corp-checklist {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+      font-size: 0.92rem;
+    }
+    .corp-checklist li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .check-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: var(--cero-orange);
+      color: #FFFFFF;
+      display: inline-grid;
+      place-items: center;
+      font-size: 0.75rem;
+      font-weight: 800;
+      shrink: 0;
+    }
+    .corp-cta-card {
+      background: rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 18px;
+      padding: 22px;
+    }
+    .corp-cta-card h4 { font-size: 1.05rem; margin-bottom: 8px; }
+    .corp-cta-card p { font-size: 0.88rem; color: #E0E7FF; margin-bottom: 16px; }
+
+    .clients-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .client-pill {
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: var(--cero-bg);
+      border: 1px solid var(--cero-border);
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: var(--cero-navy);
+    }
+
+    /* ── About + Contact ── */
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+      align-items: stretch;
+    }
+    .contact-card {
+      background: #FFFFFF;
+      border: 1px solid var(--cero-border);
+      border-radius: 20px;
+      padding: 28px;
+    }
+    .contact-list {
+      display: grid;
+      gap: 16px;
+      margin-top: 18px;
+    }
+    .contact-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .contact-row strong { display: block; font-size: 0.92rem; color: var(--cero-navy); }
+    .contact-row span { font-size: 0.9rem; color: var(--cero-muted); }
+
+    .form-grid {
+      display: grid;
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .field label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--cero-midnight);
+      margin-bottom: 5px;
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid #CBD5E1;
+      font-family: inherit;
+      font-size: 0.92rem;
+      background: #FFFFFF;
+      color: var(--cero-midnight);
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: 2px solid rgba(39, 62, 151, 0.25);
+      border-color: var(--cero-cobalt);
+    }
+
+    /* ── Footer ── */
+    footer {
+      background: var(--cero-midnight);
+      color: #CBD5E1;
+      padding: 40px 0 26px;
+      font-size: 0.88rem;
+    }
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr;
+      gap: 28px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .footer-grid h4 { color: #FFFFFF; margin-bottom: 10px; font-size: 0.95rem; }
+    .footer-links { display: grid; gap: 6px; }
+    .footer-links a:hover { color: #FFFFFF; text-decoration: underline; }
+    .footer-bottom {
+      padding-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: #94A3B8;
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid, .corp-box, .split-2, .footer-grid { grid-template-columns: 1fr; }
+      .cards-grid-3, .cards-grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+      .nav-links.open {
+        display: flex;
+        flex-direction: column;
+        position: absolute;
+        top: 74px;
+        left: 0;
+        right: 0;
+        background: #FFFFFF;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--cero-border);
+      }
+      .mobile-toggle { display: inline-flex; }
+    }
+    @media (max-width: 600px) {
+      .cards-grid-3, .cards-grid-4, .hero-stats { grid-template-columns: 1fr; }
+      .nav-ctas .btn-outline { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Bar -->
+  <div class="topbar">
+    <div class="container topbar-inner">
+      <div class="topbar-info">
+        <span class="topbar-item">📍 Kennedy Norte, Guayaquil</span>
+        <span class="topbar-item">🕒 Lun–Vie 8:00–19:00 · Sáb 8:00–13:00</span>
+        <a class="topbar-item" href="tel:042680008">📞 04-2680008</a>
+      </div>
+      <div class="topbar-actions">
+        <span style="font-size:0.75rem;color:#94A3B8;">Tamaño de letra:</span>
+        <div class="a11y-group" role="group" aria-label="Tamaño de texto">
+          <button type="button" class="a11y-btn active" onclick="setFontScale(1, this)">A</button>
+          <button type="button" class="a11y-btn" onclick="setFontScale(1.12, this)">A+</button>
+          <button type="button" class="a11y-btn" onclick="setFontScale(1.24, this)">A++</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#inicio" class="brand" aria-label="Centro Médico CERO">
+        <svg width="118" height="44" viewBox="0 0 118 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="118" height="44" rx="11" fill="#273E97" />
+          <path d="M5 39 H113" stroke="#E06F1C" stroke-width="2.5" stroke-linecap="round" />
+          <path d="M10 21 V35 H40" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+          <path d="M74 8 H108 V22" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+          <text x="24" y="14" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="6.8" font-weight="700">Centro médico</text>
+          <text x="20" y="30" fill="#FFFFFF" font-family="Plus Jakarta Sans, sans-serif" font-size="18.5" font-weight="800">cer</text>
+          <circle cx="80" cy="23.5" r="7.5" stroke="#E06F1C" stroke-width="4.2" fill="none" />
+        </svg>
+        <div class="brand-sub">
+          <strong>ENLA S.A.</strong>
+          <span>Rehabilitación · Salud Ocupacional</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" id="navLinks">
+        <a href="#inicio">Inicio</a>
+        <a href="#servicios">Servicios</a>
+        <a href="#empresas">Empresas</a>
+        <a href="#nosotros">Nosotros</a>
+        <a href="#contacto">Contacto</a>
+      </nav>
+
+      <div class="nav-ctas">
+        <a href="https://resultados.centromedicocero.com/" target="_blank" rel="noopener" class="btn btn-outline">
+          Resultados Lab
+        </a>
+        <a href="#agendar" class="btn btn-orange">Agendar Cita</a>
+        <button type="button" class="mobile-toggle" onclick="document.getElementById('navLinks').classList.toggle('open')">
+          Menú
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero" id="inicio">
+    <div class="container hero-grid">
+      <div>
+        <span class="eyebrow">Desde 2015 en Guayaquil · Normativa MSP &amp; IESS</span>
+        <h1>Cuidamos tu salud, movimiento y <span>bienestar laboral</span> en un solo lugar.</h1>
+        <p class="lead">
+          En <strong>Centro Médico CERO (ENLA S.A.)</strong> combinamos medicina ocupacional para empresas,
+          traumatología, fisioterapia de alta complejidad, especialidades médicas y laboratorio clínico con resultados en línea.
+        </p>
+        <div class="hero-actions">
+          <a href="#agendar" class="btn btn-primary">Solicitar Cita Médica</a>
+          <a href="https://wa.me/593979712979?text=Hola%20Centro%20M%C3%A9dico%20CERO%2C%20deseo%20informaci%C3%B3n%20sobre%20citas%20o%20servicios." target="_blank" rel="noopener" class="btn btn-orange">
+            WhatsApp 097 971 2979
+          </a>
+        </div>
+        <div class="hero-stats">
+          <div class="stat-item">
+            <strong>+10 años</strong>
+            <span>De trayectoria médica (ENLA S.A.)</span>
+          </div>
+          <div class="stat-item">
+            <strong>8+ áreas</strong>
+            <span>Especialidades y diagnóstico</span>
+          </div>
+          <div class="stat-item">
+            <strong>100% digital</strong>
+            <span>Resultados y certificados .p12</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="quick-card" aria-label="Accesos rápidos para pacientes y empresas">
+        <div class="quick-card-header">
+          <h3>¿Qué necesitas hacer hoy?</h3>
+          <span class="status-pill"><span class="status-dot"></span> Atención abierta</span>
+        </div>
+        <div class="quick-list">
+          <a class="quick-link" href="https://resultados.centromedicocero.com/" target="_blank" rel="noopener">
+            <div class="quick-link-left">
+              <div class="quick-icon qi-blue">🧪</div>
+              <div>
+                <strong>Ver Resultados de Laboratorio</strong>
+                <small>Descarga tus exámenes en línea con tu cédula</small>
+              </div>
+            </div>
+            <span class="quick-arrow">↗</span>
+          </a>
+          <a class="quick-link" href="#agendar">
+            <div class="quick-link-left">
+              <div class="quick-icon qi-orange">🦴</div>
+              <div>
+                <strong>Fisioterapia y Traumatología</strong>
+                <small>Rehabilitación osteomuscular y deportiva</small>
+              </div>
+            </div>
+            <span class="quick-arrow">→</span>
+          </a>
+          <a class="quick-link" href="#empresas">
+            <div class="quick-link-left">
+              <div class="quick-icon qi-blue">🏢</div>
+              <div>
+                <strong>Evaluaciones Ocupacionales (FEMO)</strong>
+                <small>Ingreso, periódico, reintegro y retiro MSP</small>
+              </div>
+            </div>
+            <span class="quick-arrow">→</span>
+          </a>
+          <a class="quick-link" href="#contacto">
+            <div class="quick-link-left">
+              <div class="quick-icon qi-orange">📍</div>
+              <div>
+                <strong>Cómo llegar a Kennedy Norte</strong>
+                <small>Av. Luis Orrantia y Víctor Hugo Sicouret</small>
+              </div>
+            </div>
+            <span class="quick-arrow">→</span>
+          </a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Servicios con Tabs -->
+  <section id="servicios">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-tag">Nuestros Servicios</span>
+        <h2>Atención integral para pacientes, deportistas y empresas</h2>
+        <p>Elige un área para conocer el detalle de nuestros servicios médicos, terapéuticos y de diagnóstico.</p>
+      </div>
+
+      <div class="tabs-bar" role="tablist">
+        <button type="button" class="tab-btn active" onclick="openTab('tab-ocupacional', this)">Seguridad y Salud Ocupacional</button>
+        <button type="button" class="tab-btn" onclick="openTab('tab-fisio', this)">Fisioterapia y Rehabilitación</button>
+        <button type="button" class="tab-btn" onclick="openTab('tab-especialidades', this)">Especialidades Médicas</button>
+        <button type="button" class="tab-btn" onclick="openTab('tab-diagnostico', this)">Laboratorio e Imagenología</button>
+      </div>
+
+      <!-- Tab 1: Salud Ocupacional -->
+      <div id="tab-ocupacional" class="tab-panel active">
+        <div class="cards-grid-3">
+          <div class="card">
+            <span class="card-badge">Normativa MSP 00025-2025</span>
+            <h3>Evaluaciones Médicas Ocupacionales</h3>
+            <p>Exámenes de ingreso, periódicos, reintegro y retiro con fichas oficiales FEMO (HCU-123) y certificado de aptitud (HCU-081).</p>
+          </div>
+          <div class="card">
+            <span class="card-badge orange">Prevención IESS</span>
+            <h3>Vigilancia y Control de Riesgos</h3>
+            <p>Prevención de accidentes laborales, seguimiento ergonómico, inmunizaciones ocupacionales y evaluación de puestos de trabajo.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Cumplimiento LOPDP</span>
+            <h3>Gestión Digital para Talento Humano</h3>
+            <p>Entrega segura de certificados con firma electrónica (.p12), alertas epidemiológicas y trazabilidad sin exponer diagnósticos confidenciales.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Fisioterapia -->
+      <div id="tab-fisio" class="tab-panel">
+        <div class="cards-grid-3">
+          <div class="card">
+            <span class="card-badge orange">C.E.R.O. Alta Complejidad</span>
+            <h3>Rehabilitación Osteomuscular</h3>
+            <p>Planes personalizados de terapia física con ultrasonido, electroestimulación, magnetoterapia, presoterapia y compresas terapéuticas.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Deporte y Biomecánica</span>
+            <h3>Medicina y Traumatología del Deporte</h3>
+            <p>Biomecánica postural, reconocimiento de miembros inferiores, podología deportiva y programa de ejercicio como medicamento.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge orange">Columna y Movilidad</span>
+            <h3>Mecanoterapia y Terapia Manual</h3>
+            <p>Tracción cervical/lumbar, reeducación postural, fortalecimiento funcional y recuperación post-quirúrgica o post-accidente.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Especialidades -->
+      <div id="tab-especialidades" class="tab-panel">
+        <div class="cards-grid-4">
+          <div class="card"><h3>Traumatología</h3><p>Diagnóstico y manejo de lesiones óseas, articulares y musculares.</p></div>
+          <div class="card"><h3>Medicina del Deporte</h3><p>Prevención, aptitud física y recuperación funcional de deportistas.</p></div>
+          <div class="card"><h3>Medicina General</h3><p>Atención primaria integral, control clínico y medicina preventiva.</p></div>
+          <div class="card"><h3>Cardiología</h3><p>Evaluación cardiovascular clínica y valoración de riesgo quirúrgico/laboral.</p></div>
+          <div class="card"><h3>Nutrición Clínica y Deportiva</h3><p>Planes nutricionales personalizados para salud metabólica y rendimiento.</p></div>
+          <div class="card"><h3>Psicología</h3><p>Acompañamiento emocional, laboral, familiar y psicología deportiva.</p></div>
+          <div class="card"><h3>Pediatría</h3><p>Control de crecimiento, desarrollo y atención médica infantil.</p></div>
+          <div class="card"><h3>Neurología</h3><p>Valoración especializada del sistema nervioso y trastornos neuromusculares.</p></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Laboratorio e Imagen -->
+      <div id="tab-diagnostico" class="tab-panel">
+        <div class="cards-grid-3">
+          <div class="card">
+            <span class="card-badge">Portal 24/7</span>
+            <h3>Laboratorio Clínico Completo</h3>
+            <p>Hematología, bioquímica, perfil lipídico, pruebas ocupacionales, hormonales, toxicología y microbiología.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge orange">Resultados en Línea</span>
+            <h3>Consulta Digital Inmediata</h3>
+            <p>Pacientes y médicos acceden de forma directa a sus informes en <a href="https://resultados.centromedicocero.com/" target="_blank" rel="noopener" style="color:var(--cero-cobalt);font-weight:700;text-decoration:underline;">resultados.centromedicocero.com</a>.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Apoyo Diagnóstico</span>
+            <h3>Imagenología</h3>
+            <p>Estudios de apoyo diagnóstico integrados a tu historia clínica para decisiones rápidas y seguras.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Empresas y Convenios -->
+  <section class="corp-section" id="empresas">
+    <div class="container">
+      <div class="corp-box">
+        <div>
+          <span class="section-tag" style="color:#FDBA74;">Convenios Corporativos</span>
+          <h3>Soluciones de Salud Ocupacional para tu Empresa</h3>
+          <p>
+            Acompañamos a organizaciones de Guayaquil y el país en el cumplimiento integral del Ministerio de Salud Pública y el IESS,
+            reduciendo tiempos administrativos para Talento Humano.
+          </p>
+          <ul class="corp-checklist">
+            <li><span class="check-dot">✓</span> Fichas MSP FEMO, HCU-002 y Certificados con firma electrónica .p12</li>
+            <li><span class="check-dot">✓</span> Dashboard epidemiológico con alertas tempranas para vigilancia médica</li>
+            <li><span class="check-dot">✓</span> Atención preferencial en consulta, laboratorio y rehabilitación</li>
+          </ul>
+        </div>
+        <div class="corp-cta-card">
+          <h4>¿Deseas un convenio corporativo?</h4>
+          <p>Cotizamos paquetes ocupacionales a la medida de tu nómina y matriz de riesgos.</p>
+          <a href="https://wa.me/593979712979?text=Hola%20CERO%2C%20quiero%20informaci%C3%B3n%20sobre%20convenios%20empresariales%20de%20salud%20ocupacional." target="_blank" rel="noopener" class="btn btn-orange" style="width:100%;">
+            Solicitar Propuesta Empresarial
+          </a>
+        </div>
+      </div>
+
+      <p style="font-size:0.88rem;font-weight:700;color:var(--cero-muted);margin-bottom:12px;">
+        INSTITUCIONES Y EMPRESAS QUE CONFÍAN EN NOSOTROS:
+      </p>
+      <div class="clients-wrap">
+        <span class="client-pill">Armada del Ecuador</span>
+        <span class="client-pill">Asisken</span>
+        <span class="client-pill">Catserpro</span>
+        <span class="client-pill">Confiamed</span>
+        <span class="client-pill">Fideicomiso GM Hotel</span>
+        <span class="client-pill">Hotel Ciudad del Río</span>
+        <span class="client-pill">Guayhost</span>
+        <span class="client-pill">MediGreen</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Nosotros + Agendamiento y Contacto -->
+  <section id="nosotros">
+    <div class="container split-2">
+      <div class="contact-card" id="contacto">
+        <span class="section-tag">Sobre ENLA S.A. · Centro Médico CERO</span>
+        <h2 style="font-size:1.65rem;margin-bottom:10px;">Experiencia clínica y trato humano desde 2015</h2>
+        <p style="color:var(--cero-muted);font-size:0.95rem;">
+          Constituidos legalmente como <strong>Centro de Investigación y Tratamiento de Enfermedades Laborales ENLA S.A.</strong>,
+          integramos medicina especializada, rehabilitación física y salud ocupacional bajo un mismo techo en Kennedy Norte.
+        </p>
+        <div class="contact-list">
+          <div class="contact-row">
+            <span>📍</span>
+            <div>
+              <strong>Dirección en Guayaquil</strong>
+              <span>Kennedy Norte, Av. Luis Orrantia Mz. 109 Solar 2223 y Víctor Hugo Sicouret, Edificio Rafermartz PB, Of. B.</span>
+            </div>
+          </div>
+          <div class="contact-row">
+            <span>📞</span>
+            <div>
+              <strong>Teléfonos y WhatsApp</strong>
+              <span>04-2680008 · 097 971 2979</span>
+            </div>
+          </div>
+          <div class="contact-row">
+            <span>✉️</span>
+            <div>
+              <strong>Correo Electrónico</strong>
+              <span>Terapiafisicacero@gmail.com</span>
+            </div>
+          </div>
+          <div class="contact-row">
+            <span>🕒</span>
+            <div>
+              <strong>Horario de Atención</strong>
+              <span>Lunes a Viernes: 8:00 – 19:00 · Sábados: 8:00 – 13:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="contact-card" id="agendar">
+        <span class="section-tag">Agenda rápida</span>
+        <h2 style="font-size:1.65rem;margin-bottom:6px;">Solicita tu cita o cotización</h2>
+        <p style="color:var(--cero-muted);font-size:0.92rem;">
+          Completa tus datos y envía tu solicitud directamente por WhatsApp al equipo de recepción.
+        </p>
+        <form class="form-grid" onsubmit="sendWhatsAppBooking(event)">
+          <div class="field">
+            <label for="bkName">Nombre completo o Empresa</label>
+            <input id="bkName" type="text" required placeholder="Ej. María Fernanda López / Empresa ABC" />
+          </div>
+          <div class="field">
+            <label for="bkService">Servicio requerido</label>
+            <select id="bkService">
+              <option>Fisioterapia y Rehabilitación</option>
+              <option>Traumatología / Medicina Deportiva</option>
+              <option>Evaluación Médica Ocupacional (Empresa)</option>
+              <option>Consulta de Especialidad</option>
+              <option>Laboratorio Clínico / Imagenología</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bkNotes">Motivo o horario preferido</label>
+            <textarea id="bkNotes" rows="3" placeholder="Ej. Dolor lumbar, prefiero horario en la mañana..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">
+            Enviar solicitud por WhatsApp →
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h4>Centro Médico CERO · ENLA S.A.</h4>
+          <p>Centro Especializado en Rehabilitación Osteomuscular, Traumatología, Especialidades Médicas, Laboratorio y Salud Ocupacional en Guayaquil.</p>
+        </div>
+        <div>
+          <h4>Accesos Directos</h4>
+          <div class="footer-links">
+            <a href="#servicios">Servicios y Especialidades</a>
+            <a href="#empresas">Convenios Empresariales</a>
+            <a href="https://resultados.centromedicocero.com/" target="_blank" rel="noopener">Portal de Resultados Lab</a>
+            <a href="#agendar">Agendar Cita</a>
+          </div>
+        </div>
+        <div>
+          <h4>Contacto</h4>
+          <div class="footer-links">
+            <span>Kennedy Norte, Guayaquil</span>
+            <a href="tel:042680008">Tel: 04-2680008</a>
+            <a href="https://wa.me/593979712979" target="_blank" rel="noopener">WhatsApp: 097 971 2979</a>
+            <a href="mailto:Terapiafisicacero@gmail.com">Terapiafisicacero@gmail.com</a>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Centro Médico CERO · ENLA S.A. Todos los derechos reservados.</span>
+        <span>Propuesta de rediseño web moderno</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function setFontScale(scale, btn) {
+      document.documentElement.style.setProperty('--font-scale', scale);
+      document.querySelectorAll('.a11y-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function openTab(tabId, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function sendWhatsAppBooking(e) {
+      e.preventDefault();
+      const name = document.getElementById('bkName').value.trim();
+      const service = document.getElementById('bkService').value;
+      const notes = document.getElementById('bkNotes').value.trim();
+      const text = `Hola Centro Médico CERO, soy ${name}. Deseo agendar/consultar sobre: ${service}.${notes ? ' Detalle: ' + notes : ''}`;
+      window.open('https://wa.me/593979712979?text=' + encodeURIComponent(text), '_blank', 'noopener');
+    }
+  </script>
+</body>
+</html>

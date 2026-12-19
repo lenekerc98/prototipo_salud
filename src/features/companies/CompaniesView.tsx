@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { getCompanyDisplayName } from '@/domain/catalogs'
+import { OfficialCodePicker } from '@/shared/components/OfficialCodePicker'
 import type { Company, UserAccount } from '@/domain/types'
 import { useApp } from '@/app/providers/AppContext'
 
@@ -654,18 +655,13 @@ export function CompaniesView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Código CIIU *</label>
-                  <input
+                  <label className="block text-xs font-semibold mb-1">Código CIIU * (Catálogo oficial Ecuador 4.0)</label>
+                  <OfficialCodePicker
+                    kind="CIIU"
                     required
                     value={form.ciiu}
-                    onChange={e => setForm({ ...form, ciiu: e.target.value })}
-                    placeholder="C1020"
-                    className="w-full px-3 py-2 rounded-xl border text-sm mono"
-                    style={{
-                      background: 'var(--background)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--foreground)',
-                    }}
+                    onChange={code => setForm({ ...form, ciiu: code })}
+                    placeholder="Buscar CIIU o actividad..."
                   />
                 </div>
               </div>
