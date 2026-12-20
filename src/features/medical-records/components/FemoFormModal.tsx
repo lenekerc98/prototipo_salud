@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -83,6 +83,12 @@ import {
   collectCollaboratorCarryoverProfile,
   collectCollaboratorLatestExams,
 } from '@/features/medical-records/pdf/mspOfficialPdfTemplates'
+import {
+  findOfficialCode,
+  loadCiiu4,
+  loadCiuo08,
+  type OfficialCodeEntry,
+} from '@/domain/officialCodesCatalog'
 import { useApp } from '@/app/providers/AppContext'
 import {
   DocumentViewerModal,
@@ -498,6 +504,47 @@ export function FemoFormModal({
   const [actividadesPuesto, setActividadesPuesto] = useState(
     existingFemo?.actividadesPuesto ?? latestPreviousFemo?.actividadesPuesto ?? '',
   )
+  const [ciiuCatalog, setCiiuCatalog] = useState<OfficialCodeEntry[]>([])
+  const [ciuoCatalog, setCiuoCatalog] = useState<OfficialCodeEntry[]>([])
+  const autoFilledActivityRef = useRef(false)
+
+  useEffect(() => {
+    let alive = true
+    loadCiiu4()
+      .then(rows => {
+        if (alive) setCiiuCatalog(rows)
+      })
+      .catch(() => {})
+    loadCiuo08()
+      .then(rows => {
+        if (alive) setCiuoCatalog(rows)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const companyActivityEntry = useMemo(
+    () => findOfficialCode(ciiuCatalog, company.ciiu),
+    [ciiuCatalog, company.ciiu],
+  )
+  const collaboratorOccupationEntry = useMemo(
+    () => findOfficialCode(ciuoCatalog, collaborator.ciuo),
+    [ciuoCatalog, collaborator.ciuo],
+  )
+
+  useEffect(() => {
+    if (
+      !autoFilledActivityRef.current &&
+      !existingFemo &&
+      !latestPreviousFemo?.actividadesPuesto &&
+      collaboratorOccupationEntry?.name
+    ) {
+      autoFilledActivityRef.current = true
+      setActividadesPuesto(prev => (prev.trim() ? prev : collaboratorOccupationEntry.name))
+    }
+  }, [collaboratorOccupationEntry, existingFemo, latestPreviousFemo])
   const [h, setH] = useState<Hcu077Data>(
     () =>
       existingFemo?.hcu077 ??
@@ -1074,7 +1121,11 @@ export function FemoFormModal({
                 <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
                   <ReadOnly label="Empresa" value={company.razonSocial} className="col-span-2" />
                   <ReadOnly label="RUC" value={company.ruc} mono />
-                  <ReadOnly label="CIIU" value={company.ciiu} mono />
+                  <ReadOnly
+                    label="Actividad económica"
+                    value={companyActivityEntry?.name ?? company.ciiu}
+                    className="col-span-2 md:col-span-1"
+                  />
                   <ReadOnly label="Establecimiento de salud" value={`Centro Médico CERO · ${CERO_CLINIC_INFO.city}`} />
                   <ReadOnly label="N.° historia clínica" value={collaborator.cedula} mono />
                   <ReadOnly label="Primer apellido" value={apellidos[0] ?? ''} />
@@ -1134,8 +1185,13 @@ export function FemoFormModal({
                       <TextInput type="date" value={fechaIngresoTrabajo} onChange={setFechaIngresoTrabajo} className="mono" />
                     </Field>
                   )}
-                  <Field label={`Puesto de trabajo (CIUO ${collaborator.ciuo || '—'})`}>
+                  <Field label="Puesto de trabajo">
                     <TextInput value={puestoEvaluado} onChange={setPuestoEvaluado} />
+                    {collaboratorOccupationEntry && (
+                      <p className="text-[10.5px] mt-1 leading-snug" style={{ color: 'var(--muted-foreground)' }}>
+                        Actividad: {collaboratorOccupationEntry.name}
+                      </p>
+                    )}
                   </Field>
                   <ReadOnly label="Área de trabajo" value={collaborator.area} />
                   <Field label="Actividades relevantes al puesto" className={isIngreso || isRetiro ? '' : 'md:col-span-2'}>

@@ -33,6 +33,7 @@ import {
 } from '@/domain/catalogs'
 import type {
   AptitudeCertificate,
+  Collaborator,
   EvaluationType,
   ExamOrder,
   ExternalConsultationRecord,
@@ -283,11 +284,51 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
       })
   }, [companyCollaborators, pickerGroup, pickerSearch])
 
+  // Helper: recomienda automáticamente la ficha inicial según historial del colaborador
+  function getRecommendedStartMode(col: Collaborator): {
+    mode: 'INGRESO' | 'PERIODICO' | 'RETIRO'
+    reason: string
+  } {
+    if (col.estadoLaboral === 'RETIRADO') {
+      return { mode: 'RETIRO', reason: 'Sugerido: colaborador retirado' }
+    }
+    const hasPendingPeriodicOrder = db.examOrders.some(
+      o =>
+        o.collaboratorId === col.id &&
+        o.evaluationType === 'PERIODICO' &&
+        o.status !== 'EVALUADO_CON_CERTIFICADO',
+    )
+    const hasIngresoEval = db.evaluations.some(
+      e => e.collaboratorId === col.id && e.evaluationType === 'INGRESO',
+    )
+    const sum = recordsSummaryByCol.get(col.id)
+    const hasNoHistory = !sum || sum.total === 0
+
+    if (hasPendingPeriodicOrder) {
+      return { mode: 'PERIODICO', reason: 'Sugerido: tiene exámenes periódicos programados' }
+    }
+    if (hasNoHistory || !hasIngresoEval) {
+      return {
+        mode: 'INGRESO',
+        reason: hasNoHistory
+          ? 'Sugerido: sin historial aún (nuevo colaborador)'
+          : 'Sugerido: aún no registra ficha de Ingreso',
+      }
+    }
+    return { mode: 'PERIODICO', reason: 'Sugerido: ya tiene Ingreso registrado' }
+  }
+
+  function handleSelectPickerCol(col: Collaborator) {
+    setPickerSelectedColId(col.id)
+    const rec = getRecommendedStartMode(col)
+    setPickerStartMode(rec.mode)
+  }
+
   function openNewHistoryModal() {
     setPickerGroup(directoryGroup)
     setPickerSearch('')
     setPickerSelectedColId('')
-    setPickerStartMode('HUB')
+    setPickerStartMode('INGRESO')
     setNewHistoryModalOpen(true)
   }
 
@@ -918,7 +959,7 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         <button
                           key={col.id}
                           type="button"
-                          onClick={() => setPickerSelectedColId(col.id)}
+                          onClick={() => handleSelectPickerCol(col)}
                           className="w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
                           style={{
                             background: selected ? 'var(--primary-soft)' : 'transparent',
@@ -987,12 +1028,29 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
                         HC N.° {pickerSelectedCol.cedula}
                       </span>
                     </div>
-                    <label
-                      className="block text-xs font-extrabold uppercase tracking-wider"
-                      style={{ color: 'var(--primary)' }}
-                    >
-                      2. ¿Con qué opción deseas iniciar para {pickerSelectedCol.nombres}?
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        className="block text-xs font-extrabold uppercase tracking-wider"
+                        style={{ color: 'var(--primary)' }}
+                      >
+                        2. ¿Con qué opción deseas iniciar para {pickerSelectedCol.nombres}?
+                      </label>
+                      {(() => {
+                        const rec = getRecommendedStartMode(pickerSelectedCol)
+                        return (
+                          <span
+                            className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full border"
+                            style={{
+                              background: rec.mode === 'INGRESO' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(39, 62, 151, 0.10)',
+                              color: rec.mode === 'INGRESO' ? '#047857' : '#273E97',
+                              borderColor: rec.mode === 'INGRESO' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(39, 62, 151, 0.25)',
+                            }}
+                          >
+                            {rec.reason}
+                          </span>
+                        )
+                      })()}
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {startModes.map(mode => {
                         const active = pickerStartMode === mode.id
