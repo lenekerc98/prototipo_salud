@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -18,7 +18,14 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { calculateImc, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  calculateImc,
+  EVALUATION_TYPE_META,
+  getAllowedCompaniesForUser,
+  getCompanyDisplayName,
+  isCompanyScopedRole,
+  isMedicalRole,
+} from '@/domain/catalogs'
 import {
   ALERT_LEVEL_META,
   evaluateExamResult,
@@ -45,6 +52,7 @@ import {
 
 interface Props {
   currentUser: UserAccount
+  initialCompanyId?: string
 }
 
 const DEFAULT_VITALS: VitalSigns = {
@@ -109,9 +117,30 @@ function enrichItemWithEvaluation(item: ExamOrderItem): ExamOrderItem {
   }
 }
 
-export function LabResultsView({ currentUser }: Props) {
+export function LabResultsView({ currentUser, initialCompanyId }: Props) {
   const { db, updateExamOrderLab, notify } = useApp()
-  const [companyFilter, setCompanyFilter] = useState('ALL')
+  const isScoped = isCompanyScopedRole(currentUser.role)
+  const allowedCompanies = useMemo(
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
+    [currentUser, db.companies],
+  )
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(allowedCompanies.map(c => c.id)),
+    [allowedCompanies],
+  )
+  const [companyFilter, setCompanyFilter] = useState(() => {
+    if (isScoped) {
+      if (initialCompanyId && allowedCompanyIdSet.has(initialCompanyId)) return initialCompanyId
+      return allowedCompanies[0]?.id ?? 'ALL'
+    }
+    return 'ALL'
+  })
+
+  useEffect(() => {
+    if (isScoped && initialCompanyId && allowedCompanyIdSet.has(initialCompanyId)) {
+      setCompanyFilter(initialCompanyId)
+    }
+  }, [isScoped, initialCompanyId, allowedCompanyIdSet])
   const [statusFilter, setStatusFilter] = useState<string>('PENDING')
   const [search, setSearch] = useState('')
   const [editingOrder, setEditingOrder] = useState<ExamOrder | null>(null)
@@ -131,10 +160,11 @@ export function LabResultsView({ currentUser }: Props) {
   const canEditLab =
     currentUser.role === 'superadmin' ||
     currentUser.role === 'laboratorio' ||
-    currentUser.role === 'medico'
+    isMedicalRole(currentUser.role)
 
   const filteredOrders = useMemo(() => {
     return db.examOrders
+      .filter(o => allowedCompanyIdSet.has(o.companyId))
       .filter(o => (companyFilter === 'ALL' ? true : o.companyId === companyFilter))
       .filter(o => {
         if (statusFilter === 'PENDING') {
@@ -393,9 +423,13 @@ export function LabResultsView({ currentUser }: Props) {
   }
 
   const pendingCount = db.examOrders.filter(
-    o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
+    o =>
+      allowedCompanyIdSet.has(o.companyId) &&
+      (o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO'),
   ).length
-  const readyCount = db.examOrders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+  const readyCount = db.examOrders.filter(
+    o => allowedCompanyIdSet.has(o.companyId) && o.status === 'LISTO_PARA_MEDICO',
+  ).length
 
   const vitalAlerts = useMemo(() => evaluateVitalSignsAlerts(draftVitals), [draftVitals])
   const draftAlertCounts = useMemo(() => {
@@ -461,8 +495,12 @@ export function LabResultsView({ currentUser }: Props) {
             color: 'var(--foreground)',
           }}
         >
-          <option value="ALL">Todas las empresas</option>
-          {db.companies.map(c => (
+          {allowedCompanies.length > 1 && (
+            <option value="ALL">
+              {isScoped ? `Mis empresas (${allowedCompanies.length})` : 'Todas las empresas'}
+            </option>
+          )}
+          {allowedCompanies.map(c => (
             <option key={c.id} value={c.id}>
               {getCompanyDisplayName(c)}
             </option>

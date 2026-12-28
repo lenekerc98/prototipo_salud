@@ -5,6 +5,7 @@ export const DB_STORAGE_KEY = 'salud123.db.v3'
 export const SESSION_STORAGE_KEY = 'salud123.session.v1'
 export const BOOT_ID_KEY = 'salud123.dev_boot_id'
 export const AUTO_RESET_PREF_KEY = 'salud123.auto_reset_on_boot'
+const MEDICO_EMPRESA_MIGRATION_KEY = 'salud123.seed_medico_empresa.v1'
 
 export function getAutoResetOnBoot(storage: Storage = localStorage): boolean {
   const raw = storage.getItem(AUTO_RESET_PREF_KEY)
@@ -48,6 +49,35 @@ export function loadDatabase(storage: Storage = localStorage): AppDatabase {
     if (raw) {
       const parsed = JSON.parse(raw) as AppDatabase
       if (parsed && Array.isArray(parsed.companies) && Array.isArray(parsed.users)) {
+        if (!storage.getItem(MEDICO_EMPRESA_MIGRATION_KEY)) {
+          const hasDelegatedDoctor = parsed.users.some(
+            u => u.role === 'medico_empresa' || u.id === 'usr-medico-emp-pacifico',
+          )
+          if (!hasDelegatedDoctor && parsed.companies.length > 0) {
+            const seedDoc = createSeedDatabase().users.find(
+              u => u.id === 'usr-medico-emp-pacifico',
+            )
+            if (seedDoc) {
+              const targetComp =
+                parsed.companies.find(c => c.id === seedDoc.companyIds[0]) ?? parsed.companies[0]
+              const migratedUser = {
+                ...seedDoc,
+                companyIds: [targetComp.id],
+                companyName: targetComp.nombreComercial?.trim() || targetComp.razonSocial,
+              }
+              const medicoIdx = parsed.users.findIndex(u => u.role === 'medico')
+              const nextUsers = [...parsed.users]
+              if (medicoIdx >= 0) {
+                nextUsers.splice(medicoIdx + 1, 0, migratedUser)
+              } else {
+                nextUsers.push(migratedUser)
+              }
+              parsed.users = nextUsers
+              saveDatabase(parsed, storage)
+            }
+          }
+          storage.setItem(MEDICO_EMPRESA_MIGRATION_KEY, 'true')
+        }
         return parsed
       }
     }
@@ -56,6 +86,11 @@ export function loadDatabase(storage: Storage = localStorage): AppDatabase {
   }
   const seed = createSeedDatabase()
   saveDatabase(seed, storage)
+  try {
+    storage.setItem(MEDICO_EMPRESA_MIGRATION_KEY, 'true')
+  } catch {
+    // Ignore storage errors
+  }
   return seed
 }
 

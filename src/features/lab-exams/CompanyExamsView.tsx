@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   EVALUATION_TYPE_META,
+  getAllowedCompaniesForUser,
   getCompanyDisplayName,
   getPeriodOptionsForPackage,
   PERIODICITY_META,
@@ -69,12 +70,7 @@ export function CompanyExamsView({
   } = useApp()
 
   const allowedCompanies = useMemo(
-    () =>
-      db.companies.filter(c =>
-        currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
-          ? true
-          : currentUser.companyIds.includes(c.id),
-      ),
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
     [db.companies, currentUser],
   )
 

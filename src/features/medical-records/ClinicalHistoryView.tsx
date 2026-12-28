@@ -29,6 +29,7 @@ import {
   APTITUDE_META,
   calculateAge,
   EVALUATION_TYPE_META,
+  getAllowedCompaniesForUser,
   getCompanyDisplayName,
 } from '@/domain/catalogs'
 import type {
@@ -222,10 +223,19 @@ export function ClinicalHistoryView({ currentUser, initialCompanyId }: Props) {
     return map
   }, [db.evaluations, db.workAccidents, db.vaccinations, db.externalConsultations])
 
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(getAllowedCompaniesForUser(currentUser, db.companies).map(c => c.id)),
+    [currentUser, db.companies],
+  )
+
   const companyCollaborators = useMemo(
     () =>
-      db.collaborators.filter(c => (initialCompanyId ? c.companyId === initialCompanyId : true)),
-    [db.collaborators, initialCompanyId],
+      db.collaborators.filter(
+        c =>
+          allowedCompanyIdSet.has(c.companyId) &&
+          (initialCompanyId ? c.companyId === initialCompanyId : true),
+      ),
+    [db.collaborators, initialCompanyId, allowedCompanyIdSet],
   )
 
   const collaboratorsInGroup = useMemo(

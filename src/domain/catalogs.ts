@@ -8,6 +8,7 @@ import type {
   PhysicalRegionKey,
   RetiroEvaluacion,
   RoleDefinition,
+  UserAccount,
   UserRole,
 } from '@/domain/types'
 
@@ -85,9 +86,9 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
   },
   {
     id: 'medico',
-    label: 'Médico Ocupacional',
-    shortLabel: 'Médico MSP',
-    desc: 'Historia clínica, fichas FEMO, diagnósticos CIE-10 y aptitud',
+    label: 'Médico Ocupacional (Admin Clínica)',
+    shortLabel: 'Médico Admin',
+    desc: 'Gestión médica multi-empresa (Clínica CERO), fichas FEMO, vigilancia y aptitud',
     color: '#E06F1C',
     bg: 'rgba(224, 111, 28, 0.12)',
     border: 'rgba(224, 111, 28, 0.32)',
@@ -95,6 +96,25 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
       'dashboard',
       'epidemiology',
       'companies',
+      'payroll',
+      'appointments',
+      'lab',
+      'clinical',
+      'certificates',
+    ],
+    isSystem: true,
+  },
+  {
+    id: 'medico_empresa',
+    label: 'Médico Delegado de Empresa',
+    shortLabel: 'Médico Empresa',
+    desc: 'Médico ocupacional exclusivo de su empresa: vigilancia, fichas FEMO, citas y certificados MSP',
+    color: '#0d9488',
+    bg: 'rgba(13, 148, 136, 0.10)',
+    border: 'rgba(13, 148, 136, 0.30)',
+    modules: [
+      'dashboard',
+      'epidemiology',
       'payroll',
       'appointments',
       'lab',
@@ -161,6 +181,28 @@ export const ROLE_META: Record<
     },
   ]),
 )
+
+export function isCompanyScopedRole(role: UserRole): boolean {
+  return role === 'admin_empresa' || role === 'medico_empresa'
+}
+
+export function isMedicalRole(role: UserRole): boolean {
+  return role === 'medico' || role === 'medico_empresa'
+}
+
+export function getAllowedCompaniesForUser<T extends { id: string }>(
+  user: Pick<UserAccount, 'role' | 'companyIds'> | null | undefined,
+  companies: T[],
+): T[] {
+  if (!user) return []
+  if (user.role === 'superadmin') return companies
+  if (isCompanyScopedRole(user.role)) {
+    return companies.filter(c => user.companyIds.includes(c.id))
+  }
+  return user.companyIds.length === 0
+    ? companies
+    : companies.filter(c => user.companyIds.includes(c.id))
+}
 
 export function getRoleMeta(
   roleId: UserRole,

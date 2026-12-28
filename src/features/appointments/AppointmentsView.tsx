@@ -12,7 +12,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  getAllowedCompaniesForUser,
+  getCompanyDisplayName,
+  isMedicalRole,
+} from '@/domain/catalogs'
 import type {
   AptitudeCertificate,
   ExternalConsultationRecord,
@@ -70,26 +74,37 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
     compId: string
   } | null>(null)
 
-  const canAttend = currentUser.role === 'superadmin' || currentUser.role === 'medico'
+  const canAttend = currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)
 
-  const activeCompanyObj = initialCompanyId
-    ? db.companies.find(c => c.id === initialCompanyId)
-    : undefined
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(getAllowedCompaniesForUser(currentUser, db.companies).map(c => c.id)),
+    [currentUser, db.companies],
+  )
+
+  const activeCompanyObj =
+    initialCompanyId && allowedCompanyIdSet.has(initialCompanyId)
+      ? db.companies.find(c => c.id === initialCompanyId)
+      : undefined
 
   const companyCollaborators = useMemo(
     () =>
       db.collaborators.filter(
-        c => (initialCompanyId ? c.companyId === initialCompanyId : true) && c.estadoLaboral !== 'RETIRADO',
+        c =>
+          allowedCompanyIdSet.has(c.companyId) &&
+          (initialCompanyId ? c.companyId === initialCompanyId : true) &&
+          c.estadoLaboral !== 'RETIRADO',
       ),
-    [db.collaborators, initialCompanyId],
+    [db.collaborators, initialCompanyId, allowedCompanyIdSet],
   )
 
   const companyAppointments = useMemo(
     () =>
-      (db.appointments ?? []).filter(a =>
-        initialCompanyId ? a.companyId === initialCompanyId : true,
+      (db.appointments ?? []).filter(
+        a =>
+          allowedCompanyIdSet.has(a.companyId) &&
+          (initialCompanyId ? a.companyId === initialCompanyId : true),
       ),
-    [db.appointments, initialCompanyId],
+    [db.appointments, initialCompanyId, allowedCompanyIdSet],
   )
 
   const filteredAppointments = useMemo(() => {

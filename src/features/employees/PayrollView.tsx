@@ -20,7 +20,12 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { calculateAge, getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  calculateAge,
+  getAllowedCompaniesForUser,
+  getCompanyDisplayName,
+  isMedicalRole,
+} from '@/domain/catalogs'
 import { OfficialCodePicker } from '@/shared/components/OfficialCodePicker'
 import type { Collaborator, UserAccount } from '@/domain/types'
 import {
@@ -55,12 +60,7 @@ export function PayrollView({
   } = useApp()
 
   const allowedCompanies = useMemo(
-    () =>
-      db.companies.filter(c =>
-        currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
-          ? true
-          : currentUser.companyIds.includes(c.id),
-      ),
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
     [db.companies, currentUser],
   )
 
@@ -150,7 +150,7 @@ export function PayrollView({
   const canUpload =
     currentUser.role === 'superadmin' ||
     currentUser.role === 'admin_empresa' ||
-    currentUser.role === 'medico'
+    isMedicalRole(currentUser.role)
 
   const companyCollaborators = useMemo(
     () => db.collaborators.filter(c => c.companyId === activeCompanyId),

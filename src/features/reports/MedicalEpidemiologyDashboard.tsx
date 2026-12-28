@@ -21,7 +21,12 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { APTITUDE_META, getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  APTITUDE_META,
+  getAllowedCompaniesForUser,
+  getCompanyDisplayName,
+  isCompanyScopedRole,
+} from '@/domain/catalogs'
 import { evaluateExamResult, evaluateVitalSignsAlerts } from '@/domain/examEvaluator'
 import type { Collaborator, Company, ExamAlertLevel, UserAccount, VitalSigns } from '@/domain/types'
 import { useApp } from '@/app/providers/AppContext'
@@ -140,15 +145,29 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
   } | null>(null)
   const [thCustomMessage, setThCustomMessage] = useState('')
 
-  const activeCompanyObj = initialCompanyId
-    ? db.companies.find(c => c.id === initialCompanyId)
-    : undefined
+  const allowedCompanies = useMemo(
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
+    [currentUser, db.companies],
+  )
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(allowedCompanies.map(c => c.id)),
+    [allowedCompanies],
+  )
+
+  const activeCompanyObj =
+    initialCompanyId && allowedCompanyIdSet.has(initialCompanyId)
+      ? db.companies.find(c => c.id === initialCompanyId)
+      : allowedCompanies[0]
 
   const scopedCollaborators = useMemo(() => {
-    return db.collaborators.filter(c =>
-      scope === 'ACTIVE_COMPANY' && initialCompanyId ? c.companyId === initialCompanyId : true,
+    return db.collaborators.filter(
+      c =>
+        allowedCompanyIdSet.has(c.companyId) &&
+        (scope === 'ACTIVE_COMPANY' && activeCompanyObj
+          ? c.companyId === activeCompanyObj.id
+          : true),
     )
-  }, [db.collaborators, scope, initialCompanyId])
+  }, [db.collaborators, scope, activeCompanyObj, allowedCompanyIdSet])
 
   const scopedColIdSet = useMemo(
     () => new Set(scopedCollaborators.map(c => c.id)),
@@ -599,7 +618,7 @@ Por normativa de reserva médica, el detalle clínico será explicado directamen
 
 Atentamente,
 ${currentUser.name}
-Médico Ocupacional · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-88914'}`
+${currentUser.role === 'medico_empresa' ? 'Médico Ocupacional Delegado de Empresa' : 'Médico Ocupacional'} · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-88914'}`
     setThCustomMessage(draft)
     setThModalTarget(target)
   }
@@ -688,7 +707,7 @@ Médico Ocupacional · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-8891
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeCompanyObj && (
+          {activeCompanyObj && allowedCompanies.length > 1 && (
             <div
               className="inline-flex items-center rounded-xl border p-0.5"
               style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
@@ -713,9 +732,23 @@ Médico Ocupacional · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-8891
                   color: scope === 'ALL' ? '#fff' : 'var(--muted-foreground)',
                 }}
               >
-                Todas las Empresas
+                {isCompanyScopedRole(currentUser.role)
+                  ? `Mis Empresas (${allowedCompanies.length})`
+                  : 'Todas las Empresas'}
               </button>
             </div>
+          )}
+          {activeCompanyObj && allowedCompanies.length === 1 && (
+            <span
+              className="px-3 py-1.5 rounded-xl border text-xs font-bold"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--primary)',
+              }}
+            >
+              Empresa exclusiva: {getCompanyDisplayName(activeCompanyObj)}
+            </span>
           )}
 
           <button

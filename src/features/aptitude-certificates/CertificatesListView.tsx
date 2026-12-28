@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, FileCheck2, LayoutGrid, List, Printer, Search, ShieldCheck } from 'lucide-react'
-import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
+import {
+  APTITUDE_META,
+  EVALUATION_TYPE_META,
+  getCompanyDisplayName,
+  isCompanyScopedRole,
+} from '@/domain/catalogs'
 import type { AptitudeCertificate, CertificateKind, UserAccount } from '@/domain/types'
 import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
 import { useApp } from '@/app/providers/AppContext'
@@ -14,10 +19,11 @@ export function CertificatesListView({
 }) {
   const { db } = useApp()
   const [search, setSearch] = useState('')
+  const isScoped = isCompanyScopedRole(currentUser.role)
   const [companyFilter, setCompanyFilter] = useState(
     initialCompanyId
       ? initialCompanyId
-      : currentUser.role === 'admin_empresa'
+      : isScoped
         ? currentUser.companyIds[0] ?? 'ALL'
         : 'ALL',
   )
@@ -31,16 +37,12 @@ export function CertificatesListView({
   }, [initialCompanyId])
 
   const allowedCompanies = db.companies.filter(c =>
-    currentUser.role === 'admin_empresa' ? currentUser.companyIds.includes(c.id) : true,
+    isScoped ? currentUser.companyIds.includes(c.id) : true,
   )
 
   const certificates = useMemo(() => {
     return db.certificates
-      .filter(cert =>
-        currentUser.role === 'admin_empresa'
-          ? currentUser.companyIds.includes(cert.companyId)
-          : true,
-      )
+      .filter(cert => (isScoped ? currentUser.companyIds.includes(cert.companyId) : true))
       .filter(cert => (companyFilter === 'ALL' ? true : cert.companyId === companyFilter))
       .filter(cert =>
         kindFilter === 'ALL' ? true : (cert.certificateKind ?? 'APTITUD') === kindFilter,

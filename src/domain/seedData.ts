@@ -43,6 +43,18 @@ export function createSeedDatabase(): AppDatabase {
         active: true,
       },
       {
+        id: 'usr-medico-emp-pacifico',
+        name: 'Dr. Carlos Viteri Mendoza',
+        email: 'medico.delegado@pacificoalimentos.ec',
+        password: 'medico123',
+        role: 'medico_empresa',
+        companyIds: ['emp-pacifico'],
+        companyName: 'Pacífico Alimentos S.A.',
+        specialty: 'Médico Ocupacional Delegado de Empresa',
+        mspRegistration: 'MSP-1024-77420',
+        active: true,
+      },
+      {
         id: 'usr-lab-1',
         name: 'Lcda. Gabriela Paredes',
         email: 'lab@salud123.ec',

@@ -13,7 +13,13 @@ import {
   Stethoscope,
   Users,
 } from 'lucide-react'
-import { APTITUDE_META, EVALUATION_TYPE_META, getRoleMeta } from '@/domain/catalogs'
+import {
+  APTITUDE_META,
+  EVALUATION_TYPE_META,
+  getRoleMeta,
+  isCompanyScopedRole,
+  isMedicalRole,
+} from '@/domain/catalogs'
 import type { AptitudeCertificate, UserAccount } from '@/domain/types'
 import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
 import { useApp } from '@/app/providers/AppContext'
@@ -27,7 +33,7 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
   const { db, rolesCatalog } = useApp()
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
-  const isCompanyScoped = currentUser.role === 'admin_empresa'
+  const isCompanyScoped = isCompanyScopedRole(currentUser.role)
   const scopedIds = isCompanyScoped ? currentUser.companyIds : null
 
   const companies = scopedIds
@@ -113,9 +119,11 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
             Bienvenido, {currentUser.name}
           </h1>
           <p className="text-xs sm:text-sm text-sky-100 mt-1 max-w-2xl">
-            {isCompanyScoped
-              ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
-              : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
+            {currentUser.role === 'medico_empresa'
+              ? `Médico Ocupacional Delegado · Vigilancia epidemiológica, historia clínica (FEMO), citas y certificados MSP exclusivos de ${currentUser.companyName || 'su empresa asignada'}.`
+              : isCompanyScoped
+                ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
+                : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
           </p>
         </div>
 
@@ -142,7 +150,7 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
               </button>
             </>
           )}
-          {(currentUser.role === 'superadmin' || currentUser.role === 'medico') && (
+          {(currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)) && (
             <>
               <button
                 type="button"

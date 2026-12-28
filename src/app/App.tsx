@@ -24,7 +24,12 @@ import {
   X,
 } from 'lucide-react'
 import { BrandLogo, DataResetControl, FontSizeControl, ToastStack } from '@/shared/components/BrandMark'
-import { CERO_CLINIC_INFO, getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
+import {
+  CERO_CLINIC_INFO,
+  getAllowedCompaniesForUser,
+  getCompanyDisplayName,
+  getRoleMeta,
+} from '@/domain/catalogs'
 import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/users/UsersRolesView'
 import { AppointmentsView } from '@/features/appointments/AppointmentsView'
@@ -116,12 +121,28 @@ export default function App() {
       ? db.users.find(u => u.id === session.user!.id) ?? session.user
       : null
 
+  const allowedCompaniesForUser = useMemo(
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
+    [db.companies, currentUser],
+  )
+
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(allowedCompaniesForUser.map(c => c.id)),
+    [allowedCompaniesForUser],
+  )
+
   const pendingLabCount = db.examOrders.filter(
-    o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
+    o =>
+      allowedCompanyIdSet.has(o.companyId) &&
+      (o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO'),
   ).length
-  const readyDoctorCount = db.examOrders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+  const readyDoctorCount = db.examOrders.filter(
+    o => allowedCompanyIdSet.has(o.companyId) && o.status === 'LISTO_PARA_MEDICO',
+  ).length
   const pendingAppointmentsCount = (db.appointments ?? []).filter(
-    a => a.status === 'PENDIENTE' || a.status === 'EN_ATENCION',
+    a =>
+      allowedCompanyIdSet.has(a.companyId) &&
+      (a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'),
   ).length
 
   const navItems = useMemo<NavItem[]>(() => {
@@ -166,15 +187,6 @@ export default function App() {
     const roleDef = getRoleMeta(currentUser.role, rolesCatalog)
     return all.filter(item => roleDef.modules.includes(item.id))
   }, [currentUser, pendingLabCount, readyDoctorCount, pendingAppointmentsCount, rolesCatalog])
-
-  const allowedCompaniesForUser = useMemo(() => {
-    if (!currentUser) return []
-    return db.companies.filter(c =>
-      currentUser.role === 'superadmin' || currentUser.companyIds.length === 0
-        ? true
-        : currentUser.companyIds.includes(c.id),
-    )
-  }, [db.companies, currentUser])
 
   const activeCompanyId =
     focusedCompanyId && allowedCompaniesForUser.some(c => c.id === focusedCompanyId)
@@ -782,7 +794,9 @@ export default function App() {
             />
           )}
 
-          {effectiveView === 'lab' && <LabResultsView currentUser={currentUser} />}
+          {effectiveView === 'lab' && (
+            <LabResultsView currentUser={currentUser} initialCompanyId={activeCompanyId} />
+          )}
 
           {effectiveView === 'clinical' && (
             <ClinicalHistoryView

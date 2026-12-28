@@ -340,7 +340,7 @@ export function AppProvider({
         ensuredModules = [...ensuredModules, 'appointments']
       }
       if (
-        (def.id === 'superadmin' || def.id === 'medico') &&
+        (def.id === 'superadmin' || def.id === 'medico' || def.id === 'medico_empresa') &&
         !ensuredModules.includes('epidemiology')
       ) {
         ensuredModules = [...ensuredModules, 'epidemiology']

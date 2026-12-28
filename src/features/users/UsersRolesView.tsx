@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { CheckCircle2, Edit3, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
-import { APP_MODULES_CATALOG, getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
+import {
+  APP_MODULES_CATALOG,
+  getCompanyDisplayName,
+  getRoleMeta,
+  isCompanyScopedRole,
+  isMedicalRole,
+} from '@/domain/catalogs'
 import type { AppModuleId, RoleDefinition, UserAccount, UserRole } from '@/domain/types'
 import { useApp } from '@/app/providers/AppContext'
 
@@ -88,21 +94,28 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     e.preventDefault()
     if (!form.name.trim() || !form.email.trim()) return
     const selectedCompany = db.companies.find(c => c.id === form.companyId)
+    const isScoped = isCompanyScopedRole(form.role)
     const payload = {
       name: form.name.trim(),
       email: form.email.trim(),
       password: form.password || 'demo123',
       role: form.role,
       companyIds:
-        form.role === 'admin_empresa' && form.companyId
+        isScoped && form.companyId
           ? [form.companyId]
           : form.role === 'superadmin'
             ? []
             : db.companies.map(c => c.id),
-      companyName:
-        form.role === 'admin_empresa' ? getCompanyDisplayName(selectedCompany) : undefined,
-      specialty: form.role === 'medico' ? form.specialty || 'Medicina Ocupacional' : undefined,
-      mspRegistration: form.role === 'medico' ? form.mspRegistration || 'MSP-2026-9901' : undefined,
+      companyName: isScoped ? getCompanyDisplayName(selectedCompany) : undefined,
+      specialty: isMedicalRole(form.role)
+        ? form.specialty ||
+          (form.role === 'medico_empresa'
+            ? 'Médico Ocupacional Delegado de Empresa'
+            : 'Medicina Ocupacional')
+        : undefined,
+      mspRegistration: isMedicalRole(form.role)
+        ? form.mspRegistration || 'MSP-2026-9901'
+        : undefined,
       active: editingUser ? editingUser.active : true,
     }
     if (editingUser) {
@@ -221,7 +234,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
       </div>
 
       {/* Roles Matrix Cards (Editable & Deletable!) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {rolesCatalog.map(roleDef => {
           const count = db.users.filter(u => u.role === roleDef.id).length
           return (
@@ -362,10 +375,14 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                     <td className="py-3 px-3">
                       {u.role === 'superadmin'
                         ? 'Global · Todas las empresas'
-                        : u.role === 'admin_empresa'
-                          ? u.companyName ||
-                            getCompanyDisplayName(db.companies.find(c => c.id === u.companyIds[0])) ||
-                            'Empresa asignada'
+                        : isCompanyScopedRole(u.role)
+                          ? `Exclusivo · ${
+                              u.companyName ||
+                              getCompanyDisplayName(
+                                db.companies.find(c => c.id === u.companyIds[0]),
+                              ) ||
+                              'Empresa asignada'
+                            }`
                           : `${u.companyIds.length || db.companies.length} empresas asignadas`}
                     </td>
                     <td className="py-3 px-3 mono text-[11px]">{u.password}</td>
@@ -656,9 +673,13 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                   ))}
                 </select>
               </div>
-              {form.role === 'admin_empresa' && (
+              {isCompanyScopedRole(form.role) && (
                 <div>
-                  <label className="block font-bold mb-1">Empresa asignada (acceso exclusivo)</label>
+                  <label className="block font-bold mb-1">
+                    {form.role === 'medico_empresa'
+                      ? 'Empresa asignada al Médico Delegado (acceso exclusivo)'
+                      : 'Empresa asignada (acceso exclusivo)'}
+                  </label>
                   <select
                     value={form.companyId}
                     onChange={e => setForm({ ...form, companyId: e.target.value })}
@@ -673,7 +694,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                   </select>
                 </div>
               )}
-              {form.role === 'medico' && (
+              {isMedicalRole(form.role) && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold mb-1">Registro MSP</label>
