@@ -446,21 +446,23 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">
-            Laboratorio, Enfermería y Resultados
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Laboratorio y resultados
           </h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Ingreso manual o <strong>escaneo automático desde foto (OCR)</strong> con alertas
-            clínicas en tiempo real (<strong>Bajo · Normal · Medio · Alto</strong>).
-          </p>
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="px-3 py-1.5 rounded-xl font-bold badge-pendiente">
-            {pendingCount} Pendientes Lab
+          <span
+            className="px-3 py-1.5 rounded-lg border font-medium"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            {pendingCount} pendientes
           </span>
-          <span className="px-3 py-1.5 rounded-xl font-bold badge-proceso">
-            {readyCount} Listos p/ Médico
+          <span
+            className="px-3 py-1.5 rounded-lg border font-medium"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            {readyCount} listos para médico
           </span>
         </div>
       </div>

@@ -112,41 +112,36 @@ export function CertificatesListView({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">
-            Certificados Médicos (Aptitud, Descanso y Atención)
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Certificados médicos
           </h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Generados automáticamente desde FEMO, Accidentes, Vacunaciones y Consulta Externa.
-            Listos para firma .p12 FirmaEC, descarga y subida de escaneo del atendido.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           {certificates.length > 0 && (
             <button
               type="button"
               onClick={handleExportCertificatesCsv}
-              className="px-3.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
               style={{
                 background: 'var(--card)',
                 borderColor: 'var(--border)',
                 color: 'var(--foreground)',
               }}
             >
-              <Download className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-              Exportar Excel (CSV)
+              <Download className="w-3.5 h-3.5" />
+              Exportar CSV
             </button>
           )}
-          <div
-            className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border"
+          <span
+            className="text-xs font-medium px-3 py-1.5 rounded-lg border"
             style={{
-              background: 'var(--accent-soft)',
-              borderColor: 'var(--accent)',
-              color: 'var(--accent)',
+              background: 'var(--card)',
+              borderColor: 'var(--border)',
+              color: 'var(--muted-foreground)',
             }}
           >
-            <ShieldCheck className="w-4 h-4" />
-            {certificates.length} Certificados Emitidos
-          </div>
+            {certificates.length} emitidos
+          </span>
         </div>
       </div>
 

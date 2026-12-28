@@ -1,48 +1,105 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
-  Calendar,
-  CalendarClock,
-  ClipboardList,
-  FileCheck2,
+  Check,
   LogOut,
   Moon,
-  Pill,
   Plus,
   Printer,
-  ShieldCheck,
   Sun,
-  AlertCircle,
-  CheckCircle2,
-  Clock,
+  X,
 } from 'lucide-react'
-import { BrandLogo } from '@/shared/components/BrandMark'
-import { APTITUDE_META, EVALUATION_TYPE_META, getCompanyDisplayName } from '@/domain/catalogs'
-import type { AptitudeCertificate, ExternalConsultationRecord } from '@/domain/types'
+import { BrandLogo, FontSizeControl } from '@/shared/components/BrandMark'
+import {
+  APPOINTMENT_CATEGORY_LABELS,
+  APTITUDE_META,
+  EVALUATION_TYPE_META,
+  getAvailableBookingDates,
+  getCompanyDisplayName,
+  getDailyTimeSlots,
+  getOccupiedSlotsForDate,
+} from '@/domain/catalogs'
+import type {
+  AppointmentCategory,
+  AptitudeCertificate,
+  ExternalConsultationRecord,
+  MedicalAppointment,
+} from '@/domain/types'
 import { CertificateModal } from '@/features/aptitude-certificates/CertificateModal'
 import { PrescriptionModal } from '@/features/medical-records/components/PrescriptionModal'
 import { useApp } from '@/app/providers/AppContext'
 
 export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string }) {
-  const { db, theme, toggleTheme, logout, addAppointment } = useApp()
+  const {
+    db,
+    theme,
+    toggleTheme,
+    logout,
+    clinicBranches,
+    schedulingConfig,
+    addAppointment,
+    rescheduleAppointment,
+  } = useApp()
+
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
   const [selectedRx, setSelectedRx] = useState<ExternalConsultationRecord | null>(null)
-  const [showRequestForm, setShowRequestForm] = useState(false)
-  const [reqDate, setReqDate] = useState(new Date().toISOString().slice(0, 10))
-  const [reqTime, setReqTime] = useState('09:30')
-  const [reqPriority, setReqPriority] = useState<'NORMAL' | 'PRIORITARIO'>('NORMAL')
+
+  const [bookingOpen, setBookingOpen] = useState(false)
+  const [editingAppt, setEditingAppt] = useState<MedicalAppointment | null>(null)
+  const [confirmedInfo, setConfirmedInfo] = useState<{
+    dateLabel: string
+    time: string
+    branch: string
+    reason: string
+  } | null>(null)
+
+  const [reqCategory, setReqCategory] = useState<AppointmentCategory>('REVISION_EXAMENES')
+  const [reqDate, setReqDate] = useState('')
+  const [reqTime, setReqTime] = useState('09:00')
+  const [reqBranch, setReqBranch] = useState('')
   const [reqMotivo, setReqMotivo] = useState('')
-  const [reqDetalle, setReqDetalle] = useState('')
 
   const collaborator = db.collaborators.find(c => c.id === collaboratorId)
+  const company = collaborator
+    ? db.companies.find(c => c.id === collaborator.companyId)
+    : undefined
+
+  const leadDays = reqCategory === 'CONSULTA_MOLESTIA' ? 0 : schedulingConfig.minLeadDays
+  const availableDates = useMemo(
+    () => getAvailableBookingDates(schedulingConfig, 8, leadDays),
+    [schedulingConfig, leadDays],
+  )
+  const dailySlots = useMemo(() => getDailyTimeSlots(schedulingConfig), [schedulingConfig])
+
+  const activeDate =
+    availableDates.some(d => d.dateIso === reqDate)
+      ? reqDate
+      : availableDates[0]?.dateIso ?? new Date().toISOString().slice(0, 10)
+
+  const occupiedSlots = useMemo(
+    () =>
+      getOccupiedSlotsForDate(
+        db.appointments,
+        collaborator ? [collaborator.companyId] : [],
+        activeDate,
+        editingAppt?.id,
+      ),
+    [db.appointments, collaborator, activeDate, editingAppt],
+  )
+
+  const activeSlot = !occupiedSlots.has(reqTime)
+    ? reqTime
+    : dailySlots.find(s => !occupiedSlots.has(s)) ?? dailySlots[0] ?? '08:30'
+
   if (!collaborator) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="rounded-2xl border p-6 text-center space-y-3 max-w-sm">
-          <p className="font-bold">Colaborador no encontrado</p>
+        <div className="rounded-xl border p-6 text-center space-y-3 max-w-sm">
+          <p className="font-semibold">Colaborador no encontrado</p>
           <button
             type="button"
             onClick={logout}
-            className="px-4 py-2 rounded-lg bg-[#00529b] text-white text-xs font-bold cursor-pointer"
+            className="px-4 py-2 rounded-lg text-white text-xs font-medium cursor-pointer"
+            style={{ background: 'var(--primary)' }}
           >
             Volver al inicio
           </button>
@@ -51,31 +108,89 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
     )
   }
 
-  const company = db.companies.find(c => c.id === collaborator.companyId)
   const orders = db.examOrders.filter(o => o.collaboratorId === collaborator.id)
   const certs = db.certificates.filter(c => c.collaboratorId === collaborator.id)
   const consultations = (db.externalConsultations ?? []).filter(
     c => c.collaboratorId === collaborator.id,
   )
-  const myAppointments = (db.appointments ?? []).filter(a => a.collaboratorId === collaborator.id)
+  const myAppointments = (db.appointments ?? [])
+    .filter(a => a.collaboratorId === collaborator.id && a.status !== 'CANCELADA')
+    .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
 
-  function handleRequestAppointment(e: React.FormEvent) {
-    e.preventDefault()
-    if (!collaborator || !reqMotivo.trim()) return
-    addAppointment({
-      companyId: collaborator.companyId,
-      collaboratorId: collaborator.id,
-      date: reqDate,
-      time: reqTime,
-      branch: company?.sucursalVeris ?? 'Central Guayaquil · Kennedy Norte',
-      motivoMolestia: reqMotivo.trim(),
-      sintomasDetalle: reqDetalle.trim() || undefined,
-      prioridad: reqPriority,
-      requestedBy: 'COLABORADOR',
-    })
+  const readyOrder = orders.find(o => o.status === 'LISTO_PARA_MEDICO')
+
+  function openNewBooking(defaultCat: AppointmentCategory = 'REVISION_EXAMENES') {
+    const dates = getAvailableBookingDates(
+      schedulingConfig,
+      8,
+      defaultCat === 'CONSULTA_MOLESTIA' ? 0 : schedulingConfig.minLeadDays,
+    )
+    const d0 = dates[0]?.dateIso ?? new Date().toISOString().slice(0, 10)
+    const taken = getOccupiedSlotsForDate(
+      db.appointments,
+      collaborator ? [collaborator.companyId] : [],
+      d0,
+    )
+    setEditingAppt(null)
+    setConfirmedInfo(null)
+    setReqCategory(defaultCat)
+    setReqDate(d0)
+    setReqTime(dailySlots.find(s => !taken.has(s)) ?? '08:30')
+    setReqBranch(company?.sucursalVeris ?? clinicBranches[0] ?? 'Central Guayaquil · Kennedy Norte')
     setReqMotivo('')
-    setReqDetalle('')
-    setShowRequestForm(false)
+    setBookingOpen(true)
+  }
+
+  function openReschedule(appt: MedicalAppointment) {
+    setEditingAppt(appt)
+    setConfirmedInfo(null)
+    setReqCategory(appt.category ?? 'REVISION_EXAMENES')
+    setReqDate(appt.date)
+    setReqTime(appt.time)
+    setReqBranch(appt.branch)
+    setReqMotivo(appt.motivoMolestia)
+    setBookingOpen(true)
+  }
+
+  function handleConfirmBooking(e: React.FormEvent) {
+    e.preventDefault()
+    if (!collaborator) return
+    const dateObj = availableDates.find(d => d.dateIso === activeDate)
+    const dateLabel = dateObj?.fullLabel ?? activeDate
+    const branch = reqBranch || company?.sucursalVeris || clinicBranches[0] || ''
+    const reason = reqMotivo.trim() || APPOINTMENT_CATEGORY_LABELS[reqCategory]
+
+    if (editingAppt) {
+      rescheduleAppointment(editingAppt.id, {
+        date: activeDate,
+        time: activeSlot,
+        branch,
+      })
+    } else {
+      addAppointment(
+        {
+          companyId: collaborator.companyId,
+          collaboratorId: collaborator.id,
+          date: activeDate,
+          time: activeSlot,
+          branch,
+          category: reqCategory,
+          linkedOrderId: readyOrder?.id,
+          motivoMolestia: reason,
+          prioridad: 'NORMAL',
+          requestedBy: 'COLABORADOR',
+        },
+        { silentToast: true },
+      )
+    }
+
+    setConfirmedInfo({
+      dateLabel,
+      time: activeSlot,
+      branch,
+      reason,
+    })
+    setEditingAppt(null)
   }
 
   return (
@@ -84,207 +199,375 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
       style={{ background: 'var(--background)', color: 'var(--foreground)' }}
     >
       <header
-        className="px-4 sm:px-8 py-3.5 border-b flex items-center justify-between gap-3 sticky top-0 z-20"
+        className="px-5 sm:px-8 py-3.5 border-b flex items-center justify-between gap-3 sticky top-0 z-20"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
         <BrandLogo compact />
         <div className="flex items-center gap-2">
-          <span
-            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full"
-            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-          >
-            Portal del Colaborador
-          </span>
+          <FontSizeControl />
           <button
             type="button"
             onClick={toggleTheme}
             className="p-2 rounded-lg border cursor-pointer"
             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            aria-label="Cambiar modo de color"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
           <button
             type="button"
             onClick={logout}
-            className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-red-500/10 hover:text-red-600"
+            className="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-red-500/10 hover:text-red-600"
             style={{ borderColor: 'var(--border)' }}
           >
             <LogOut className="w-3.5 h-3.5" />
-            Salir
+            <span>Salir</span>
           </button>
         </div>
       </header>
 
-      <main className="max-w-5xl w-full mx-auto px-4 sm:px-8 py-8 space-y-6">
-        {/* Welcome Banner */}
+      <main className="max-w-4xl w-full mx-auto px-4 sm:px-8 py-7 space-y-6">
+        {/* Clean Patient Header */}
         <div
-          className="rounded-2xl p-6 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+          className="rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div>
-            <p className="text-xs uppercase tracking-wider text-sky-100 font-semibold">
-              {getCompanyDisplayName(company)} · {collaborator.area}
-            </p>
-            <h1 className="font-display text-2xl font-extrabold mt-1">
-              Hola, {collaborator.nombres} {collaborator.apellidos}
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold">
+              {collaborator.nombres} {collaborator.apellidos}
             </h1>
-            <p className="text-xs text-sky-100 mt-1">
-              <span className="mono font-bold">HC N.° {collaborator.cedula}</span> · Cargo:{' '}
-              {collaborator.puestoTrabajo} · Tipo de sangre: {collaborator.tipoSangre}
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+              {getCompanyDisplayName(company)} · {collaborator.puestoTrabajo} · CI{' '}
+              {collaborator.cedula}
             </p>
           </div>
-          <div className="bg-white/15 backdrop-blur-xs rounded-xl px-4 py-3 text-xs border border-white/20">
-            <div className="flex items-center gap-1.5 font-bold">
-              <ShieldCheck className="w-4 h-4" />
-              Datos protegidos (LOPDP)
-            </div>
-            <p className="text-[11px] text-sky-100 mt-0.5">
-              Solo tú y tu médico ocupacional tienen acceso a tu historial clínico.
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() =>
+              openNewBooking(readyOrder ? 'REVISION_EXAMENES' : 'EVALUACION_PERIODICA')
+            }
+            className="px-4 py-2.5 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+            style={{ background: 'var(--primary)' }}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Reservar cita médica</span>
+          </button>
         </div>
 
-        {/* Request Medical Appointment for Discomfort */}
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CalendarClock className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-              <h2 className="font-display text-lg font-bold">
-                Agendar Atención Médica por Molestia ({myAppointments.length})
-              </h2>
+        {/* Subtle Prompt if Lab Results Ready */}
+        {readyOrder && !bookingOpen && (
+          <div
+            className="rounded-xl border px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              <span>
+                Tus resultados de <strong>{readyOrder.packageName}</strong> están listos para
+                revisión médica.
+              </span>
             </div>
             <button
               type="button"
-              onClick={() => setShowRequestForm(v => !v)}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-              style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+              onClick={() => openNewBooking('REVISION_EXAMENES')}
+              className="font-medium cursor-pointer hover:underline"
+              style={{ color: 'var(--primary)' }}
             >
-              <Plus className="w-3.5 h-3.5" />
-              {showRequestForm ? 'Cerrar formulario' : 'Solicitar Cita por Molestia'}
+              Seleccionar fecha y hora
             </button>
           </div>
+        )}
 
-          {showRequestForm && (
-            <form
-              onSubmit={handleRequestAppointment}
-              className="rounded-xl border p-4 space-y-3 text-xs"
-              style={{ background: 'var(--card)', borderColor: 'var(--primary)' }}
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Fecha deseada *</label>
-                  <input
-                    required
-                    type="date"
-                    value={reqDate}
-                    onChange={e => setReqDate(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
+        {/* Quiet Inline Booking Card / Confirmation */}
+        {bookingOpen && (
+          <section
+            className="rounded-xl border p-5 space-y-4"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold">
+                {confirmedInfo
+                  ? 'Cita reservada'
+                  : editingAppt
+                    ? 'Reprogramar cita'
+                    : 'Agendar atención médica'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingOpen(false)
+                  setConfirmedInfo(null)
+                  setEditingAppt(null)
+                }}
+                className="p-1 rounded-lg cursor-pointer"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {confirmedInfo ? (
+              <div className="space-y-4 pt-1">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+                    <Check className="w-4 h-4" />
+                    <span>Cita confirmada</span>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {confirmedInfo.dateLabel} a las {confirmedInfo.time}
+                  </p>
+                  <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    {confirmedInfo.reason} · {confirmedInfo.branch}
+                  </p>
                 </div>
-                <div>
-                  <label className="block font-bold mb-1">Hora preferida *</label>
-                  <input
-                    required
-                    type="time"
-                    value={reqTime}
-                    onChange={e => setReqTime(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Nivel de molestia</label>
-                  <select
-                    value={reqPriority}
-                    onChange={e => setReqPriority(e.target.value as 'NORMAL' | 'PRIORITARIO')}
-                    className="w-full px-2.5 py-2 rounded-lg border font-bold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  >
-                    <option value="NORMAL">Normal</option>
-                    <option value="PRIORITARIO">Prioritario (molestia aguda)</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-bold mb-1">¿Qué molestia o síntoma presentas? *</label>
-                <input
-                  required
-                  value={reqMotivo}
-                  onChange={e => setReqMotivo(e.target.value)}
-                  placeholder="Ej. Dolor lumbar, cefalea, malestar general..."
-                  className="w-full px-3 py-2 rounded-lg border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Detalles adicionales (opcional)</label>
-                <input
-                  value={reqDetalle}
-                  onChange={e => setReqDetalle(e.target.value)}
-                  placeholder="Desde cuándo inició, intensidad..."
-                  className="w-full px-3 py-2 rounded-lg border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-bold text-white cursor-pointer"
-                  style={{ background: 'var(--primary)' }}
+                <div
+                  className="pt-3 border-t flex items-center justify-between text-xs"
+                  style={{ borderColor: 'var(--border)' }}
                 >
-                  Enviar Solicitud al Médico Ocupacional
-                </button>
+                  <span style={{ color: 'var(--muted-foreground)' }}>
+                    Recuerda asistir 10 minutos antes con tu cédula.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBookingOpen(false)
+                      setConfirmedInfo(null)
+                    }}
+                    className="px-4 py-2 rounded-lg font-medium text-white cursor-pointer"
+                    style={{ background: 'var(--primary)' }}
+                  >
+                    Cerrar
+                  </button>
+                </div>
               </div>
-            </form>
-          )}
+            ) : (
+              <form onSubmit={handleConfirmBooking} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      className="block font-medium mb-1.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      Motivo de la cita
+                    </label>
+                    <select
+                      value={reqCategory}
+                      onChange={e => setReqCategory(e.target.value as AppointmentCategory)}
+                      className="w-full px-3 py-2 rounded-lg border text-sm"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    >
+                      <option value="REVISION_EXAMENES">Revisión periódica de exámenes</option>
+                      <option value="EVALUACION_PERIODICA">Evaluación médica periódica</option>
+                      <option value="CONTROL_SEGUIMIENTO">Control de seguimiento</option>
+                      <option value="CONSULTA_MOLESTIA">Consulta médica por síntomas</option>
+                    </select>
+                  </div>
 
-          {myAppointments.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      className="block font-medium mb-1.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      Sede
+                    </label>
+                    <select
+                      value={reqBranch}
+                      onChange={e => setReqBranch(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border text-sm"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    >
+                      {clinicBranches.map(b => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {reqCategory === 'CONSULTA_MOLESTIA' && (
+                  <div>
+                    <label
+                      className="block font-medium mb-1.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      Describe brevemente tu molestia
+                    </label>
+                    <input
+                      required
+                      value={reqMotivo}
+                      onChange={e => setReqMotivo(e.target.value)}
+                      placeholder="Ej. Dolor lumbar, malestar general..."
+                      className="w-full px-3 py-2 rounded-lg border text-sm"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Fecha disponible
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                    {availableDates.map(d => {
+                      const sel = d.dateIso === activeDate
+                      return (
+                        <button
+                          key={d.dateIso}
+                          type="button"
+                          onClick={() => setReqDate(d.dateIso)}
+                          className="py-2 px-1 rounded-lg border text-center cursor-pointer"
+                          style={{
+                            background: sel ? 'var(--primary-soft)' : 'var(--background)',
+                            borderColor: sel ? 'var(--primary)' : 'var(--border)',
+                            color: sel ? 'var(--primary)' : 'var(--foreground)',
+                            fontWeight: sel ? 600 : 400,
+                          }}
+                        >
+                          <span className="block text-[11px] opacity-75">{d.shortDay}</span>
+                          <span className="block text-xs mt-0.5">
+                            {d.dayNum} {d.monthShort}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Horario disponible
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                    {dailySlots.map(slot => {
+                      const busy = occupiedSlots.has(slot)
+                      const sel = !busy && slot === activeSlot
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setReqTime(slot)}
+                          className={`py-2 rounded-lg border mono text-xs font-medium ${
+                            busy ? 'opacity-35 line-through cursor-not-allowed' : 'cursor-pointer'
+                          }`}
+                          style={{
+                            background: sel ? 'var(--primary)' : 'var(--background)',
+                            borderColor: sel ? 'var(--primary)' : 'var(--border)',
+                            color: sel ? 'var(--primary-foreground)' : 'var(--foreground)',
+                          }}
+                        >
+                          {slot}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setBookingOpen(false)}
+                    className="px-4 py-2 rounded-lg border font-medium cursor-pointer"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-lg font-medium text-white cursor-pointer"
+                    style={{ background: 'var(--primary)' }}
+                  >
+                    Confirmar cita
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
+        {/* Mis Citas */}
+        {myAppointments.length > 0 && (
+          <section className="space-y-2.5">
+            <h2 className="text-sm font-semibold">Mis citas médicas</h2>
+            <div
+              className="rounded-xl border divide-y overflow-hidden"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            >
               {myAppointments.map(appt => (
                 <div
                   key={appt.id}
-                  className="rounded-xl border p-3.5 text-xs flex items-start justify-between gap-2"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  style={{ borderColor: 'var(--border)' }}
                 >
                   <div>
-                    <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
-                      {appt.folio}
-                    </span>{' '}
-                    · <span className="mono">{appt.date} {appt.time}</span>
-                    <p className="font-bold mt-0.5">{appt.motivoMolestia}</p>
+                    <p className="font-medium text-sm">
+                      {appt.date} · {appt.time}
+                    </p>
+                    <p style={{ color: 'var(--muted-foreground)' }}>
+                      {appt.motivoMolestia} · {appt.branch}
+                    </p>
                   </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${appt.status === 'ATENDIDO' ? 'badge-apto' : 'badge-pendiente'
-                      }`}
-                  >
-                    {appt.status.replace(/_/g, ' ')}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          appt.status === 'ATENDIDO' ? 'bg-emerald-500' : 'bg-blue-600'
+                        }`}
+                      />
+                      <span>{appt.status === 'ATENDIDO' ? 'Atendida' : 'Confirmada'}</span>
+                    </span>
+                    {appt.status !== 'ATENDIDO' && (
+                      <button
+                        type="button"
+                        onClick={() => openReschedule(appt)}
+                        className="px-3 py-1.5 rounded-lg border font-medium cursor-pointer hover:bg-[var(--muted)]"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        Reprogramar
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* Certificates Section */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <FileCheck2 className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-            <h2 className="font-display text-lg font-bold">
-              Mis Certificados Médicos (Aptitud, Descanso y Atención)
-            </h2>
-          </div>
-
+        {/* Mis Certificados */}
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-semibold">Certificados médicos</h2>
           {certs.length === 0 ? (
             <div
-              className="rounded-xl border p-6 text-center text-sm"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+              className="rounded-xl border p-6 text-center text-xs"
+              style={{
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--muted-foreground)',
+              }}
             >
-              Aún no tienes certificados emitidos. Cuando el médico finalice tu evaluación o consulta
-              aparecerán aquí automáticamente.
+              Aún no registras certificados emitidos.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {certs.map(cert => {
                 const apt = APTITUDE_META[cert.aptitud]
                 const evalMeta = EVALUATION_TYPE_META[cert.evaluationType]
@@ -293,50 +576,40 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
                 return (
                   <div
                     key={cert.id}
-                    className="rounded-xl border p-4 space-y-3"
+                    className="rounded-xl border p-4 flex flex-col justify-between gap-3"
                     style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="mono text-[11px] font-bold" style={{ color: 'var(--primary)' }}>
-                          {cert.folio}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="mono" style={{ color: 'var(--muted-foreground)' }}>
+                          {cert.issueDate}
                         </span>
-                        <p className="text-sm font-bold mt-0.5">
-                          {isDescanso
-                            ? `Certificado de Descanso Médico (${cert.diasReposo ?? 1} día(s))`
-                            : isAtencion
-                              ? 'Certificado Médico de Atención'
-                              : evalMeta.label}
-                        </p>
-                        <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                          Emitido: {cert.issueDate} ·{' '}
-                          {isDescanso
-                            ? `Reposo: ${cert.reposoDesde ?? cert.issueDate} al ${cert.reposoHasta ?? cert.validUntil}`
-                            : `Vigente hasta: ${cert.validUntil}`}
-                        </p>
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          <span>
+                            {isDescanso ? 'Descanso médico' : isAtencion ? 'Atención' : apt.short}
+                          </span>
+                        </span>
                       </div>
-                      <span
-                        className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${isDescanso
-                            ? 'badge-observacion'
-                            : isAtencion
-                              ? 'badge-proceso'
-                              : apt.badgeClass
-                          }`}
-                      >
-                        {isDescanso ? 'DESCANSO' : isAtencion ? 'ATENCIÓN' : apt.label}
-                      </span>
+                      <p className="text-sm font-semibold">
+                        {isDescanso
+                          ? `Descanso médico (${cert.diasReposo ?? 1} día(s))`
+                          : isAtencion
+                            ? 'Certificado de atención'
+                            : evalMeta.label}
+                      </p>
+                      <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                        Vigente hasta {cert.validUntil}
+                      </p>
                     </div>
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
-                      {cert.recomendacionesEmpresa}
-                    </p>
                     <button
                       type="button"
                       onClick={() => setSelectedCert(cert)}
-                      className="w-full py-2 rounded-lg text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                      style={{ background: 'var(--primary)' }}
+                      className="w-full py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
+                      style={{ borderColor: 'var(--border)' }}
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      Ver / Descargar PDF Firmado (.p12)
+                      <span>Descargar PDF</span>
                     </button>
                   </div>
                 )
@@ -345,41 +618,35 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
           )}
         </section>
 
-        {/* Prescriptions Section */}
+        {/* Mis Recetas */}
         {consultations.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Pill className="w-5 h-5 text-teal-600" />
-              <h2 className="font-display text-lg font-bold">
-                Mis Recetas Médicas Electrónicas (.p12)
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <section className="space-y-2.5">
+            <h2 className="text-sm font-semibold">Recetas médicas</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {consultations.map(cons => (
                 <div
                   key={cons.id}
-                  className="rounded-xl border p-4 space-y-2 text-xs"
+                  className="rounded-xl border p-4 flex flex-col justify-between gap-3 text-xs"
                   style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="mono font-bold text-teal-600">
-                      {cons.prescriptionFolio || `RX-${cons.folio}`}
-                    </span>
-                    <span className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                      {cons.date}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-sm">{cons.especialidad}</span>
+                      <span className="mono" style={{ color: 'var(--muted-foreground)' }}>
+                        {cons.date}
+                      </span>
+                    </div>
+                    <p className="line-clamp-2" style={{ color: 'var(--muted-foreground)' }}>
+                      {cons.tratamientoReceta}
+                    </p>
                   </div>
-                  <p className="font-bold">{cons.especialidad}</p>
-                  <p className="line-clamp-2" style={{ color: 'var(--muted-foreground)' }}>
-                    {cons.tratamientoReceta}
-                  </p>
                   <button
                     type="button"
                     onClick={() => setSelectedRx(cons)}
-                    className="w-full py-2 rounded-lg text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2 rounded-lg border font-medium cursor-pointer hover:bg-[var(--muted)]"
+                    style={{ borderColor: 'var(--border)' }}
                   >
-                    <Pill className="w-3.5 h-3.5" />
-                    Abrir / Descargar Receta Firmada (.p12)
+                    Ver receta PDF
                   </button>
                 </div>
               ))}
@@ -387,91 +654,61 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
           </section>
         )}
 
-        {/* Exam Orders & Preparation */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <ClipboardList className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-            <h2 className="font-display text-lg font-bold">Mis Órdenes de Exámenes y Preparación</h2>
-          </div>
-
-          {orders.length === 0 ? (
-            <div
-              className="rounded-xl border p-6 text-center text-sm"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
-            >
-              No tienes órdenes de exámenes programadas actualmente.
-            </div>
-          ) : (
-            <div className="space-y-4">
+        {/* Órdenes de Exámenes e Indicaciones */}
+        {orders.length > 0 && (
+          <section className="space-y-2.5">
+            <h2 className="text-sm font-semibold">Exámenes e indicaciones</h2>
+            <div className="space-y-3">
               {orders.map(order => (
                 <div
                   key={order.id}
-                  className="rounded-xl border p-4 sm:p-5 space-y-3"
+                  className="rounded-xl border p-4 space-y-3"
                   style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="mono text-xs font-bold" style={{ color: 'var(--primary)' }}>
-                          {order.folio}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${EVALUATION_TYPE_META[order.evaluationType].badgeClass
-                            }`}
-                        >
-                          {EVALUATION_TYPE_META[order.evaluationType].short}
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold mt-1">{order.packageName}</p>
-                      <p className="text-xs flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                        <Calendar className="w-3.5 h-3.5" />
-                        Fecha: {order.scheduledDate} · {order.branch}
+                      <p className="text-sm font-semibold">{order.packageName}</p>
+                      <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                        {order.scheduledDate} · {order.branch}
                       </p>
                     </div>
-                    <span
-                      className={`text-[11px] font-bold px-3 py-1 rounded-full ${order.status === 'EVALUADO_CON_CERTIFICADO'
-                          ? 'badge-apto'
-                          : order.status === 'LISTO_PARA_MEDICO'
-                            ? 'badge-proceso'
-                            : 'badge-pendiente'
-                        }`}
-                    >
-                      {order.status.replace(/_/g, ' ')}
+                    <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                      {order.status === 'EVALUADO_CON_CERTIFICADO'
+                        ? 'Evaluado'
+                        : order.status === 'LISTO_PARA_MEDICO'
+                          ? 'Resultados listos'
+                          : 'Programado'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t text-xs"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
                     {order.items.map(item => {
                       const catalogItem = db.examCatalog.find(e => e.id === item.examId)
                       return (
                         <div
                           key={item.examId}
-                          className="rounded-lg border p-2.5 flex items-start gap-2.5 text-xs"
+                          className="rounded-lg border px-3 py-2 flex items-start justify-between gap-2"
                           style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
                         >
-                          {item.status === 'COMPLETADO' ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                          ) : (
-                            <Clock className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold">{item.examName}</p>
-                            {item.status === 'COMPLETADO' ? (
-                              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
-                                Completado · {item.resultValue || 'Validado'}
-                              </p>
-                            ) : (
-                              <p
-                                className="text-[11px] mt-0.5 flex items-start gap-1"
-                                style={{ color: 'var(--muted-foreground)' }}
-                              >
-                                {catalogItem?.fastingRequired && (
-                                  <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                                )}
-                                <span>{catalogItem?.preparation ?? 'Acudir con cédula original.'}</span>
-                              </p>
-                            )}
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{item.examName}</p>
+                            <p
+                              className="text-[11px] mt-0.5"
+                              style={{ color: 'var(--muted-foreground)' }}
+                            >
+                              {item.status === 'COMPLETADO'
+                                ? 'Resultado registrado'
+                                : catalogItem?.preparation ?? 'Asistir con cédula'}
+                            </p>
                           </div>
+                          <span
+                            className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                              item.status === 'COMPLETADO' ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
                         </div>
                       )
                     })}
@@ -479,8 +716,8 @@ export function CollaboratorPortal({ collaboratorId }: { collaboratorId: string 
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </main>
 
       {selectedCert && (

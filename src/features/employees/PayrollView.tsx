@@ -379,25 +379,21 @@ export function PayrollView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-2xl font-extrabold">Nómina</h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Nómina</h1>
             {activeCompany && (
               <span
-                className="text-xs font-bold px-2.5 py-1 rounded-full border"
+                className="text-xs font-medium px-2.5 py-0.5 rounded-md border"
                 style={{
-                  background: 'var(--primary-soft)',
-                  borderColor: 'rgba(0, 82, 155, 0.25)',
-                  color: 'var(--primary)',
+                  background: 'var(--card)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--muted-foreground)',
                 }}
               >
                 {getCompanyDisplayName(activeCompany)} · RUC {activeCompany.ruc}
               </span>
             )}
           </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Registro y gestión de datos de empleados activos y retirados, fechas de ingreso/salida y
-            carga masiva en Excel (.xlsx) o CSV.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -423,11 +419,11 @@ export function PayrollView({
               <button
                 type="button"
                 onClick={openUploadModal}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-                style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+                style={{ background: 'var(--primary)' }}
               >
                 <Upload className="w-3.5 h-3.5" />
-                Subir Nómina (Excel / CSV)
+                Importar Excel / CSV
               </button>
               <button
                 type="button"

@@ -88,13 +88,9 @@ export function AuditComplianceView() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">
-            Cumplimiento MSP y Auditoría SSO
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Auditoría y cumplimiento
           </h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Reporte estadístico anonimizado ({MSP_AGREEMENT_LABEL}), siniestralidad, ausentismo,
-            control de escaneos y respaldo completo.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

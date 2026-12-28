@@ -146,102 +146,89 @@ export function DayOneAntecedentsBanner({
 
   return (
     <div
-      className={`rounded-xl border ${compact ? 'p-3' : 'p-4'} space-y-2 text-xs`}
+      className={`rounded-lg border ${compact ? 'p-3' : 'p-3.5'} space-y-2.5 text-xs`}
       style={{
-        background: 'var(--primary-soft)',
-        borderColor: 'rgba(0, 82, 155, 0.28)',
+        background: 'var(--background)',
+        borderColor: 'var(--border)',
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span
-          className="text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5"
-          style={{ color: 'var(--primary)' }}
-        >
-          <HeartPulse className="w-3.5 h-3.5" />
-          Antecedentes Clínicos desde el 1er Día de Ingreso ({collaborator.fechaIngresoEmpresa || 'N/D'})
-        </span>
-        <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-          <span className="px-2 py-0.5 rounded-full badge-pendiente">
-            Sangre: {collaborator.tipoSangre}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium">Antecedentes base</span>
+          <span style={{ color: 'var(--muted-foreground)' }}>
+            · Grupo {collaborator.tipoSangre} · Alergias: {collaborator.alergias || 'Ninguna'}
           </span>
-          <span className="px-2 py-0.5 rounded-full badge-observacion">
-            Alergias: {collaborator.alergias || 'Ninguna'}
-          </span>
-          <span className="px-2 py-0.5 rounded-full badge-neutro">
-            {evaluations.length} FEMO · {accidentsCount} Acc. · {vaccinesCount} Vac. ·{' '}
-            {consultationsCount} Cons.
-          </span>
-          {latestDetailedFemo && (
-            <button
-              type="button"
-              onClick={() => setShowFull(v => !v)}
-              className="px-2 py-0.5 rounded-full border cursor-pointer"
-              style={{ borderColor: 'var(--primary)', color: 'var(--primary)', background: 'var(--card)' }}
-            >
-              {showFull ? 'Ocultar detalle' : 'Ver antecedentes completos'}
-            </button>
-          )}
         </div>
+        {latestDetailedFemo && (
+          <button
+            type="button"
+            onClick={() => setShowFull(v => !v)}
+            className="text-xs font-medium cursor-pointer hover:underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            {showFull ? 'Ocultar detalle' : 'Ver antecedentes completos'}
+          </button>
+        )}
       </div>
 
       {showFull && latestDetailedFemo && (
-        <div className="space-y-1.5">
-          <p className="text-[10px] font-bold" style={{ color: 'var(--muted-foreground)' }}>
-            Registrados en {latestDetailedFemo.folio} · {latestDetailedFemo.evaluationDate}
+        <div className="space-y-1.5 pt-1">
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Última actualización: {latestDetailedFemo.evaluationDate} ({latestDetailedFemo.folio})
           </p>
           <Hcu077AntecedentsDetail femo={latestDetailedFemo} collaborator={collaborator} />
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
         <div
-          className="rounded-lg border px-2.5 py-1.5"
+          className="rounded-lg border px-3 py-2"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <p className="text-[9px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Ant. Clínicos (Día 1)
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Clínicos
           </p>
-          <p className="font-semibold line-clamp-2">
-            {dayOneFemo?.antecedentesClinicos ?? 'Sin patologías crónicas registradas en ingreso.'}
+          <p className="font-medium line-clamp-2 mt-0.5">
+            {dayOneFemo?.antecedentesClinicos ?? 'Sin patologías crónicas registradas.'}
           </p>
         </div>
         <div
-          className="rounded-lg border px-2.5 py-1.5"
+          className="rounded-lg border px-3 py-2"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <p className="text-[9px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Ant. Quirúrgicos / Familiares
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Quirúrgicos y familiares
           </p>
-          <p className="font-semibold line-clamp-2">
+          <p className="font-medium line-clamp-2 mt-0.5">
             {dayOneFemo
               ? `Qx: ${dayOneFemo.antecedentesQuirurgicos} · Fam: ${dayOneFemo.antecedentesFamiliares}`
-              : 'Sin antecedentes quirúrgicos ni familiares reportados.'}
+              : 'Sin antecedentes quirúrgicos ni familiares.'}
           </p>
         </div>
         <div
-          className="rounded-lg border px-2.5 py-1.5"
+          className="rounded-lg border px-3 py-2"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <p className="text-[9px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Hábitos y Medicación Habitual
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Hábitos y medicación
           </p>
-          <p className="font-semibold line-clamp-2">
+          <p className="font-medium line-clamp-2 mt-0.5">
             {dayOneFemo
               ? `Tabaco: ${dayOneFemo.habitosToxicos.tabaco} · Med: ${dayOneFemo.medicacionHabitual}`
               : 'Sin medicación habitual registrada.'}
           </p>
         </div>
         <div
-          className="rounded-lg border px-2.5 py-1.5"
+          className="rounded-lg border px-3 py-2"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <p className="text-[9px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Accidentes / Enf. Previas (Día 1)
+          <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+            Ocupacionales previos
           </p>
-          <p className="font-semibold line-clamp-2">
+          <p className="font-medium line-clamp-2 mt-0.5">
             {dayOneFemo
               ? `${dayOneFemo.accidentesLaboralesPrevios} · ${dayOneFemo.enfermedadesProfesionalesPrevias}`
-              : 'Sin accidentes ni enfermedades ocupacionales previas.'}
+              : 'Sin accidentes ni enfermedades previas.'}
           </p>
         </div>
       </div>

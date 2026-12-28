@@ -243,114 +243,92 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">Usuarios y Roles (RBAC)</h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Crea y modifica roles (permisos de módulos del menú) y administra las cuentas de
-            usuarios multi-empresa.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Usuarios y roles</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={openNewRoleModal}
-            className="px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
             style={{
               background: 'var(--card)',
-              borderColor: 'var(--primary)',
-              color: 'var(--primary)',
+              borderColor: 'var(--border)',
+              color: 'var(--foreground)',
             }}
           >
-            <Shield className="w-4 h-4" />
-            + Crear Nuevo Rol
+            <Shield className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
+            Nuevo rol
           </button>
           <button
             type="button"
             onClick={openNewUser}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
             style={{ background: 'var(--primary)' }}
           >
-            <Plus className="w-4 h-4" />
-            Crear Usuario / Admin Empresa
+            <Plus className="w-3.5 h-3.5" />
+            Nuevo usuario
           </button>
         </div>
       </div>
 
-      {/* Roles Matrix Cards (Editable & Deletable!) */}
+      {/* Roles Cards (Clean & Sober) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {rolesCatalog.map(roleDef => {
           const count = db.users.filter(u => u.role === roleDef.id).length
           return (
             <div
               key={roleDef.id}
-              className="rounded-xl border p-3.5 flex flex-col justify-between gap-2.5"
-              style={{ background: roleDef.bg, borderColor: roleDef.border }}
+              className="rounded-xl border p-4 flex flex-col justify-between gap-3"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-1">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{roleDef.label}</span>
                   <span
-                    className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider"
-                    style={{ color: roleDef.color }}
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    {roleDef.shortLabel}
-                  </span>
-                  <span
-                    className="mono text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-white/70 dark:bg-slate-900/50"
-                    style={{ color: roleDef.color }}
+                    className="mono text-xs"
+                    style={{ color: 'var(--muted-foreground)' }}
                   >
                     {count} usr.
                   </span>
                 </div>
-                <p className="text-xs font-extrabold leading-tight" style={{ color: roleDef.color }}>
-                  {roleDef.label}
-                </p>
-                <p className="text-[11px] leading-snug opacity-85" style={{ color: roleDef.color }}>
+                <p className="text-xs leading-snug" style={{ color: 'var(--muted-foreground)' }}>
                   {roleDef.desc}
                 </p>
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {roleDef.modules.map(modId => {
-                    const modMeta = APP_MODULES_CATALOG.find(m => m.id === modId)
-                    return (
-                      <span
-                        key={modId}
-                        className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/75 dark:bg-slate-900/60"
-                        style={{ color: roleDef.color }}
-                      >
-                        {modMeta?.label.split(' ')[0] ?? modId}
-                      </span>
-                    )
-                  })}
-                </div>
               </div>
 
               <div
-                className="flex items-center justify-between gap-1.5 pt-2 border-t"
-                style={{ borderColor: roleDef.border }}
+                className="flex items-center justify-between gap-2 pt-2.5 border-t text-xs"
+                style={{ borderColor: 'var(--border)' }}
               >
-                <button
-                  type="button"
-                  onClick={() => openEditRoleModal(roleDef)}
-                  className="flex-1 py-1 px-2 rounded-lg text-[10px] font-bold bg-white/85 dark:bg-slate-900/75 hover:bg-white flex items-center justify-center gap-1 cursor-pointer"
-                  style={{ color: roleDef.color }}
-                  title="Modificar nombre, descripción y permisos de módulos de este rol"
-                >
-                  <Edit3 className="w-3 h-3" />
-                  Modificar Rol
-                </button>
-                {!roleDef.isSystem && (
+                <span style={{ color: 'var(--muted-foreground)' }}>
+                  {roleDef.modules.length} módulos
+                </span>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`¿Eliminar el rol "${roleDef.label}"?`)) {
-                        deleteRole(roleDef.id)
-                      }
-                    }}
-                    className="p-1 rounded-lg bg-white/85 text-red-600 hover:bg-red-50 cursor-pointer"
-                    title="Eliminar rol personalizado"
+                    onClick={() => openEditRoleModal(roleDef)}
+                    className="px-2.5 py-1 rounded-lg border font-medium flex items-center gap-1 cursor-pointer hover:bg-[var(--muted)]"
+                    style={{ borderColor: 'var(--border)' }}
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Edit3 className="w-3 h-3" />
+                    Permisos
                   </button>
-                )}
+                  {!roleDef.isSystem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`¿Eliminar el rol "${roleDef.label}"?`)) {
+                          deleteRole(roleDef.id)
+                        }
+                      }}
+                      className="p-1 rounded-lg border text-red-600 hover:bg-red-500/10 cursor-pointer"
+                      style={{ borderColor: 'var(--border)' }}
+                      title="Eliminar rol personalizado"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )

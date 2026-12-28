@@ -181,12 +181,12 @@ const HCU_FORMS: Record<
       diagnostico: 'M', aptitud: 'N', recomendaciones: 'O', profesional: 'P', firma: 'Q',
     },
     tabs: {
-      ab: 'A–B · Datos y motivo',
-      ce: 'C–E · Antecedentes',
-      fi: 'F–I · Riesgos y enfermedad actual',
-      jk: 'J–K · Signos vitales y examen físico',
-      lm: 'L–M · Exámenes y diagnóstico',
-      nq: 'N–Q · Aptitud y firma',
+      ab: '1. Puesto y motivo',
+      ce: '2. Antecedentes',
+      fi: '3. Riesgos y síntomas',
+      jk: '4. Signos y examen físico',
+      lm: '5. Exámenes y diagnóstico',
+      nq: '6. Aptitud y cierre',
     },
   },
   PERIODICO: {
@@ -198,12 +198,12 @@ const HCU_FORMS: Record<
       aptitud: 'L', recomendaciones: 'M', profesional: 'N', firma: 'O',
     },
     tabs: {
-      ab: 'A–B · Datos y motivo',
-      ce: 'C–D · Antecedentes',
-      fi: 'E–G · Riesgos, enfermedad actual y revisión',
-      jk: 'H–I · Signos vitales y examen físico',
-      lm: 'J–K · Exámenes y diagnóstico',
-      nq: 'L–O · Aptitud y firma',
+      ab: '1. Puesto y motivo',
+      ce: '2. Antecedentes',
+      fi: '3. Riesgos y síntomas',
+      jk: '4. Signos y examen físico',
+      lm: '5. Exámenes y diagnóstico',
+      nq: '6. Aptitud y cierre',
     },
   },
   REINTEGRO: {
@@ -214,11 +214,11 @@ const HCU_FORMS: Record<
       diagnostico: 'G', aptitud: 'H', recomendaciones: 'I', profesional: 'J', firma: 'K',
     },
     tabs: {
-      ab: 'A–B · Datos y condición de reintegro',
-      fi: 'C · Enfermedad actual',
-      jk: 'D–E · Signos vitales y examen físico',
-      lm: 'F–G · Exámenes y diagnóstico',
-      nq: 'H–K · Aptitud y firma',
+      ab: '1. Puesto y reintegro',
+      fi: '2. Enfermedad actual',
+      jk: '3. Signos y examen físico',
+      lm: '4. Exámenes y diagnóstico',
+      nq: '5. Aptitud y cierre',
     },
   },
   RETIRO: {
@@ -230,12 +230,12 @@ const HCU_FORMS: Record<
       firma: 'J',
     },
     tabs: {
-      ab: 'A · Datos de la empresa y usuario',
-      fi: 'A · Factores de riesgo',
-      ce: 'B · Antecedentes',
-      jk: 'C–D · Signos vitales y examen físico',
-      lm: 'E–F · Exámenes y diagnóstico',
-      nq: 'G–J · Evaluación de retiro y firma',
+      ab: '1. Puesto y egreso',
+      fi: '2. Factores de riesgo',
+      ce: '3. Antecedentes',
+      jk: '4. Signos y examen físico',
+      lm: '5. Exámenes y diagnóstico',
+      nq: '6. Evaluación y cierre',
     },
   },
 }
@@ -449,7 +449,8 @@ export function FemoFormModal({
   onCertificateEmitted,
   onFemoSaved,
 }: Props) {
-  const { db, saveFemoEvaluation, notify } = useApp()
+  const { db, saveFemoEvaluation, schedulingConfig, notify } = useApp()
+  const [showDemographics, setShowDemographics] = useState(false)
 
   // Arrastra antecedentes, exámenes recientes, accidentes y antropometría del colaborador
   const carryover = collectCollaboratorCarryoverProfile(collaborator, db)
@@ -623,7 +624,11 @@ export function FemoFormModal({
     existingFemo?.eppRecomendado ?? latestPreviousFemo?.eppRecomendado ?? [],
   )
   const [periodicidadControlMeses, setPeriodicidadControlMeses] = useState(
-    existingFemo?.periodicidadControlMeses ?? 12,
+    existingFemo?.periodicidadControlMeses ??
+      Math.max(1, Math.round((schedulingConfig.defaultReviewCycleDays || 180) / 30)),
+  )
+  const [proximoControlDias, setProximoControlDias] = useState(
+    existingFemo?.proximoControlDias ?? schedulingConfig.defaultReviewCycleDays ?? 180,
   )
   const [consentimientoTitular, setConsentimientoTitular] = useState(
     existingFemo?.consentimientoTitular ?? true,
@@ -970,6 +975,7 @@ export function FemoFormModal({
       recomendaciones,
       eppRecomendado,
       periodicidadControlMeses,
+      proximoControlDias,
       consentimientoTitular,
       acuerdoConfidencialidad,
       medicoNombre: currentUser.name,
@@ -1024,44 +1030,45 @@ export function FemoFormModal({
         className="w-full max-w-6xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[95vh]"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
-        {/* Encabezado */}
+        {/* Encabezado limpio */}
         <div
-          className="px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3"
-          style={{ background: 'linear-gradient(135deg, #1a2965 0%, #273E97 100%)' }}
+          className="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              <Stethoscope className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-widest text-blue-100 font-bold">
-                {MSP_AGREEMENT_LABEL} · Formato {form.code} {form.title}
-              </p>
-              <h2 className="font-display text-base sm:text-lg font-extrabold leading-tight truncate">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-semibold leading-tight truncate">
                 {collaborator.nombres} {collaborator.apellidos}
               </h2>
-              {latestPreviousFemo && (
-                <p className="text-[11px] text-orange-200 font-semibold mt-0.5">
-                  Antecedentes precargados de {latestPreviousFemo.folio} ({latestPreviousFemo.evaluationDate})
-                </p>
-              )}
+              <span className="mono text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                HC {collaborator.cedula}
+              </span>
+              <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                · {calculateAge(collaborator.fechaNacimiento)} años · {collaborator.tipoSangre}
+              </span>
             </div>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+              {form.title} ({form.code}) · {company.nombreComercial?.trim() || company.razonSocial}
+            </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-extrabold uppercase">
-              {EVALUATION_TYPE_META[evaluationType].short}
-            </span>
             <input
               type="date"
               value={evaluationDate}
               onChange={e => setEvaluationDate(e.target.value)}
-              className="px-2 py-1 rounded-lg text-[11px] mono bg-white/15 border border-white/20 text-white"
+              className="px-2.5 py-1.5 rounded-lg text-xs mono border"
+              style={{
+                background: 'var(--background)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
+              }}
               title="Fecha de la evaluación"
             />
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              className="p-1.5 rounded-lg border cursor-pointer hover:bg-[var(--muted)]"
+              style={{ borderColor: 'var(--border)' }}
               aria-label="Cerrar"
             >
               <X className="w-4 h-4" />
@@ -1071,8 +1078,8 @@ export function FemoFormModal({
 
         {/* Pestañas por secciones del formulario */}
         <div
-          className="px-4 py-2.5 border-b flex gap-1.5 overflow-x-auto"
-          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          className="px-5 py-2.5 border-b flex gap-1.5 overflow-x-auto"
+          style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
         >
           {sections.map(tab => {
             const active = activeSection === tab.id
@@ -1081,14 +1088,15 @@ export function FemoFormModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1.5"
                 style={{
-                  background: active ? 'var(--primary)' : 'var(--muted)',
-                  color: active ? '#ffffff' : 'var(--foreground)',
+                  background: active ? 'var(--primary)' : 'var(--card)',
+                  color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
+                  border: `1px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
                 }}
               >
                 {tab.label}
-                {tab.alert && <span className="w-2 h-2 rounded-full" style={{ background: 'var(--accent)' }} />}
+                {tab.alert && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
               </button>
             )
           })}
@@ -1113,72 +1121,78 @@ export function FemoFormModal({
           {activeSection === 'ab' && (
             <>
               <section className="space-y-3">
-                <SectionHeader
-                  letter={L.datos}
-                  title="Datos del establecimiento, empresa y usuario"
-                  hint="Los datos grises vienen de la nómina"
-                />
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
-                  <ReadOnly label="Empresa" value={company.razonSocial} className="col-span-2" />
-                  <ReadOnly label="RUC" value={company.ruc} mono />
-                  <ReadOnly
-                    label="Actividad económica"
-                    value={companyActivityEntry?.name ?? company.ciiu}
-                    className="col-span-2 md:col-span-1"
-                  />
-                  <ReadOnly label="Establecimiento de salud" value={`Centro Médico CERO · ${CERO_CLINIC_INFO.city}`} />
-                  <ReadOnly label="N.° historia clínica" value={collaborator.cedula} mono />
-                  <ReadOnly label="Primer apellido" value={apellidos[0] ?? ''} />
-                  <ReadOnly label="Segundo apellido" value={apellidos.slice(1).join(' ')} />
-                  <ReadOnly label="Primer nombre" value={nombres[0] ?? ''} />
-                  <ReadOnly label="Segundo nombre" value={nombres.slice(1).join(' ')} />
-                  <ReadOnly label="Sexo" value={collaborator.sexo === 'M' ? 'Masculino' : 'Femenino'} />
-                  <ReadOnly label="Edad (años)" value={String(calculateAge(collaborator.fechaNacimiento))} mono />
-                  <ReadOnly label="Grupo sanguíneo" value={collaborator.tipoSangre} />
-                  <Field label="Religión">
-                    <Select value={h.religion} onChange={v => patchH({ religion: v })} options={HCU077_RELIGIONES} />
-                  </Field>
-                  <Field label="Lateralidad">
-                    <Select value={h.lateralidad} onChange={v => patchH({ lateralidad: v })} options={HCU077_LATERALIDAD} />
-                  </Field>
-                  <Field label="Orientación sexual">
-                    <Select
-                      value={h.orientacionSexual}
-                      onChange={v => patchH({ orientacionSexual: v })}
-                      options={HCU077_ORIENTACION}
-                    />
-                  </Field>
-                  <Field label="Identidad de género">
-                    <Select
-                      value={h.identidadGenero}
-                      onChange={v => patchH({ identidadGenero: v })}
-                      options={HCU077_IDENTIDAD}
-                    />
-                  </Field>
-                  <Field label="Discapacidad">
-                    <SiNoToggle
-                      value={h.discapacidad.tiene}
-                      onChange={v => patchH({ discapacidad: { ...h.discapacidad, tiene: v } })}
-                    />
-                  </Field>
-                  {h.discapacidad.tiene === 'SI' && (
-                    <>
-                      <Field label="Tipo de discapacidad">
-                        <TextInput
-                          value={h.discapacidad.tipo}
-                          onChange={v => patchH({ discapacidad: { ...h.discapacidad, tipo: v } })}
-                        />
-                      </Field>
-                      <Field label="Porcentaje (%)">
-                        <TextInput
-                          type="number"
-                          value={h.discapacidad.porcentaje}
-                          onChange={v => patchH({ discapacidad: { ...h.discapacidad, porcentaje: v } })}
-                        />
-                      </Field>
-                    </>
-                  )}
+                <div
+                  className="rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                    <strong style={{ color: 'var(--foreground)' }}>{company.razonSocial}</strong>{' '}
+                    (RUC {company.ruc}) · {collaborator.sexo === 'M' ? 'Masculino' : 'Femenino'} ·{' '}
+                    Área: {collaborator.area}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDemographics(v => !v)}
+                    className="text-xs font-medium cursor-pointer hover:underline"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    {showDemographics
+                      ? 'Ocultar datos complementarios'
+                      : 'Editar datos demográficos (lateralidad, discapacidad...)'}
+                  </button>
                 </div>
+
+                {showDemographics && (
+                  <div
+                    className="grid grid-cols-2 md:grid-cols-5 gap-2.5 p-3 rounded-lg border"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  >
+                    <Field label="Religión">
+                      <Select value={h.religion} onChange={v => patchH({ religion: v })} options={HCU077_RELIGIONES} />
+                    </Field>
+                    <Field label="Lateralidad">
+                      <Select value={h.lateralidad} onChange={v => patchH({ lateralidad: v })} options={HCU077_LATERALIDAD} />
+                    </Field>
+                    <Field label="Orientación sexual">
+                      <Select
+                        value={h.orientacionSexual}
+                        onChange={v => patchH({ orientacionSexual: v })}
+                        options={HCU077_ORIENTACION}
+                      />
+                    </Field>
+                    <Field label="Identidad de género">
+                      <Select
+                        value={h.identidadGenero}
+                        onChange={v => patchH({ identidadGenero: v })}
+                        options={HCU077_IDENTIDAD}
+                      />
+                    </Field>
+                    <Field label="Discapacidad">
+                      <SiNoToggle
+                        value={h.discapacidad.tiene}
+                        onChange={v => patchH({ discapacidad: { ...h.discapacidad, tiene: v } })}
+                      />
+                    </Field>
+                    {h.discapacidad.tiene === 'SI' && (
+                      <>
+                        <Field label="Tipo de discapacidad">
+                          <TextInput
+                            value={h.discapacidad.tipo}
+                            onChange={v => patchH({ discapacidad: { ...h.discapacidad, tipo: v } })}
+                          />
+                        </Field>
+                        <Field label="Porcentaje (%)">
+                          <TextInput
+                            type="number"
+                            value={h.discapacidad.porcentaje}
+                            onChange={v => patchH({ discapacidad: { ...h.discapacidad, porcentaje: v } })}
+                          />
+                        </Field>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
                   {(isIngreso || isRetiro) && (
                     <Field label={isRetiro ? 'Fecha de inicio de labores' : 'Fecha de ingreso al trabajo'}>
@@ -2224,21 +2238,44 @@ export function FemoFormModal({
               )}
 
               <section className="space-y-3">
-                <SectionHeader letter={L.recomendaciones} title="Recomendaciones y/o tratamiento" hint="Lo escribe el médico" />
-                <TextArea
-                  value={recomendaciones}
-                  onChange={setRecomendaciones}
-                  rows={3}
-                  placeholder="Indicaciones, tratamiento, medidas preventivas y controles"
-                />
-                <p
-                  className="text-[10.5px] italic px-3 py-2 rounded-lg"
-                  style={{ background: 'var(--muted)', color: 'var(--muted-foreground)' }}
-                >
-                  {isRetiro
-                    ? '“Certifico que lo anteriormente expresado en relación a mi estado de salud es verdad. Se me ha informado mi estado actual de salud y las recomendaciones pertinentes.”'
-                    : '“Certifico que lo anteriormente expresado en relación a mi estado de salud es verdad. Se me ha informado las medidas preventivas a tomar para disminuir o mitigar los riesgos relacionados con mi actividad laboral.”'}
-                </p>
+                <SectionHeader letter={L.recomendaciones} title="Recomendaciones, tratamiento y próximo control" />
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div className="md:col-span-3">
+                    <Field label="Indicaciones médicas y preventivas">
+                      <TextArea
+                        value={recomendaciones}
+                        onChange={setRecomendaciones}
+                        rows={3}
+                        placeholder="Indicaciones, tratamiento, medidas preventivas y controles"
+                      />
+                    </Field>
+                  </div>
+                  <div>
+                    <Field label="Próxima revisión (acuerdo en días)">
+                      <select
+                        value={String(proximoControlDias)}
+                        onChange={e => {
+                          const days = Number(e.target.value) || 180
+                          setProximoControlDias(days)
+                          setPeriodicidadControlMeses(Math.max(1, Math.round(days / 30)))
+                        }}
+                        className={inputCls}
+                        style={fieldStyle}
+                      >
+                        <option value="15">En 15 días</option>
+                        <option value="30">En 30 días</option>
+                        <option value="90">En 90 días</option>
+                        <option value="180">En 180 días</option>
+                        <option value="365">En 365 días</option>
+                        {![15, 30, 90, 180, 365].includes(proximoControlDias) && (
+                          <option value={String(proximoControlDias)}>
+                            En {proximoControlDias} días
+                          </option>
+                        )}
+                      </select>
+                    </Field>
+                  </div>
+                </div>
               </section>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -2383,8 +2420,8 @@ export function FemoFormModal({
                 type="button"
                 disabled={missing.length > 0}
                 onClick={() => handleSubmit('EMITIDO')}
-                className="px-5 py-2 rounded-xl text-xs font-extrabold text-white flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{ background: 'var(--accent)' }}
+                className="px-5 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: 'var(--primary)' }}
               >
                 {requiresAptitudeStep ? <FileCheck2 className="w-4 h-4" /> : <ClipboardCheck className="w-4 h-4" />}
                 {requiresAptitudeStep

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Award,
+  Bell,
   Building2,
   Calendar,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   Heart,
   Home,
   LogOut,
+  Mail,
   Menu,
   Moon,
   Search,
@@ -29,6 +31,7 @@ import {
   getAllowedCompaniesForUser,
   getCompanyDisplayName,
   getRoleMeta,
+  isMedicalRole,
 } from '@/domain/catalogs'
 import type { AppModuleId } from '@/domain/types'
 import { UsersRolesView } from '@/features/users/UsersRolesView'
@@ -98,6 +101,7 @@ export default function App() {
   const [focusedCompanyId, setFocusedCompanyId] = useState<string | undefined>(undefined)
   const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [payrollMenuOpen, setPayrollMenuOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
 
   // Ctrl+K shortcut for global quick search
   useEffect(() => {
@@ -110,6 +114,7 @@ export default function App() {
       if (e.key === 'Escape') {
         setSearchFocused(false)
         setProfileMenuOpen(false)
+        setNotificationsOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -144,6 +149,19 @@ export default function App() {
       allowedCompanyIdSet.has(a.companyId) &&
       (a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'),
   ).length
+
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const todayDoctorAppointments = useMemo(() => {
+    if (!currentUser) return []
+    return (db.appointments ?? [])
+      .filter(
+        a =>
+          a.date === todayIso &&
+          a.status !== 'CANCELADA' &&
+          allowedCompanyIdSet.has(a.companyId),
+      )
+      .sort((a, b) => a.time.localeCompare(b.time))
+  }, [db.appointments, todayIso, allowedCompanyIdSet, currentUser])
 
   const navItems = useMemo<NavItem[]>(() => {
     const all: NavItem[] = [
@@ -484,36 +502,27 @@ export default function App() {
           })}
         </nav>
 
-        {/* Clean Sidebar Footer (matches Image 3) */}
-        <div className="p-3 border-t space-y-2.5" style={{ borderColor: 'var(--border)' }}>
+        {/* Clean Sidebar Footer */}
+        <div className="p-3 border-t" style={{ borderColor: 'var(--border)' }}>
           {firstDemoCol && (
             <button
               type="button"
               onClick={() => loginCollaborator(firstDemoCol.id)}
-              className="w-full px-2.5 py-2 rounded-xl border text-[13px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors hover:border-[#273E97]"
+              className="w-full px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--muted)]"
               style={{
                 background: 'var(--background)',
                 borderColor: 'var(--border)',
                 color: 'var(--foreground)',
               }}
-              title="Vista previa del portal que ven los colaboradores al entrar con su cédula"
+              title="Vista del portal del colaborador"
             >
-              <span className="flex items-center gap-2.5 text-left leading-tight">
-                <span
-                  className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0"
-                  style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                >
-                  <User className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
-                </span>
+              <span className="flex items-center gap-2 text-left">
+                <User className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
                 <span>Portal del colaborador</span>
               </span>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
             </button>
           )}
-          <div className="px-2 flex items-center gap-2 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-            <span className="truncate">Modo demostración local</span>
-          </div>
         </div>
       </aside>
 
@@ -630,17 +639,153 @@ export default function App() {
               href={CERO_CLINIC_INFO.resultsPortal}
               target="_blank"
               rel="noreferrer"
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors hover:opacity-90"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:bg-[var(--muted)]"
               style={{
-                background: 'var(--accent-soft)',
-                borderColor: 'rgba(224, 111, 28, 0.30)',
-                color: 'var(--accent)',
+                background: 'var(--card)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
               }}
-              title="Portal de resultados en línea de Centro Médico CERO"
+              title="Portal de resultados en línea"
             >
-              <span>Resultados CERO</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Resultados</span>
+              <ExternalLink className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
             </a>
+
+            {(currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)) &&
+              (db.schedulingConfig?.inAppDoctorAlerts ?? true) && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsOpen(v => !v)}
+                    className="relative p-2 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--muted)]"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                    title="Agenda y notificaciones del día"
+                    aria-label="Notificaciones de agenda del día"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {todayDoctorAppointments.filter(a => a.status !== 'ATENDIDO').length > 0 && (
+                      <span
+                        className="w-2 h-2 rounded-full absolute top-1.5 right-1.5"
+                        style={{ background: 'var(--primary)' }}
+                      />
+                    )}
+                  </button>
+
+                  {notificationsOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setNotificationsOpen(false)}
+                      />
+                      <div
+                        className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border shadow-xl z-50 overflow-hidden"
+                        style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                      >
+                        <div
+                          className="px-4 py-3 border-b flex items-center justify-between gap-2"
+                          style={{ borderColor: 'var(--border)' }}
+                        >
+                          <div>
+                            <p className="text-xs font-semibold">Pacientes programados hoy</p>
+                            <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                              {todayDoctorAppointments.length} atención(es) en agenda ({todayIso})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveView('appointments')
+                              setNotificationsOpen(false)
+                            }}
+                            className="text-xs font-medium cursor-pointer hover:underline"
+                            style={{ color: 'var(--primary)' }}
+                          >
+                            Ver agenda
+                          </button>
+                        </div>
+
+                        <div className="max-h-64 overflow-y-auto divide-y" style={{ borderColor: 'var(--border)' }}>
+                          {todayDoctorAppointments.length === 0 ? (
+                            <p
+                              className="px-4 py-5 text-xs text-center"
+                              style={{ color: 'var(--muted-foreground)' }}
+                            >
+                              No hay citas programadas para hoy.
+                            </p>
+                          ) : (
+                            todayDoctorAppointments.map(appt => {
+                              const col = db.collaborators.find(c => c.id === appt.collaboratorId)
+                              const comp = db.companies.find(c => c.id === appt.companyId)
+                              return (
+                                <button
+                                  key={appt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setFocusedCompanyId(appt.companyId)
+                                    setActiveView('appointments')
+                                    setNotificationsOpen(false)
+                                  }}
+                                  className="w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--muted)]"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <span className="mono text-xs font-semibold shrink-0">
+                                      {appt.time}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-medium truncate">
+                                        {col ? `${col.nombres} ${col.apellidos}` : appt.folio}
+                                      </p>
+                                      <p
+                                        className="text-[11px] truncate"
+                                        style={{ color: 'var(--muted-foreground)' }}
+                                      >
+                                        {appt.motivoMolestia} · {getCompanyDisplayName(comp)}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                      appt.status === 'ATENDIDO' ? 'bg-emerald-500' : 'bg-blue-600'
+                                    }`}
+                                  />
+                                </button>
+                              )
+                            })
+                          )}
+                        </div>
+
+                        <div
+                          className="px-4 py-2.5 border-t flex items-center justify-between gap-2 text-[11px]"
+                          style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+                        >
+                          <span style={{ color: 'var(--muted-foreground)' }}>
+                            {(db.schedulingConfig?.dailyEmailToDoctor ?? true)
+                              ? `Resumen por correo activo (${db.schedulingConfig?.dailyEmailTime ?? '07:00'})`
+                              : 'Resumen por correo desactivado'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const subject = `Agenda médica del día (${todayIso})`
+                              const lines = todayDoctorAppointments.map(a => {
+                                const c = db.collaborators.find(x => x.id === a.collaboratorId)
+                                return `• ${a.time} — ${c ? `${c.nombres} ${c.apellidos}` : a.folio} · ${a.motivoMolestia}`
+                              })
+                              const body = `Agenda de hoy (${todayIso}):\n\n${lines.join('\n') || 'Sin citas registradas.'}`
+                              window.location.href = `mailto:${encodeURIComponent(currentUser.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+                            }}
+                            className="inline-flex items-center gap-1 font-medium cursor-pointer hover:underline"
+                            style={{ color: 'var(--primary)' }}
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>Enviar a mi correo</span>
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
             <FontSizeControl />
 
@@ -696,10 +841,10 @@ export default function App() {
 
                     <div>
                       <label
-                        className="block text-[10px] font-bold uppercase tracking-wider mb-1"
+                        className="block text-[11px] font-medium mb-1"
                         style={{ color: 'var(--muted-foreground)' }}
                       >
-                        Cambiar rol rápido (Demo)
+                        Cambiar perfil activo
                       </label>
                       <select
                         value={currentUser.id}

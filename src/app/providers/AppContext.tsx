@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import {
   addMonthsIso,
   DEFAULT_ROLES,
+  DEFAULT_SCHEDULING_CONFIG,
+  getAllowedCompaniesForUser,
   getCompanyDisplayName,
   getPeriodOptionsForPackage,
   getRoleMeta,
@@ -27,6 +29,7 @@ import type {
   RoleDefinition,
   ScannedLabPhoto,
   ScannedSignedDocument,
+  SchedulingConfig,
   ThFollowUpNotice,
   UserAccount,
   VaccinationRecord,
@@ -161,16 +164,28 @@ interface AppContextValue {
   deleteWorkAccident: (recordId: string) => void
   deleteVaccination: (recordId: string) => void
   deleteExternalConsultation: (recordId: string) => void
-  // Appointments (Agendamiento por Molestia)
+  // Appointments & Scheduling Parameters
+  schedulingConfig: SchedulingConfig
+  updateSchedulingConfig: (patch: Partial<SchedulingConfig>) => void
   addAppointment: (
     input: Omit<MedicalAppointment, 'id' | 'folio' | 'status' | 'createdAt'>,
+    options?: { silentToast?: boolean },
   ) => MedicalAppointment
+  rescheduleAppointment: (
+    appointmentId: string,
+    patch: { date: string; time: string; branch?: string },
+  ) => void
   updateAppointmentStatus: (
     appointmentId: string,
     status: MedicalAppointment['status'],
     consultationId?: string,
   ) => void
   deleteAppointment: (appointmentId: string) => void
+  sendDoctorDailyDigestEmail: (
+    doctor: UserAccount,
+    dateIso?: string,
+    options?: { openMailClient?: boolean },
+  ) => { count: number; subject: string; body: string }
   recordThFollowUpNotice: (
     input: Omit<ThFollowUpNotice, 'id' | 'sentAt'>,
   ) => ThFollowUpNotice
@@ -1817,8 +1832,29 @@ export function AppProvider({
     notify('warn', 'Consulta externa eliminada')
   }
 
+  const schedulingConfig = useMemo<SchedulingConfig>(
+    () => ({
+      ...DEFAULT_SCHEDULING_CONFIG,
+      ...(db.schedulingConfig ?? {}),
+    }),
+    [db.schedulingConfig],
+  )
+
+  function updateSchedulingConfig(patch: Partial<SchedulingConfig>) {
+    setDb(prev => ({
+      ...prev,
+      schedulingConfig: {
+        ...DEFAULT_SCHEDULING_CONFIG,
+        ...(prev.schedulingConfig ?? {}),
+        ...patch,
+      },
+    }))
+    notify('success', 'Parámetros de agenda actualizados')
+  }
+
   function addAppointment(
     input: Omit<MedicalAppointment, 'id' | 'folio' | 'status' | 'createdAt'>,
+    options?: { silentToast?: boolean },
   ): MedicalAppointment {
     const seq = (db.appointments?.length ?? 0) + 1
     const appt: MedicalAppointment = {
@@ -1835,17 +1871,95 @@ export function AppProvider({
       auditLogs: appendAudit(prev, {
         companyId: input.companyId,
         module: 'AGENDAMIENTO',
-        action: 'CITA_MOLESTIA_AGENDADA',
-        detail: `Cita ${appt.folio} agendada para ${col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId} (${input.date} ${input.time}) · Molestia: ${input.motivoMolestia}.`,
+        action: 'CITA_AGENDADA',
+        detail: `Cita ${appt.folio} reservada para ${col ? `${col.nombres} ${col.apellidos}` : input.collaboratorId} (${input.date} ${input.time}) · ${input.motivoMolestia}.`,
         severity: input.prioridad === 'PRIORITARIO' ? 'WARN' : 'INFO',
       }),
     }))
-    notify(
-      'success',
-      `Cita ${appt.folio} agendada`,
-      `${input.date} ${input.time} · ${input.motivoMolestia}`,
-    )
+    if (!options?.silentToast) {
+      notify('success', 'Cita confirmada', `${input.date} a las ${input.time} · ${input.branch}`)
+    }
     return appt
+  }
+
+  function rescheduleAppointment(
+    appointmentId: string,
+    patch: { date: string; time: string; branch?: string },
+  ) {
+    setDb(prev => {
+      const target = (prev.appointments ?? []).find(a => a.id === appointmentId)
+      return {
+        ...prev,
+        appointments: (prev.appointments ?? []).map(a =>
+          a.id === appointmentId
+            ? {
+                ...a,
+                date: patch.date,
+                time: patch.time,
+                branch: patch.branch ?? a.branch,
+              }
+            : a,
+        ),
+        auditLogs: appendAudit(prev, {
+          companyId: target?.companyId,
+          module: 'AGENDAMIENTO',
+          action: 'CITA_REPROGRAMADA',
+          detail: `Cita ${target?.folio ?? appointmentId} reprogramada a ${patch.date} ${patch.time}.`,
+          severity: 'INFO',
+        }),
+      }
+    })
+    notify('success', 'Cita reprogramada', `${patch.date} a las ${patch.time}`)
+  }
+
+  function sendDoctorDailyDigestEmail(
+    doctor: UserAccount,
+    dateIso: string = todayIso(),
+    options?: { openMailClient?: boolean },
+  ): { count: number; subject: string; body: string } {
+    const allowedIds = new Set(
+      getAllowedCompaniesForUser(doctor, db.companies).map(c => c.id),
+    )
+    const dayAppointments = (db.appointments ?? [])
+      .filter(
+        a =>
+          a.date === dateIso &&
+          a.status !== 'CANCELADA' &&
+          allowedIds.has(a.companyId),
+      )
+      .sort((a, b) => a.time.localeCompare(b.time))
+
+    const lines = dayAppointments.map(a => {
+      const col = db.collaborators.find(c => c.id === a.collaboratorId)
+      const comp = db.companies.find(c => c.id === a.companyId)
+      return `• ${a.time} — ${col ? `${col.nombres} ${col.apellidos} (CI ${col.cedula})` : a.collaboratorId} · ${getCompanyDisplayName(comp)} · ${a.motivoMolestia}`
+    })
+
+    const subject = `Agenda médica del día (${dateIso}) · ${dayAppointments.length} atención(es)`
+    const body = [
+      `Estimado(a) ${doctor.name}:`,
+      '',
+      `Resumen de pacientes programados para ${dateIso}:`,
+      '',
+      ...(lines.length > 0 ? lines : ['• Sin citas programadas en esta fecha.']),
+      '',
+      'Centro Médico CERO',
+    ].join('\n')
+
+    setDb(prev => ({
+      ...prev,
+      schedulingConfig: {
+        ...DEFAULT_SCHEDULING_CONFIG,
+        ...(prev.schedulingConfig ?? {}),
+        lastDigestSentAt: nowStamp(),
+      },
+    }))
+
+    if (options?.openMailClient && typeof window !== 'undefined') {
+      window.location.href = `mailto:${encodeURIComponent(doctor.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    }
+
+    return { count: dayAppointments.length, subject, body }
   }
 
   function updateAppointmentStatus(
@@ -1943,6 +2057,7 @@ export function AppProvider({
         vaccinations: parsed.vaccinations ?? [],
         externalConsultations: parsed.externalConsultations ?? [],
         appointments: parsed.appointments ?? [],
+        schedulingConfig: parsed.schedulingConfig ?? db.schedulingConfig,
         auditLogs: parsed.auditLogs ?? [],
       })
       notify('success', 'Respaldo restaurado correctamente')
@@ -2186,9 +2301,13 @@ export function AppProvider({
       deleteWorkAccident,
       deleteVaccination,
       deleteExternalConsultation,
+      schedulingConfig,
+      updateSchedulingConfig,
       addAppointment,
+      rescheduleAppointment,
       updateAppointmentStatus,
       deleteAppointment,
+      sendDoctorDailyDigestEmail,
       recordThFollowUpNotice,
       attachSignedScan,
       rolesCatalog,
@@ -2200,7 +2319,17 @@ export function AppProvider({
       deleteRole,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [db, session, theme, autoResetOnBoot, bootWasReset, toasts, rolesCatalog, clinicBranches],
+    [
+      db,
+      session,
+      theme,
+      autoResetOnBoot,
+      bootWasReset,
+      toasts,
+      rolesCatalog,
+      clinicBranches,
+      schedulingConfig,
+    ],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

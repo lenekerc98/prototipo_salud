@@ -16,15 +16,12 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 select-none min-w-0 max-w-full overflow-hidden">
       <div
-        className="h-10 px-2.5 rounded-xl flex items-center justify-center shadow-xs shrink-0 border-b-2"
-        style={{
-          background: '#273E97',
-          borderColor: '#E06F1C',
-        }}
+        className="h-9 px-2.5 rounded-lg flex items-center justify-center shrink-0"
+        style={{ background: '#1e3a8a' }}
       >
-        <svg viewBox="0 0 96 44" className="h-8 w-auto" fill="none" aria-label="Centro médico CERO">
-          <path d="M68 4 H90 Q93 4 93 7 V18" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M3 24 V37 Q3 40 6 40 H40" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
+        <svg viewBox="0 0 96 44" className="h-7 w-auto" fill="none" aria-label="Centro médico CERO">
+          <path d="M68 4 H90 Q93 4 93 7 V18" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M3 24 V37 Q3 40 6 40 H40" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" />
           <text
             x="10"
             y="13.5"
@@ -46,42 +43,28 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
           >
             cer
           </text>
-          <circle cx="58.5" cy="26.5" r="7" stroke="#E06F1C" strokeWidth="4.6" fill="none" />
+          <circle cx="58.5" cy="26.5" r="7" stroke="#E06F1C" strokeWidth="4.4" fill="none" />
         </svg>
       </div>
       {compact ? (
         <div className="leading-tight min-w-0">
-          <p
-            className="font-display font-extrabold text-xs tracking-tight truncate"
-            style={{ color: 'var(--primary)' }}
-          >
-            ENLA S.A.
+          <p className="font-semibold text-xs tracking-tight truncate" style={{ color: 'var(--foreground)' }}>
+            Centro Médico CERO
           </p>
-          <p className="text-[10px] font-semibold truncate" style={{ color: 'var(--muted-foreground)' }}>
+          <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
             Salud Ocupacional
           </p>
         </div>
       ) : (
         <div className="leading-tight min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="font-display font-extrabold text-sm sm:text-base tracking-tight truncate"
-              style={{ color: 'var(--primary)' }}
-            >
-              {BRAND_NAME}
-            </span>
-            <span
-              className="mono text-[9.5px] font-extrabold px-1.5 py-0.5 rounded uppercase shrink-0"
-              style={{
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-              }}
-            >
-              ENLA
-            </span>
-          </div>
-          <p className="text-[11px] font-medium truncate" style={{ color: 'var(--muted-foreground)' }}>
-            {BRAND_SUBTITLE}
+          <span
+            className="font-semibold text-sm sm:text-base tracking-tight truncate block"
+            style={{ color: 'var(--foreground)' }}
+          >
+            {BRAND_NAME}
+          </span>
+          <p className="text-xs truncate" style={{ color: 'var(--muted-foreground)' }}>
+            Salud Ocupacional · ENLA S.A.
           </p>
         </div>
       )}
@@ -135,10 +118,10 @@ export function FontSizeControl() {
             key={opt.id}
             type="button"
             onClick={() => setSize(opt.id)}
-            className={`px-2 py-1 rounded-md font-extrabold cursor-pointer transition-colors ${opt.cls}`}
+            className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${opt.cls}`}
             style={{
-              background: active ? 'var(--accent)' : 'transparent',
-              color: active ? '#ffffff' : 'var(--muted-foreground)',
+              background: active ? 'var(--primary)' : 'transparent',
+              color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
             }}
           >
             {opt.label}
@@ -166,8 +149,8 @@ export function DataResetControl() {
         }}
         title="Gestión y limpieza de datos de prueba"
       >
-        <Database className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-        <span className="hidden sm:inline">Datos Demo</span>
+        <Database className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
+        <span>Datos locales</span>
         {autoResetOnBoot && (
           <span
             className="w-1.5 h-1.5 rounded-full"

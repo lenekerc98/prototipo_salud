@@ -118,6 +118,10 @@ export function loadDatabase(storage: Storage = localStorage): AppDatabase {
           }
           storage.setItem(MEDICO_MULTIEMPRESA_MIGRATION_KEY, 'true')
         }
+        if (!parsed.appointments || parsed.appointments.length === 0) {
+          parsed.appointments = createSeedDatabase().appointments
+          saveDatabase(parsed, storage)
+        }
         return parsed
       }
     }

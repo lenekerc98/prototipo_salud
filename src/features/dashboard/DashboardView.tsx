@@ -1,21 +1,9 @@
-import { useState } from 'react'
-import {
-  AlertTriangle,
-  ArrowRight,
-  Building2,
-  CalendarClock,
-  FileCheck2,
-  FileSpreadsheet,
-  FlaskConical,
-  HeartPulse,
-  Printer,
-  ShieldCheck,
-  Stethoscope,
-  Users,
-} from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowRight, Printer } from 'lucide-react'
 import {
   APTITUDE_META,
   EVALUATION_TYPE_META,
+  getAllowedCompaniesForUser,
   getCompanyDisplayName,
   getRoleMeta,
   isCompanyScopedRole,
@@ -35,28 +23,55 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
   const isCompanyScoped = isCompanyScopedRole(currentUser.role)
-  const scopedIds = isCompanyScoped ? currentUser.companyIds : null
+  const isDoctor = currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)
 
-  const companies = scopedIds
-    ? db.companies.filter(c => scopedIds.includes(c.id))
-    : db.companies
-  const collaborators = scopedIds
-    ? db.collaborators.filter(c => scopedIds.includes(c.companyId))
-    : db.collaborators
-  const orders = scopedIds
-    ? db.examOrders.filter(o => scopedIds.includes(o.companyId))
-    : db.examOrders
-  const certificates = scopedIds
-    ? db.certificates.filter(c => scopedIds.includes(c.companyId))
-    : db.certificates
-  const evaluations = scopedIds
-    ? db.evaluations.filter(e => scopedIds.includes(e.companyId))
-    : db.evaluations
+  const companies = useMemo(
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
+    [currentUser, db.companies],
+  )
+  const allowedIdSet = useMemo(() => new Set(companies.map(c => c.id)), [companies])
+
+  const collaborators = useMemo(
+    () => db.collaborators.filter(c => allowedIdSet.has(c.companyId)),
+    [db.collaborators, allowedIdSet],
+  )
+  const orders = useMemo(
+    () => db.examOrders.filter(o => allowedIdSet.has(o.companyId)),
+    [db.examOrders, allowedIdSet],
+  )
+  const certificates = useMemo(
+    () => db.certificates.filter(c => allowedIdSet.has(c.companyId)),
+    [db.certificates, allowedIdSet],
+  )
+
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const todayAppointments = useMemo(
+    () =>
+      (db.appointments ?? [])
+        .filter(
+          a =>
+            allowedIdSet.has(a.companyId) &&
+            a.date === todayIso &&
+            a.status !== 'CANCELADA',
+        )
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [db.appointments, allowedIdSet, todayIso],
+  )
+
+  const upcomingAppointmentsCount = useMemo(
+    () =>
+      (db.appointments ?? []).filter(
+        a =>
+          allowedIdSet.has(a.companyId) &&
+          (a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'),
+      ).length,
+    [db.appointments, allowedIdSet],
+  )
 
   const inLabCount = orders.filter(
     o => o.status === 'PROGRAMADO' || o.status === 'EN_LABORATORIO',
   ).length
-  const readyForDoctorCount = orders.filter(o => o.status === 'LISTO_PARA_MEDICO').length
+  const readyOrders = orders.filter(o => o.status === 'LISTO_PARA_MEDICO')
 
   const certifiedColIds = new Set(certificates.map(c => c.collaboratorId))
   const compliancePct =
@@ -64,121 +79,66 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
       ? Math.round((certifiedColIds.size / collaborators.length) * 100)
       : 0
 
-  const aptCounts = {
-    APTO: certificates.filter(c => c.aptitud === 'APTO').length,
-    APTO_OBSERVACION: certificates.filter(c => c.aptitud === 'APTO_OBSERVACION').length,
-    APTO_LIMITACIONES: certificates.filter(c => c.aptitud === 'APTO_LIMITACIONES').length,
-    NO_APTO: certificates.filter(c => c.aptitud === 'NO_APTO').length,
-  }
-
-  const evalTypeCounts = {
-    INGRESO: evaluations.filter(e => e.evaluationType === 'INGRESO').length,
-    PERIODICO: evaluations.filter(e => e.evaluationType === 'PERIODICO').length,
-    REINTEGRO: evaluations.filter(e => e.evaluationType === 'REINTEGRO').length,
-    RETIRO: evaluations.filter(e => e.evaluationType === 'RETIRO').length,
-  }
-
-  // Operational Alerts & Expirations
-  const todayIso = new Date().toISOString().slice(0, 10)
-  const in30DaysDate = new Date()
-  in30DaysDate.setDate(in30DaysDate.getDate() + 30)
-  const in30DaysIso = in30DaysDate.toISOString().slice(0, 10)
-
-  const expiringCertsCount = certificates.filter(
-    c => (c.certificateKind ?? 'APTITUD') === 'APTITUD' && c.validUntil <= in30DaysIso,
-  ).length
-  const expiredCertsCount = certificates.filter(
-    c => (c.certificateKind ?? 'APTITUD') === 'APTITUD' && c.validUntil < todayIso,
-  ).length
-  const pendingAppointmentsCount = (db.appointments ?? []).filter(
-    a =>
-      (scopedIds ? scopedIds.includes(a.companyId) : true) &&
-      (a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'),
-  ).length
-  const pendingIessAccidentsCount = (db.workAccidents ?? []).filter(
-    a => (scopedIds ? scopedIds.includes(a.companyId) : true) && !a.reportadoIess,
-  ).length
-  const pendingPatientScansCount =
-    evaluations.filter(e => !e.signedScan).length +
-    certificates.filter(c => !c.signedScan).length
-
   const roleMeta = getRoleMeta(currentUser.role, rolesCatalog)
+  const scopeLabel =
+    currentUser.role === 'medico_multiempresa'
+      ? `${companies.length} empresas asignadas`
+      : isCompanyScoped
+        ? getCompanyDisplayName(companies[0]) || currentUser.companyName || ''
+        : `${companies.length} empresas en convenio`
 
   return (
     <div className="space-y-6">
-      {/* Welcome Header */}
-      <div
-        className="rounded-2xl p-6 text-white shadow-sm border-b-4 border-[#E06F1C] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-        style={{ background: 'linear-gradient(135deg, #1A2965 0%, #273E97 65%, #344FB8 100%)' }}
-      >
+      {/* Clean Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <span className="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25">
-            {roleMeta.label}
-            {currentUser.companyName ? ` · ${currentUser.companyName}` : ''}
-          </span>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-2">
-            Bienvenido, {currentUser.name}
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            {currentUser.name}
           </h1>
-          <p className="text-xs sm:text-sm text-sky-100 mt-1 max-w-2xl">
-            {currentUser.role === 'medico_multiempresa'
-              ? `Médico Ocupacional Multi-Empresa · Vigilancia epidemiológica, fichas FEMO, citas y certificados MSP de sus ${companies.length} empresas asignadas (${companies.map(c => getCompanyDisplayName(c)).join(', ')}).`
-              : currentUser.role === 'medico_empresa'
-                ? `Médico Ocupacional Delegado · Vigilancia epidemiológica, historia clínica (FEMO), citas y certificados MSP exclusivos de ${currentUser.companyName || 'su empresa asignada'}.`
-                : isCompanyScoped
-                  ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
-                  : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
+          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+            {roleMeta.label}
+            {scopeLabel ? ` · ${scopeLabel}` : ''}
           </p>
         </div>
 
-        {/* Quick Actions by Role */}
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {(currentUser.role === 'superadmin' || currentUser.role === 'admin_empresa') && (
             <>
               <button
                 type="button"
                 onClick={() => onNavigate('payroll')}
-                className="px-3.5 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:opacity-95"
-                style={{ background: '#E06F1C' }}
+                className="px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer hover:bg-[var(--muted)]"
+                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Subir Nómina
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('exams')}
-                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                Exámenes Empresa
-              </button>
-            </>
-          )}
-          {(currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)) && (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate('epidemiology')}
-                className="px-3.5 py-2 rounded-xl text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:opacity-95"
-                style={{ background: '#E06F1C' }}
-              >
-                <HeartPulse className="w-3.5 h-3.5" />
-                Dashboard Médico
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('clinical')}
-                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Stethoscope className="w-3.5 h-3.5" />
-                Historial Clínico ({readyForDoctorCount})
+                Nómina
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('appointments')}
-                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+                style={{ background: 'var(--primary)' }}
               >
-                <CalendarClock className="w-3.5 h-3.5" />
-                Citas Molestias ({pendingAppointmentsCount})
+                Reservar cita
+              </button>
+            </>
+          )}
+          {isDoctor && currentUser.role !== 'superadmin' && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('clinical')}
+                className="px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer hover:bg-[var(--muted)]"
+                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              >
+                Historial clínico
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('appointments')}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+                style={{ background: 'var(--primary)' }}
+              >
+                Agenda médica
               </button>
             </>
           )}
@@ -186,261 +146,215 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
             <button
               type="button"
               onClick={() => onNavigate('lab')}
-              className="px-3.5 py-2 rounded-xl bg-white text-[#00529b] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:bg-sky-50"
+              className="px-3.5 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+              style={{ background: 'var(--primary)' }}
             >
-              <FlaskConical className="w-3.5 h-3.5" />
-              Cargar Resultados Lab ({inLabCount})
+              Registrar resultados ({inLabCount})
             </button>
           )}
         </div>
       </div>
 
-      {/* KPI Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Sober Metric Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         {[
           {
             label:
-              currentUser.role === 'medico_multiempresa'
-                ? 'Mis Empresas / Nómina'
-                : isCompanyScoped
-                  ? 'Colaboradores en Nómina'
-                  : 'Empresas / Colaboradores',
+              currentUser.role === 'medico_multiempresa' || !isCompanyScoped
+                ? 'Empresas / Nómina'
+                : 'Colaboradores',
             value:
               currentUser.role === 'medico_multiempresa' || !isCompanyScoped
                 ? `${companies.length} / ${collaborators.length}`
                 : String(collaborators.length),
-            sub: `${collaborators.filter(c => c.estadoLaboral === 'EN_INGRESO').length} en proceso de ingreso`,
-            icon:
-              currentUser.role === 'medico_multiempresa' || !isCompanyScoped ? Building2 : Users,
-            color: 'var(--primary)',
+            sub: `${collaborators.filter(c => c.estadoLaboral !== 'RETIRADO').length} activos`,
+            target: 'payroll',
           },
           {
-            label: 'En Laboratorio / Pend.',
-            value: String(inLabCount),
-            sub: 'Órdenes esperando resultados',
-            icon: FlaskConical,
-            color: '#7c3aed',
+            label: 'Citas programadas',
+            value: String(upcomingAppointmentsCount),
+            sub: `${todayAppointments.length} para hoy`,
+            target: 'appointments',
           },
           {
-            label: 'Listos para Médico',
-            value: String(readyForDoctorCount),
-            sub: 'Exámenes completos → FEMO',
-            icon: Stethoscope,
-            color: 'var(--accent)',
+            label: 'Exámenes por revisar',
+            value: String(readyOrders.length),
+            sub: `${inLabCount} en laboratorio`,
+            target: isDoctor ? 'clinical' : 'lab',
           },
           {
-            label: 'Certificados MSP',
-            value: `${certificates.length}`,
-            sub: `${compliancePct}% cobertura de nómina`,
-            icon: FileCheck2,
-            color: '#059669',
+            label: 'Certificados emitidos',
+            value: String(certificates.length),
+            sub: `${compliancePct}% de cobertura`,
+            target: 'certificates',
           },
         ].map(kpi => (
-          <div
+          <button
             key={kpi.label}
-            className="rounded-2xl border p-4 sm:p-5 space-y-2"
+            type="button"
+            onClick={() => onNavigate(kpi.target)}
+            className="rounded-xl border p-4 text-left space-y-1.5 cursor-pointer transition-colors hover:bg-[var(--muted)]/40"
             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className="text-[11px] font-bold uppercase tracking-wider"
-                style={{ color: 'var(--muted-foreground)' }}
-              >
-                {kpi.label}
-              </span>
-              <kpi.icon className="w-4 h-4 shrink-0" style={{ color: kpi.color }} />
-            </div>
-            <p className="mono text-2xl sm:text-3xl font-extrabold" style={{ color: kpi.color }}>
-              {kpi.value}
+            <p className="text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
+              {kpi.label}
             </p>
+            <p className="mono text-2xl font-semibold">{kpi.value}</p>
             <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
               {kpi.sub}
             </p>
-          </div>
+          </button>
         ))}
       </div>
 
-      {/* Operational Alerts & Deadlines Strip */}
-      {(expiringCertsCount > 0 ||
-        pendingAppointmentsCount > 0 ||
-        pendingIessAccidentsCount > 0 ||
-        pendingPatientScansCount > 0) && (
-          <div
-            className="rounded-2xl border p-4 space-y-2.5"
-            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-          >
-            <p className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-amber-600">
-              <AlertTriangle className="w-4 h-4" />
-              Alertas de Seguimiento, Vencimientos y Firmas Pendientes
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-              <button
-                type="button"
-                onClick={() => onNavigate('appointments')}
-                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
-                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-              >
-                <p className="mono text-lg font-extrabold" style={{ color: 'var(--primary)' }}>
-                  {pendingAppointmentsCount}
-                </p>
-                <p className="font-bold text-[11px]">Citas por molestia pendientes</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('certificates')}
-                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
-                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-              >
-                <p className="mono text-lg font-extrabold text-amber-600">
-                  {expiringCertsCount}
-                </p>
-                <p className="font-bold text-[11px]">
-                  Certificados por vencer ≤ 30d ({expiredCertsCount} venc.)
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('clinical')}
-                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
-                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-              >
-                <p className="mono text-lg font-extrabold text-red-600">
-                  {pendingIessAccidentsCount}
-                </p>
-                <p className="font-bold text-[11px]">Accidentes sin reporte IESS (10 días)</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('clinical')}
-                className="rounded-xl border p-3 text-left cursor-pointer hover:border-[#00529b] transition-colors"
-                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-              >
-                <p className="mono text-lg font-extrabold text-indigo-600">
-                  {pendingPatientScansCount}
-                </p>
-                <p className="font-bold text-[11px]">Docs. pendientes de escaneo atendido</p>
-              </button>
-            </div>
-          </div>
-        )}
-
-      {/* Middle Analytics & Distribution */}
+      {/* Main Workspace Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Aptitude Breakdown */}
+        {/* Left: Today's Agenda (Doctors) or Scheduled Appointments (HR/Others) */}
         <div
-          className="lg:col-span-7 rounded-2xl border p-5 space-y-4"
+          className="lg:col-span-7 rounded-xl border overflow-hidden flex flex-col"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <div className="flex items-center justify-between">
+          <div
+            className="px-5 py-3.5 border-b flex items-center justify-between"
+            style={{ borderColor: 'var(--border)' }}
+          >
             <div>
-              <h2 className="font-display font-bold text-base">
-                Distribución de Aptitud Médica MSP
-              </h2>
+              <h2 className="text-sm font-semibold">Agenda de hoy</h2>
               <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                Consolidado de certificados emitidos bajo Acuerdo Ministerial 00025-2025
+                {todayIso} · {todayAppointments.length} paciente(s)
               </p>
             </div>
-            <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {(['APTO', 'APTO_OBSERVACION', 'APTO_LIMITACIONES', 'NO_APTO'] as const).map(key => {
-              const meta = APTITUDE_META[key]
-              const count = aptCounts[key]
-              const pct = certificates.length > 0 ? Math.round((count / certificates.length) * 100) : 0
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border p-3 space-y-1"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                >
-                  <span className={`inline-block text-[9px] font-extrabold px-2 py-0.5 rounded-full ${meta.badgeClass}`}>
-                    {meta.short}
-                  </span>
-                  <p className="mono text-2xl font-extrabold">{count}</p>
-                  <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                    {pct}% del total
-                  </p>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Moments Breakdown */}
-          <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
-            <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
-              Fichas FEMO por Etapa Laboral
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(['INGRESO', 'PERIODICO', 'REINTEGRO', 'RETIRO'] as const).map(t => (
-                <div
-                  key={t}
-                  className="rounded-lg border px-3 py-2 flex items-center justify-between text-xs"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                >
-                  <span className="font-semibold">{EVALUATION_TYPE_META[t].short}</span>
-                  <span className="mono font-bold" style={{ color: 'var(--primary)' }}>
-                    {evalTypeCounts[t]}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Certificates Ready to Print */}
-        <div
-          className="lg:col-span-5 rounded-2xl border p-5 space-y-3"
-          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base">Certificados Recientes</h2>
             <button
               type="button"
-              onClick={() => onNavigate('certificates')}
-              className="text-xs font-bold flex items-center gap-1 cursor-pointer"
+              onClick={() => onNavigate('appointments')}
+              className="text-xs font-medium flex items-center gap-1 cursor-pointer hover:underline"
               style={{ color: 'var(--primary)' }}
             >
-              Ver todos <ArrowRight className="w-3.5 h-3.5" />
+              <span>Ver agenda</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="space-y-2.5">
-            {certificates.slice(0, 4).map(cert => {
+          <div className="divide-y flex-1" style={{ borderColor: 'var(--border)' }}>
+            {todayAppointments.length === 0 ? (
+              <div className="px-5 py-8 text-center text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                No hay citas programadas para el día de hoy.
+              </div>
+            ) : (
+              todayAppointments.map(appt => {
+                const col = db.collaborators.find(c => c.id === appt.collaboratorId)
+                const comp = db.companies.find(c => c.id === appt.companyId)
+                return (
+                  <div
+                    key={appt.id}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="mono font-semibold text-sm w-12 shrink-0">{appt.time}</span>
+                      <div className="min-w-0">
+                        <p className="font-medium text-sm truncate">
+                          {col ? `${col.nombres} ${col.apellidos}` : appt.folio}
+                        </p>
+                        <p className="truncate" style={{ color: 'var(--muted-foreground)' }}>
+                          {appt.motivoMolestia}
+                          {!isCompanyScoped || companies.length > 1
+                            ? ` · ${getCompanyDisplayName(comp)}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="hidden sm:inline-flex items-center gap-1.5" style={{ color: 'var(--muted-foreground)' }}>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            appt.status === 'ATENDIDO' ? 'bg-emerald-500' : 'bg-blue-600'
+                          }`}
+                        />
+                        <span>{appt.status === 'ATENDIDO' ? 'Atendida' : 'Programada'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('appointments')}
+                        className="px-3 py-1.5 rounded-lg border font-medium cursor-pointer hover:bg-[var(--muted)]"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        {isDoctor && appt.status !== 'ATENDIDO' ? 'Atender' : 'Abrir'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Right: Recent Certificates */}
+        <div
+          className="lg:col-span-5 rounded-xl border overflow-hidden flex flex-col"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <div
+            className="px-5 py-3.5 border-b flex items-center justify-between"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <h2 className="text-sm font-semibold">Certificados recientes</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('certificates')}
+              className="text-xs font-medium flex items-center gap-1 cursor-pointer hover:underline"
+              style={{ color: 'var(--primary)' }}
+            >
+              <span>Ver todos</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="divide-y flex-1" style={{ borderColor: 'var(--border)' }}>
+            {certificates.slice(0, 5).map(cert => {
               const apt = APTITUDE_META[cert.aptitud]
               return (
                 <div
                   key={cert.id}
-                  className="rounded-xl border p-3 flex items-center justify-between gap-2 text-xs"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  className="px-5 py-3 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="font-bold truncate">{cert.collaboratorFullName}</p>
-                    <p className="text-[10px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                      {cert.folio} · {EVALUATION_TYPE_META[cert.evaluationType].short} ·{' '}
-                      {cert.issueDate}
+                    <p className="font-medium truncate">{cert.collaboratorFullName}</p>
+                    <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                      {EVALUATION_TYPE_META[cert.evaluationType].short} · {cert.issueDate}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full ${apt.badgeClass}`}>
-                      {apt.short}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--muted-foreground)' }}>
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          cert.aptitud === 'APTO'
+                            ? 'bg-emerald-500'
+                            : cert.aptitud === 'NO_APTO'
+                              ? 'bg-red-500'
+                              : 'bg-amber-500'
+                        }`}
+                      />
+                      <span>{apt.short}</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setSelectedCert(cert)}
-                      className="p-1.5 rounded-lg border hover:border-[#00529b] cursor-pointer"
-                      style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                      title="Imprimir certificado"
+                      className="p-1.5 rounded-lg border cursor-pointer hover:bg-[var(--muted)]"
+                      style={{ borderColor: 'var(--border)' }}
+                      title="Descargar PDF"
                     >
-                      <Printer className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                      <Printer className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
               )
             })}
             {certificates.length === 0 && (
-              <p className="text-xs py-6 text-center" style={{ color: 'var(--muted-foreground)' }}>
-                Aún no hay certificados emitidos.
+              <p
+                className="text-xs py-8 text-center"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                Sin certificados emitidos aún.
               </p>
             )}
           </div>

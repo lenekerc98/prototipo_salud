@@ -1,13 +1,16 @@
 import type {
   AppModuleId,
+  AppointmentCategory,
   AptitudeStatus,
   EvaluationType,
   ExamCatalogItem,
+  MedicalAppointment,
   PackagePeriodicity,
   PhysicalRegionEntry,
   PhysicalRegionKey,
   RetiroEvaluacion,
   RoleDefinition,
+  SchedulingConfig,
   UserAccount,
   UserRole,
 } from '@/domain/types'
@@ -229,6 +232,116 @@ export function getAllowedCompaniesForUser<T extends { id: string }>(
   return user.companyIds.length === 0
     ? companies
     : companies.filter(c => user.companyIds.includes(c.id))
+}
+
+export const DEFAULT_SCHEDULING_CONFIG: SchedulingConfig = {
+  minLeadDays: 3,
+  defaultReviewCycleDays: 180,
+  openBookingDaysBefore: 15,
+  slotDurationMinutes: 30,
+  workdayStart: '08:30',
+  workdayEnd: '16:30',
+  dailyEmailToDoctor: true,
+  dailyEmailTime: '07:00',
+  inAppDoctorAlerts: true,
+}
+
+export const APPOINTMENT_CATEGORY_LABELS: Record<AppointmentCategory, string> = {
+  REVISION_EXAMENES: 'Revisión periódica de exámenes',
+  EVALUACION_PERIODICA: 'Evaluación médica periódica',
+  EVALUACION_INGRESO: 'Evaluación de ingreso',
+  CONTROL_SEGUIMIENTO: 'Control médico de seguimiento',
+  CONSULTA_MOLESTIA: 'Consulta médica por síntomas',
+}
+
+export interface BookingDateOption {
+  dateIso: string
+  shortDay: string
+  dayNum: string
+  monthShort: string
+  fullLabel: string
+}
+
+export function getAvailableBookingDates(
+  config: SchedulingConfig = DEFAULT_SCHEDULING_CONFIG,
+  count = 8,
+  overrideLeadDays?: number,
+): BookingDateOption[] {
+  const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+  const fullDays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+  const lead = Math.max(0, overrideLeadDays ?? config.minLeadDays)
+
+  const cursor = new Date()
+  cursor.setHours(12, 0, 0, 0)
+  let addedLead = 0
+  while (addedLead < lead) {
+    cursor.setDate(cursor.getDate() + 1)
+    if (cursor.getDay() !== 0) {
+      addedLead++
+    }
+  }
+  if (cursor.getDay() === 0) {
+    cursor.setDate(cursor.getDate() + 1)
+  }
+
+  const out: BookingDateOption[] = []
+  while (out.length < count) {
+    if (cursor.getDay() !== 0) {
+      const y = cursor.getFullYear()
+      const m = String(cursor.getMonth() + 1).padStart(2, '0')
+      const d = String(cursor.getDate()).padStart(2, '0')
+      out.push({
+        dateIso: `${y}-${m}-${d}`,
+        shortDay: dayNames[cursor.getDay()],
+        dayNum: d,
+        monthShort: months[cursor.getMonth()],
+        fullLabel: `${fullDays[cursor.getDay()]} ${cursor.getDate()} ${months[cursor.getMonth()]}`,
+      })
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return out
+}
+
+export function getDailyTimeSlots(
+  config: SchedulingConfig = DEFAULT_SCHEDULING_CONFIG,
+): string[] {
+  const parseMin = (hhmm: string) => {
+    const [h, m] = hhmm.split(':').map(Number)
+    return (h || 8) * 60 + (m || 0)
+  }
+  const start = parseMin(config.workdayStart || '08:30')
+  const end = parseMin(config.workdayEnd || '16:30')
+  const step = config.slotDurationMinutes || 30
+  const slots: string[] = []
+  for (let t = start; t <= end - step; t += step) {
+    // Pausa de almuerzo 12:30 a 14:00
+    if (t >= 12 * 60 + 30 && t < 14 * 60) continue
+    const hh = String(Math.floor(t / 60)).padStart(2, '0')
+    const mm = String(t % 60).padStart(2, '0')
+    slots.push(`${hh}:${mm}`)
+  }
+  return slots
+}
+
+export function getOccupiedSlotsForDate(
+  appointments: MedicalAppointment[] | undefined,
+  companyIds: string[],
+  dateIso: string,
+  excludeAppointmentId?: string,
+): Set<string> {
+  const occupied = new Set<string>()
+  if (!appointments) return occupied
+  const compSet = new Set(companyIds)
+  for (const a of appointments) {
+    if (a.id === excludeAppointmentId) continue
+    if (a.status === 'CANCELADA') continue
+    if (a.date === dateIso && (compSet.size === 0 || compSet.has(a.companyId))) {
+      occupied.add(a.time)
+    }
+  }
+  return occupied
 }
 
 export function getRoleMeta(

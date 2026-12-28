@@ -21,46 +21,46 @@
 }
 
 :root {
-  /* Paleta oficial Centro Médico CERO (ENLA S.A.) · Estética aireada y limpia */
-  --background: #f7f9fc;
-  --foreground: #14213d;
+  /* Paleta clínica sobria · Centro Médico CERO */
+  --background: #f8fafc;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #14213d;
-  --primary: #273e97;
-  --primary-hover: #1a2965;
-  --primary-soft: rgba(39, 62, 151, 0.085);
+  --card-foreground: #0f172a;
+  --primary: #1e3a8a;
+  --primary-hover: #172554;
+  --primary-soft: rgba(30, 58, 138, 0.08);
   --primary-foreground: #ffffff;
-  --secondary: #eef2fa;
-  --secondary-foreground: #14213d;
-  --muted: #f2f5fb;
-  --muted-foreground: #60708a;
-  --accent: #e06f1c;
-  --accent-soft: rgba(224, 111, 28, 0.12);
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.10);
   --accent-foreground: #ffffff;
-  --border: #e4eaf3;
-  --ring: #273e97;
-  --radius: 14px;
+  --border: #e2e8f0;
+  --ring: #1e3a8a;
+  --radius: 10px;
 }
 
 [data-theme='dark'] {
-  --background: #0b1224;
-  --foreground: #edf2ff;
-  --card: #121d38;
-  --card-foreground: #edf2ff;
-  --primary: #6f8cff;
-  --primary-hover: #5777f5;
-  --primary-soft: rgba(111, 140, 255, 0.16);
-  --primary-foreground: #0b1224;
-  --secondary: #19284c;
-  --secondary-foreground: #d2dcf5;
-  --muted: #162343;
-  --muted-foreground: #96a8ce;
-  --accent: #f38a3b;
-  --accent-soft: rgba(243, 138, 59, 0.18);
-  --accent-foreground: #0b1224;
-  --border: #24355e;
-  --ring: #6f8cff;
-  --radius: 12px;
+  --background: #0b1120;
+  --foreground: #f1f5f9;
+  --card: #111827;
+  --card-foreground: #f1f5f9;
+  --primary: #60a5fa;
+  --primary-hover: #3b82f6;
+  --primary-soft: rgba(96, 165, 250, 0.14);
+  --primary-foreground: #0b1120;
+  --secondary: #1e293b;
+  --secondary-foreground: #e2e8f0;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #2dd4bf;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --accent-foreground: #0b1120;
+  --border: #1f2937;
+  --ring: #60a5fa;
+  --radius: 10px;
 }
 
 /* Escalado de accesibilidad (Letra Normal / Grande / Extra Grande para 3ra edad) */

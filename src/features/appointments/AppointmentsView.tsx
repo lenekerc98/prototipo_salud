@@ -1,25 +1,29 @@
 import { useMemo, useState } from 'react'
 import {
-  AlertTriangle,
-  CalendarClock,
-  CheckCircle2,
-  Clock,
-  LayoutGrid,
-  List,
+  Calendar,
+  Check,
+  Mail,
   Plus,
   Search,
-  Stethoscope,
+  Settings2,
   Trash2,
   X,
 } from 'lucide-react'
 import {
+  APPOINTMENT_CATEGORY_LABELS,
   getAllowedCompaniesForUser,
+  getAvailableBookingDates,
   getCompanyDisplayName,
+  getDailyTimeSlots,
+  getOccupiedSlotsForDate,
   isMedicalRole,
 } from '@/domain/catalogs'
 import type {
+  AppointmentCategory,
   AptitudeCertificate,
+  EvaluationType,
   ExternalConsultationRecord,
+  FemoEvaluation,
   MedicalAppointment,
   UserAccount,
 } from '@/domain/types'
@@ -29,6 +33,8 @@ import {
   ClinicalRecordPrintModal,
   type PrintableClinicalRecord,
 } from '@/features/medical-records/components/ClinicalRecordPrintModal'
+import { FemoFormModal } from '@/features/medical-records/components/FemoFormModal'
+import { FemoPrintModal } from '@/features/medical-records/components/FemoPrintModal'
 import { PrescriptionModal } from '@/features/medical-records/components/PrescriptionModal'
 import { useApp } from '@/app/providers/AppContext'
 
@@ -41,27 +47,51 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
   const {
     db,
     clinicBranches,
+    schedulingConfig,
+    updateSchedulingConfig,
     addAppointment,
+    rescheduleAppointment,
     updateAppointmentStatus,
     deleteAppointment,
+    sendDoctorDailyDigestEmail,
   } = useApp()
 
-  const [statusFilter, setStatusFilter] = useState<'ALL' | MedicalAppointment['status']>('PENDIENTE')
+  const [statusFilter, setStatusFilter] = useState<'HOY' | 'PENDIENTE' | 'ATENDIDO' | 'ALL'>('PENDIENTE')
   const [search, setSearch] = useState('')
-  const [viewMode, setViewMode] = useState<'LIST' | 'GRID'>('LIST')
 
-  // New Appointment Modal
+  // Booking / Reschedule Modal
   const [modalOpen, setModalOpen] = useState(false)
+  const [reschedulingAppt, setReschedulingAppt] = useState<MedicalAppointment | null>(null)
+  const [confirmedAppt, setConfirmedAppt] = useState<{
+    appt: MedicalAppointment
+    fullDateLabel: string
+  } | null>(null)
+
   const [formColId, setFormColId] = useState('')
-  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10))
-  const [formTime, setFormTime] = useState('09:00')
-  const [formBranch, setFormBranch] = useState(clinicBranches[0] ?? 'Central Guayaquil · Kennedy Norte')
+  const [formCategory, setFormCategory] = useState<AppointmentCategory>('REVISION_EXAMENES')
+  const [formDate, setFormDate] = useState('')
+  const [formTime, setFormTime] = useState('08:30')
+  const [formBranch, setFormBranch] = useState(clinicBranches[0] ?? '')
   const [formPriority, setFormPriority] = useState<'NORMAL' | 'PRIORITARIO'>('NORMAL')
   const [formMotivo, setFormMotivo] = useState('')
   const [formDetalle, setFormDetalle] = useState('')
 
-  // Direct Clinical Attendance Flow from Appointment
-  const [attendingAppt, setAttendingAppt] = useState<MedicalAppointment | null>(null)
+  // Scheduling Parameters Modal (Superadmin / Médico Admin)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [cfgDraft, setCfgDraft] = useState(schedulingConfig)
+
+  // Clinical Attendance Flow (FEMO for Evaluations/Exam Reviews, HCU-002 for Consultations)
+  const [attendingConsultationAppt, setAttendingConsultationAppt] =
+    useState<MedicalAppointment | null>(null)
+  const [attendingFemoAppt, setAttendingFemoAppt] = useState<{
+    appt: MedicalAppointment
+    evalType: EvaluationType
+  } | null>(null)
+  const [printingFemo, setPrintingFemo] = useState<{
+    femo: FemoEvaluation
+    colId: string
+    compId: string
+  } | null>(null)
   const [printingRecord, setPrintingRecord] = useState<{
     item: PrintableClinicalRecord
     colId: string
@@ -75,16 +105,22 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
   } | null>(null)
 
   const canAttend = currentUser.role === 'superadmin' || isMedicalRole(currentUser.role)
+  const canConfigureRules =
+    currentUser.role === 'superadmin' || currentUser.role === 'medico'
 
-  const allowedCompanyIdSet = useMemo(
-    () => new Set(getAllowedCompaniesForUser(currentUser, db.companies).map(c => c.id)),
+  const allowedCompanies = useMemo(
+    () => getAllowedCompaniesForUser(currentUser, db.companies),
     [currentUser, db.companies],
+  )
+  const allowedCompanyIdSet = useMemo(
+    () => new Set(allowedCompanies.map(c => c.id)),
+    [allowedCompanies],
   )
 
   const activeCompanyObj =
     initialCompanyId && allowedCompanyIdSet.has(initialCompanyId)
       ? db.companies.find(c => c.id === initialCompanyId)
-      : undefined
+      : allowedCompanies[0]
 
   const companyCollaborators = useMemo(
     () =>
@@ -107,9 +143,18 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
     [db.appointments, initialCompanyId, allowedCompanyIdSet],
   )
 
+  const todayIso = new Date().toISOString().slice(0, 10)
+
   const filteredAppointments = useMemo(() => {
     return companyAppointments
-      .filter(a => (statusFilter === 'ALL' ? true : a.status === statusFilter))
+      .filter(a => {
+        if (statusFilter === 'HOY') return a.date === todayIso && a.status !== 'CANCELADA'
+        if (statusFilter === 'PENDIENTE') {
+          return a.status === 'PENDIENTE' || a.status === 'EN_ATENCION'
+        }
+        if (statusFilter === 'ATENDIDO') return a.status === 'ATENDIDO'
+        return true
+      })
       .filter(a => {
         const q = search.toLowerCase().trim()
         if (!q) return true
@@ -121,20 +166,74 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
           (col ? col.cedula.includes(q) : false)
         )
       })
-      .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
-  }, [companyAppointments, statusFilter, search, db.collaborators])
+      .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+  }, [companyAppointments, statusFilter, search, db.collaborators, todayIso])
 
   const counts = {
-    PENDIENTE: companyAppointments.filter(a => a.status === 'PENDIENTE').length,
-    EN_ATENCION: companyAppointments.filter(a => a.status === 'EN_ATENCION').length,
+    HOY: companyAppointments.filter(a => a.date === todayIso && a.status !== 'CANCELADA').length,
+    PENDIENTE: companyAppointments.filter(
+      a => a.status === 'PENDIENTE' || a.status === 'EN_ATENCION',
+    ).length,
     ATENDIDO: companyAppointments.filter(a => a.status === 'ATENDIDO').length,
     ALL: companyAppointments.length,
   }
 
+  // Compute available dates & time slots respecting parameterized lead days
+  const effectiveLeadDays =
+    formCategory === 'CONSULTA_MOLESTIA' ? 0 : schedulingConfig.minLeadDays
+  const availableDates = useMemo(
+    () => getAvailableBookingDates(schedulingConfig, 8, effectiveLeadDays),
+    [schedulingConfig, effectiveLeadDays],
+  )
+  const dailySlots = useMemo(() => getDailyTimeSlots(schedulingConfig), [schedulingConfig])
+
+  const selectedBookingCompanyId = useMemo(() => {
+    if (reschedulingAppt) return reschedulingAppt.companyId
+    const col = db.collaborators.find(c => c.id === formColId)
+    return col?.companyId ?? activeCompanyObj?.id ?? ''
+  }, [reschedulingAppt, db.collaborators, formColId, activeCompanyObj])
+
+  const activeBookingDate =
+    availableDates.some(d => d.dateIso === formDate)
+      ? formDate
+      : availableDates[0]?.dateIso ?? todayIso
+
+  const occupiedSlots = useMemo(
+    () =>
+      getOccupiedSlotsForDate(
+        db.appointments,
+        selectedBookingCompanyId ? [selectedBookingCompanyId] : [],
+        activeBookingDate,
+        reschedulingAppt?.id,
+      ),
+    [db.appointments, selectedBookingCompanyId, activeBookingDate, reschedulingAppt],
+  )
+
+  const activeBookingSlot = !occupiedSlots.has(formTime)
+    ? formTime
+    : dailySlots.find(s => !occupiedSlots.has(s)) ?? dailySlots[0] ?? '08:30'
+
   function openNewModal() {
-    setFormColId(companyCollaborators[0]?.id ?? '')
-    setFormDate(new Date().toISOString().slice(0, 10))
-    setFormTime('09:00')
+    const firstDate = getAvailableBookingDates(
+      schedulingConfig,
+      8,
+      schedulingConfig.minLeadDays,
+    )[0]
+    const firstCol = companyCollaborators[0]
+    const initDate = firstDate?.dateIso ?? todayIso
+    const taken = getOccupiedSlotsForDate(
+      db.appointments,
+      firstCol ? [firstCol.companyId] : [],
+      initDate,
+    )
+    const firstFreeSlot = dailySlots.find(s => !taken.has(s)) ?? '08:30'
+
+    setReschedulingAppt(null)
+    setConfirmedAppt(null)
+    setFormColId(firstCol?.id ?? '')
+    setFormCategory('REVISION_EXAMENES')
+    setFormDate(initDate)
+    setFormTime(firstFreeSlot)
     setFormBranch(activeCompanyObj?.sucursalVeris ?? clinicBranches[0] ?? '')
     setFormPriority('NORMAL')
     setFormMotivo('')
@@ -142,79 +241,191 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
     setModalOpen(true)
   }
 
-  function handleCreateAppointment(e: React.FormEvent) {
-    e.preventDefault()
-    if (!formColId || !formMotivo.trim()) return
-    const col = db.collaborators.find(c => c.id === formColId)
-    if (!col) return
-    addAppointment({
-      companyId: col.companyId,
-      collaboratorId: col.id,
-      date: formDate,
-      time: formTime,
-      branch: formBranch,
-      motivoMolestia: formMotivo.trim(),
-      sintomasDetalle: formDetalle.trim() || undefined,
-      prioridad: formPriority,
-      requestedBy: currentUser.role === 'admin_empresa' ? 'EMPRESA' : 'MEDICO',
-    })
-    setModalOpen(false)
+  function openRescheduleModal(appt: MedicalAppointment) {
+    setReschedulingAppt(appt)
+    setConfirmedAppt(null)
+    setFormColId(appt.collaboratorId)
+    setFormCategory(appt.category ?? 'REVISION_EXAMENES')
+    setFormDate(appt.date)
+    setFormTime(appt.time)
+    setFormBranch(appt.branch)
+    setFormPriority(appt.prioridad)
+    setFormMotivo(appt.motivoMolestia)
+    setFormDetalle(appt.sintomasDetalle ?? '')
+    setModalOpen(true)
   }
 
-  const attendingCol = attendingAppt
-    ? db.collaborators.find(c => c.id === attendingAppt.collaboratorId)
+  function handleSaveBooking(e: React.FormEvent) {
+    e.preventDefault()
+    const chosenDateObj = availableDates.find(d => d.dateIso === activeBookingDate)
+    const fullDateLabel = chosenDateObj?.fullLabel ?? activeBookingDate
+
+    if (reschedulingAppt) {
+      rescheduleAppointment(reschedulingAppt.id, {
+        date: activeBookingDate,
+        time: activeBookingSlot,
+        branch: formBranch,
+      })
+      setConfirmedAppt({
+        appt: {
+          ...reschedulingAppt,
+          date: activeBookingDate,
+          time: activeBookingSlot,
+          branch: formBranch,
+        },
+        fullDateLabel,
+      })
+      setReschedulingAppt(null)
+      return
+    }
+
+    const col = db.collaborators.find(c => c.id === formColId)
+    if (!col) return
+    const defaultLabel = APPOINTMENT_CATEGORY_LABELS[formCategory]
+    const motivo = formMotivo.trim() || defaultLabel
+
+    const created = addAppointment(
+      {
+        companyId: col.companyId,
+        collaboratorId: col.id,
+        date: activeBookingDate,
+        time: activeBookingSlot,
+        branch: formBranch,
+        category: formCategory,
+        motivoMolestia: motivo,
+        sintomasDetalle: formDetalle.trim() || undefined,
+        prioridad: formPriority,
+        requestedBy: currentUser.role === 'admin_empresa' ? 'EMPRESA' : 'MEDICO',
+      },
+      { silentToast: true },
+    )
+    setConfirmedAppt({ appt: created, fullDateLabel })
+  }
+
+  function handleAttendAppointment(appt: MedicalAppointment) {
+    updateAppointmentStatus(appt.id, 'EN_ATENCION')
+    if (
+      appt.category === 'EVALUACION_INGRESO' ||
+      appt.category === 'EVALUACION_PERIODICA' ||
+      appt.category === 'REVISION_EXAMENES'
+    ) {
+      const evalType: EvaluationType =
+        appt.category === 'EVALUACION_INGRESO' ? 'INGRESO' : 'PERIODICO'
+      setAttendingFemoAppt({ appt, evalType })
+    } else {
+      setAttendingConsultationAppt(appt)
+    }
+  }
+
+  function openSettingsModal() {
+    setCfgDraft(schedulingConfig)
+    setSettingsOpen(true)
+  }
+
+  function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault()
+    updateSchedulingConfig(cfgDraft)
+    setSettingsOpen(false)
+  }
+
+  const attendingCol = attendingConsultationAppt
+    ? db.collaborators.find(c => c.id === attendingConsultationAppt.collaboratorId)
     : undefined
-  const attendingComp = attendingAppt
-    ? db.companies.find(c => c.id === attendingAppt.companyId)
+  const attendingComp = attendingConsultationAppt
+    ? db.companies.find(c => c.id === attendingConsultationAppt.companyId)
     : undefined
+
+  const femoCol = attendingFemoAppt
+    ? db.collaborators.find(c => c.id === attendingFemoAppt.appt.collaboratorId)
+    : undefined
+  const femoComp = attendingFemoAppt
+    ? db.companies.find(c => c.id === attendingFemoAppt.appt.companyId)
+    : undefined
+  const femoLinkedOrder = useMemo(() => {
+    if (!attendingFemoAppt || !femoCol) return undefined
+    if (attendingFemoAppt.appt.linkedOrderId) {
+      return db.examOrders.find(o => o.id === attendingFemoAppt.appt.linkedOrderId)
+    }
+    return db.examOrders.find(
+      o =>
+        o.collaboratorId === femoCol.id &&
+        o.status !== 'EVALUADO_CON_CERTIFICADO',
+    )
+  }, [attendingFemoAppt, femoCol, db.examOrders])
 
   return (
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-2xl font-extrabold">
-              Agendamiento · Citas por Molestia
-            </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Agenda médica</h1>
             {activeCompanyObj && (
               <span
-                className="text-xs font-bold px-2.5 py-1 rounded-full border"
+                className="text-xs font-medium px-2.5 py-0.5 rounded-md border"
                 style={{
-                  background: 'var(--primary-soft)',
-                  borderColor: 'rgba(0, 82, 155, 0.25)',
-                  color: 'var(--primary)',
+                  background: 'var(--card)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--muted-foreground)',
                 }}
               >
                 {getCompanyDisplayName(activeCompanyObj)}
               </span>
             )}
           </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Agenda y evalúa colaboradores que presenten molestias o síntomas para atención médica
-            ocupacional (HCU-002, receta electrónica .p12 y certificado de descanso/atención).
-          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewModal}
-          disabled={companyCollaborators.length === 0}
-          className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs self-start sm:self-auto disabled:opacity-45"
-          style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
-        >
-          <Plus className="w-4 h-4" />
-          Agendar Cita por Molestia
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canAttend && counts.HOY > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                sendDoctorDailyDigestEmail(currentUser, todayIso, { openMailClient: true })
+              }
+              className="px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--muted)]"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+              title="Enviar resumen de pacientes de hoy al correo del médico"
+            >
+              <Mail className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
+              <span>Resumen de hoy por correo</span>
+            </button>
+          )}
+
+          {canConfigureRules && (
+            <button
+              type="button"
+              onClick={openSettingsModal}
+              className="px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--muted)]"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            >
+              <Settings2 className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
+              <span>Parámetros</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={openNewModal}
+            disabled={companyCollaborators.length === 0}
+            className="px-4 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+            style={{ background: 'var(--primary)' }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Reservar cita</span>
+          </button>
+        </div>
       </div>
 
-      {/* Filters & View Mode Toggle */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border self-start"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
           {(
             [
-              { id: 'PENDIENTE' as const, label: 'Pendientes', count: counts.PENDIENTE },
-              { id: 'EN_ATENCION' as const, label: 'En Atención', count: counts.EN_ATENCION },
+              { id: 'HOY' as const, label: 'Hoy', count: counts.HOY },
+              { id: 'PENDIENTE' as const, label: 'Programadas', count: counts.PENDIENTE },
               { id: 'ATENDIDO' as const, label: 'Atendidas', count: counts.ATENDIDO },
               { id: 'ALL' as const, label: 'Todas', count: counts.ALL },
             ] as const
@@ -225,200 +436,169 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
-                className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
                 style={{
-                  background: active ? 'var(--primary)' : 'var(--card)',
-                  borderColor: active ? 'var(--primary)' : 'var(--border)',
-                  color: active ? '#fff' : 'var(--muted-foreground)',
+                  background: active ? 'var(--primary)' : 'transparent',
+                  color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
                 }}
               >
-                {tab.label}
-                <span
-                  className="mono text-[10px] px-1.5 py-0.2 rounded-full"
-                  style={{
-                    background: active ? 'rgba(255,255,255,0.22)' : 'var(--muted)',
-                    color: active ? '#fff' : 'var(--muted-foreground)',
-                  }}
-                >
-                  {tab.count}
-                </span>
+                <span>{tab.label}</span>
+                <span className="mono text-[11px] opacity-80">{tab.count}</span>
               </button>
             )
           })}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:w-64">
-            <Search
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
-              style={{ color: 'var(--muted-foreground)' }}
-            />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar cita, empleado o molestia..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none"
-              style={{
-                background: 'var(--card)',
-                borderColor: 'var(--border)',
-                color: 'var(--foreground)',
-              }}
-            />
-          </div>
-          <div
-            className="inline-flex items-center rounded-xl border p-0.5 shrink-0"
-            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('LIST')}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-              style={{
-                background: viewMode === 'LIST' ? 'var(--primary)' : 'transparent',
-                color: viewMode === 'LIST' ? '#fff' : 'var(--muted-foreground)',
-              }}
-            >
-              <List className="w-3.5 h-3.5" />
-              Lista
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('GRID')}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-              style={{
-                background: viewMode === 'GRID' ? 'var(--primary)' : 'transparent',
-                color: viewMode === 'GRID' ? '#fff' : 'var(--muted-foreground)',
-              }}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              Grid
-            </button>
-          </div>
+        <div className="relative w-full sm:w-72">
+          <Search
+            className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
+            style={{ color: 'var(--muted-foreground)' }}
+          />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Buscar paciente, cédula o motivo..."
+            className="w-full pl-9 pr-3 py-2 rounded-lg border text-xs outline-none focus:border-[#1e3a8a]"
+            style={{
+              background: 'var(--card)',
+              borderColor: 'var(--border)',
+              color: 'var(--foreground)',
+            }}
+          />
         </div>
       </div>
 
-      {/* Appointments List or Grid */}
+      {/* Appointments Table */}
       {filteredAppointments.length === 0 ? (
         <div
-          className="rounded-2xl border p-10 text-center space-y-2.5"
+          className="rounded-xl border p-10 text-center space-y-2"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
-          <CalendarClock className="w-9 h-9 mx-auto opacity-35" />
-          <p className="text-sm font-bold">No hay citas agendadas en este filtro</p>
-          <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--muted-foreground)' }}>
-            Los empleados pueden solicitar cita por molestia desde su Portal del Colaborador o
-            puedes agendarla directamente aquí.
-          </p>
+          <Calendar className="w-7 h-7 mx-auto opacity-35" />
+          <p className="text-sm font-medium">No hay citas registradas en esta vista</p>
         </div>
-      ) : viewMode === 'LIST' ? (
+      ) : (
         <div
-          className="rounded-2xl border overflow-hidden shadow-2xs"
+          className="rounded-xl border overflow-hidden"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr
-                  className="border-b text-[10px] uppercase tracking-wider font-bold"
+                  className="border-b text-[11px] font-medium"
                   style={{
                     background: 'var(--muted)',
                     borderColor: 'var(--border)',
                     color: 'var(--muted-foreground)',
                   }}
                 >
-                  <th className="py-3 px-4">Folio / Fecha</th>
-                  <th className="py-3 px-3">Colaborador (HC N.°)</th>
-                  <th className="py-3 px-3">Molestia / Síntomas</th>
-                  <th className="py-3 px-3">Prioridad / Estado</th>
+                  <th className="py-3 px-4">Fecha y hora</th>
+                  <th className="py-3 px-3">Paciente</th>
+                  <th className="py-3 px-3">Tipo / Motivo</th>
+                  <th className="py-3 px-3">Sede</th>
+                  <th className="py-3 px-3">Estado</th>
                   <th className="py-3 px-4 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredAppointments.map(appt => {
                   const col = db.collaborators.find(c => c.id === appt.collaboratorId)
+                  const isToday = appt.date === todayIso
                   return (
                     <tr
                       key={appt.id}
-                      className="border-b last:border-b-0 hover:bg-sky-500/[0.03]"
+                      className="border-b last:border-b-0 transition-colors hover:bg-[var(--muted)]/50"
                       style={{ borderColor: 'var(--border)' }}
                     >
-                      <td className="py-3 px-4">
-                        <p className="mono font-bold" style={{ color: 'var(--primary)' }}>
-                          {appt.folio}
-                        </p>
-                        <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <p className="mono text-xs font-semibold">
                           {appt.date} · {appt.time}
                         </p>
+                        {isToday && (
+                          <span className="text-[11px] font-medium" style={{ color: 'var(--primary)' }}>
+                            Hoy
+                          </span>
+                        )}
                       </td>
-                      <td className="py-3 px-3">
-                        <p className="font-bold text-sm">
+                      <td className="py-3.5 px-3">
+                        <p className="font-medium text-sm">
                           {col ? `${col.nombres} ${col.apellidos}` : 'Colaborador'}
                         </p>
-                        <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                          HC N.° {col?.cedula ?? '—'} · {col?.puestoTrabajo}
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          CI {col?.cedula ?? '—'} · {col?.puestoTrabajo}
                         </p>
                       </td>
-                      <td className="py-3 px-3 max-w-xs">
-                        <p className="font-semibold">{appt.motivoMolestia}</p>
+                      <td className="py-3.5 px-3 max-w-xs">
+                        <p className="font-medium text-xs">{appt.motivoMolestia}</p>
                         {appt.sintomasDetalle && (
-                          <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                          <p
+                            className="text-[11px] truncate mt-0.5"
+                            style={{ color: 'var(--muted-foreground)' }}
+                          >
                             {appt.sintomasDetalle}
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {appt.prioridad === 'PRIORITARIO' && (
-                            <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full badge-no-apto flex items-center gap-0.5">
-                              <AlertTriangle className="w-3 h-3" />
-                              Prioritario
-                            </span>
-                          )}
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              appt.status === 'ATENDIDO'
-                                ? 'badge-apto'
-                                : appt.status === 'EN_ATENCION'
-                                  ? 'badge-proceso'
-                                  : appt.status === 'CANCELADA'
-                                    ? 'badge-neutro'
-                                    : 'badge-pendiente'
-                            }`}
-                          >
-                            {appt.status.replace(/_/g, ' ')}
-                          </span>
-                        </div>
+                      <td
+                        className="py-3.5 px-3 text-[11px] max-w-[180px] truncate"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        {appt.branch}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 text-xs">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              appt.status === 'ATENDIDO'
+                                ? 'bg-emerald-500'
+                                : appt.prioridad === 'PRIORITARIO'
+                                  ? 'bg-amber-500'
+                                  : 'bg-blue-600'
+                            }`}
+                          />
+                          <span>
+                            {appt.status === 'ATENDIDO'
+                              ? 'Atendida'
+                              : appt.status === 'EN_ATENCION'
+                                ? 'En atención'
+                                : appt.prioridad === 'PRIORITARIO'
+                                  ? 'Prioritaria'
+                                  : 'Programada'}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {appt.status !== 'ATENDIDO' && appt.status !== 'CANCELADA' && (
+                            <button
+                              type="button"
+                              onClick={() => openRescheduleModal(appt)}
+                              className="px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer hover:bg-[var(--muted)]"
+                              style={{ borderColor: 'var(--border)' }}
+                            >
+                              Reprogramar
+                            </button>
+                          )}
                           {canAttend && appt.status !== 'ATENDIDO' && appt.status !== 'CANCELADA' && (
                             <button
                               type="button"
-                              onClick={() => {
-                                updateAppointmentStatus(appt.id, 'EN_ATENCION')
-                                setAttendingAppt(appt)
-                              }}
-                              className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                              onClick={() => handleAttendAppointment(appt)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
                               style={{ background: 'var(--primary)' }}
                             >
-                              <Stethoscope className="w-3.5 h-3.5" />
-                              Atender (HCU-002)
+                              Atender
                             </button>
-                          )}
-                          {appt.status === 'ATENDIDO' && (
-                            <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Evaluado
-                            </span>
                           )}
                           <button
                             type="button"
                             onClick={() => {
-                              if (window.confirm(`¿Eliminar cita ${appt.folio}?`)) {
+                              if (window.confirm(`¿Eliminar cita del ${appt.date} ${appt.time}?`)) {
                                 deleteAppointment(appt.id)
                               }
                             }}
-                            className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            className="p-1.5 rounded-lg border text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            style={{ borderColor: 'var(--border)' }}
                             title="Eliminar cita"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -432,109 +612,33 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
             </table>
           </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredAppointments.map(appt => {
-            const col = db.collaborators.find(c => c.id === appt.collaboratorId)
-            return (
-              <div
-                key={appt.id}
-                className="rounded-2xl border p-4 flex flex-col justify-between gap-3"
-                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="mono text-xs font-bold" style={{ color: 'var(--primary)' }}>
-                      {appt.folio}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {appt.prioridad === 'PRIORITARIO' && (
-                        <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full badge-no-apto">
-                          Prioritario
-                        </span>
-                      )}
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          appt.status === 'ATENDIDO'
-                            ? 'badge-apto'
-                            : appt.status === 'EN_ATENCION'
-                              ? 'badge-proceso'
-                              : 'badge-pendiente'
-                        }`}
-                      >
-                        {appt.status.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                  </div>
-                  <p className="font-bold text-sm">
-                    {col ? `${col.nombres} ${col.apellidos}` : 'Colaborador'}
-                  </p>
-                  <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                    HC N.° {col?.cedula ?? '—'} · <Clock className="w-3 h-3 inline" /> {appt.date}{' '}
-                    {appt.time}
-                  </p>
-                  <p className="text-xs font-semibold pt-1">{appt.motivoMolestia}</p>
-                  {appt.sintomasDetalle && (
-                    <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                      {appt.sintomasDetalle}
-                    </p>
-                  )}
-                </div>
-
-                <div
-                  className="pt-2.5 border-t flex items-center justify-between gap-2"
-                  style={{ borderColor: 'var(--border)' }}
-                >
-                  {canAttend && appt.status !== 'ATENDIDO' ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateAppointmentStatus(appt.id, 'EN_ATENCION')
-                        setAttendingAppt(appt)
-                      }}
-                      className="flex-1 py-1.5 px-3 rounded-lg text-[11px] font-bold text-white flex items-center justify-center gap-1 cursor-pointer"
-                      style={{ background: 'var(--primary)' }}
-                    >
-                      <Stethoscope className="w-3.5 h-3.5" />
-                      Atender (HCU-002)
-                    </button>
-                  ) : (
-                    <span className="text-[11px] font-bold text-emerald-600">
-                      {appt.status === 'ATENDIDO' ? '✓ Evaluado' : 'En espera'}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => deleteAppointment(appt.id)}
-                    className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
       )}
 
-      {/* NEW APPOINTMENT MODAL */}
+      {/* BOOKING & AVAILABILITY MODAL (WITH QUIET CONFIRMATION) */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60">
           <div
-            className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl rounded-xl border shadow-xl overflow-hidden"
             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
           >
             <div
               className="px-5 py-4 border-b flex items-center justify-between"
               style={{ borderColor: 'var(--border)' }}
             >
-              <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
-                <CalendarClock className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-                Agendar Cita por Molestia
+              <h2 className="text-base font-semibold">
+                {confirmedAppt
+                  ? 'Reserva confirmada'
+                  : reschedulingAppt
+                    ? 'Reprogramar cita'
+                    : 'Reservar cita médica'}
               </h2>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => {
+                  setModalOpen(false)
+                  setConfirmedAppt(null)
+                  setReschedulingAppt(null)
+                }}
                 className="p-1 rounded-lg cursor-pointer"
                 style={{ color: 'var(--muted-foreground)' }}
               >
@@ -542,116 +646,437 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
               </button>
             </div>
 
-            <form onSubmit={handleCreateAppointment} className="p-5 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Empleado de la Nómina *</label>
-                <select
-                  required
-                  value={formColId}
-                  onChange={e => setFormColId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border font-semibold"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                >
-                  {companyCollaborators.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombres} {c.apellidos} · HC N.° {c.cedula} ({c.puestoTrabajo})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {confirmedAppt ? (
+              <div className="p-6 space-y-5">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-600">
+                    <Check className="w-4 h-4" />
+                    <span>Cita confirmada</span>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {confirmedAppt.fullDateLabel} a las {confirmedAppt.appt.time}
+                  </p>
+                  <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
+                    {confirmedAppt.appt.motivoMolestia} · {confirmedAppt.appt.branch}
+                  </p>
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Fecha *</label>
-                  <input
-                    required
-                    type="date"
-                    value={formDate}
-                    onChange={e => setFormDate(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Hora *</label>
-                  <input
-                    required
-                    type="time"
-                    value={formTime}
-                    onChange={e => setFormTime(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border mono"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Prioridad</label>
-                  <select
-                    value={formPriority}
-                    onChange={e => setFormPriority(e.target.value as 'NORMAL' | 'PRIORITARIO')}
-                    className="w-full px-2.5 py-2 rounded-xl border font-bold"
-                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                <div
+                  className="pt-4 border-t flex items-center justify-between gap-2 text-xs"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openRescheduleModal(confirmedAppt.appt)}
+                    className="px-3.5 py-2 rounded-lg border font-medium cursor-pointer"
+                    style={{ borderColor: 'var(--border)' }}
                   >
-                    <option value="NORMAL">Normal</option>
-                    <option value="PRIORITARIO">Prioritario (Molestia aguda)</option>
+                    Cambiar horario
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalOpen(false)
+                      setConfirmedAppt(null)
+                    }}
+                    className="px-4 py-2 rounded-lg font-medium text-white cursor-pointer"
+                    style={{ background: 'var(--primary)' }}
+                  >
+                    Listo
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveBooking} className="p-5 space-y-4 text-xs">
+                {!reschedulingAppt && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label
+                        className="block font-medium mb-1.5"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        Colaborador
+                      </label>
+                      <select
+                        required
+                        value={formColId}
+                        onChange={e => setFormColId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border text-sm"
+                        style={{
+                          background: 'var(--background)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        {companyCollaborators.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.nombres} {c.apellidos} · CI {c.cedula}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        className="block font-medium mb-1.5"
+                        style={{ color: 'var(--muted-foreground)' }}
+                      >
+                        Tipo de atención
+                      </label>
+                      <select
+                        value={formCategory}
+                        onChange={e => {
+                          const cat = e.target.value as AppointmentCategory
+                          setFormCategory(cat)
+                          const nextDates = getAvailableBookingDates(
+                            schedulingConfig,
+                            8,
+                            cat === 'CONSULTA_MOLESTIA' ? 0 : schedulingConfig.minLeadDays,
+                          )
+                          if (nextDates[0]) setFormDate(nextDates[0].dateIso)
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border text-sm"
+                        style={{
+                          background: 'var(--background)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        {(Object.keys(APPOINTMENT_CATEGORY_LABELS) as AppointmentCategory[]).map(
+                          k => (
+                            <option key={k} value={k}>
+                              {APPOINTMENT_CATEGORY_LABELS[k]}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      className="block font-medium mb-1.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      Sede de atención
+                    </label>
+                    <select
+                      value={formBranch}
+                      onChange={e => setFormBranch(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border text-sm"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    >
+                      {clinicBranches.map(b => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="block font-medium mb-1.5"
+                      style={{ color: 'var(--muted-foreground)' }}
+                    >
+                      Observación o motivo (opcional)
+                    </label>
+                    <input
+                      value={formMotivo}
+                      onChange={e => setFormMotivo(e.target.value)}
+                      placeholder={APPOINTMENT_CATEGORY_LABELS[formCategory]}
+                      className="w-full px-3 py-2 rounded-lg border text-sm"
+                      style={{
+                        background: 'var(--background)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--foreground)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Visual Date Selector */}
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Fecha disponible
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                    {availableDates.map(d => {
+                      const selected = d.dateIso === activeBookingDate
+                      return (
+                        <button
+                          key={d.dateIso}
+                          type="button"
+                          onClick={() => setFormDate(d.dateIso)}
+                          className="py-2 px-1 rounded-lg border text-center cursor-pointer transition-colors"
+                          style={{
+                            background: selected ? 'var(--primary-soft)' : 'var(--background)',
+                            borderColor: selected ? 'var(--primary)' : 'var(--border)',
+                            color: selected ? 'var(--primary)' : 'var(--foreground)',
+                            fontWeight: selected ? 600 : 400,
+                          }}
+                        >
+                          <span className="block text-[11px] opacity-75">{d.shortDay}</span>
+                          <span className="block text-xs mt-0.5">
+                            {d.dayNum} {d.monthShort}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Visual Time Slot Selector */}
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Horarios disponibles
+                  </label>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                    {dailySlots.map(slot => {
+                      const busy = occupiedSlots.has(slot)
+                      const selected = !busy && slot === activeBookingSlot
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setFormTime(slot)}
+                          className={`py-2 rounded-lg border mono text-xs font-medium transition-colors ${
+                            busy
+                              ? 'opacity-35 line-through cursor-not-allowed'
+                              : 'cursor-pointer'
+                          }`}
+                          style={{
+                            background: selected ? 'var(--primary)' : 'var(--background)',
+                            borderColor: selected ? 'var(--primary)' : 'var(--border)',
+                            color: selected ? 'var(--primary-foreground)' : 'var(--foreground)',
+                          }}
+                        >
+                          {slot}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center justify-end gap-2 pt-3 border-t"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalOpen(false)
+                      setReschedulingAppt(null)
+                    }}
+                    className="px-4 py-2 rounded-lg border font-medium cursor-pointer"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-lg font-medium text-white cursor-pointer"
+                    style={{ background: 'var(--primary)' }}
+                  >
+                    Confirmar cita
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SCHEDULING PARAMETERS MODAL */}
+      {settingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60">
+          <div
+            className="w-full max-w-lg rounded-xl border shadow-xl overflow-hidden"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <h2 className="text-base font-semibold">Parámetros de agenda y revisiones</h2>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="p-1 rounded-lg cursor-pointer"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSettings} className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Días mínimos para habilitar cita
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={cfgDraft.minLeadDays}
+                    onChange={e =>
+                      setCfgDraft({
+                        ...cfgDraft,
+                        minLeadDays: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-sm mono"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Plazo de acuerdo entre revisiones (días)
+                  </label>
+                  <input
+                    type="number"
+                    min={7}
+                    max={730}
+                    value={cfgDraft.defaultReviewCycleDays}
+                    onChange={e =>
+                      setCfgDraft({
+                        ...cfgDraft,
+                        defaultReviewCycleDays: Math.max(7, Number(e.target.value) || 180),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-sm mono"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Abrir agenda antes del vencimiento (días)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={cfgDraft.openBookingDaysBefore}
+                    onChange={e =>
+                      setCfgDraft({
+                        ...cfgDraft,
+                        openBookingDaysBefore: Math.max(1, Number(e.target.value) || 15),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-sm mono"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className="block font-medium mb-1.5"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    Duración de cada bloque
+                  </label>
+                  <select
+                    value={cfgDraft.slotDurationMinutes}
+                    onChange={e =>
+                      setCfgDraft({
+                        ...cfgDraft,
+                        slotDurationMinutes: Number(e.target.value) === 20 ? 20 : 30,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{
+                      background: 'var(--background)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--foreground)',
+                    }}
+                  >
+                    <option value={20}>20 minutos</option>
+                    <option value={30}>30 minutos</option>
                   </select>
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">Sede / Consultorio</label>
-                <select
-                  value={formBranch}
-                  onChange={e => setFormBranch(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                >
-                  {clinicBranches.map(b => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
+              <div
+                className="pt-3 border-t space-y-2.5"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfgDraft.dailyEmailToDoctor}
+                    onChange={e =>
+                      setCfgDraft({ ...cfgDraft, dailyEmailToDoctor: e.target.checked })
+                    }
+                  />
+                  <span>Enviar resumen diario de agenda al correo del médico (07:00)</span>
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfgDraft.inAppDoctorAlerts}
+                    onChange={e =>
+                      setCfgDraft({ ...cfgDraft, inAppDoctorAlerts: e.target.checked })
+                    }
+                  />
+                  <span>Mostrar notificación de pacientes del día en la barra del médico</span>
+                </label>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">Motivo de la Molestia *</label>
-                <input
-                  required
-                  value={formMotivo}
-                  onChange={e => setFormMotivo(e.target.value)}
-                  placeholder="Ej. Dolor lumbar desde ayer, cefalea intensa, malestar gripal..."
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold mb-1">Detalle de Síntomas (Opcional)</label>
-                <textarea
-                  rows={2}
-                  value={formDetalle}
-                  onChange={e => setFormDetalle(e.target.value)}
-                  placeholder="Tiempo de evolución, intensidad, relación con actividad laboral..."
-                  className="w-full px-3 py-2 rounded-xl border"
-                  style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+              <div
+                className="flex justify-end gap-2 pt-3 border-t"
+                style={{ borderColor: 'var(--border)' }}
+              >
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border font-bold cursor-pointer"
+                  onClick={() => setSettingsOpen(false)}
+                  className="px-4 py-2 rounded-lg border font-medium cursor-pointer"
                   style={{ borderColor: 'var(--border)' }}
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl font-bold text-white cursor-pointer"
+                  className="px-4 py-2 rounded-lg font-medium text-white cursor-pointer"
                   style={{ background: 'var(--primary)' }}
                 >
-                  Confirmar Cita
+                  Guardar
                 </button>
               </div>
             </form>
@@ -659,21 +1084,64 @@ export function AppointmentsView({ currentUser, initialCompanyId }: Props) {
         </div>
       )}
 
-      {/* DIRECT CONSULTATION MODAL FROM APPOINTMENT */}
-      {attendingAppt && attendingCol && attendingComp && (
+      {/* FEMO EVALUATION MODAL (for Ingreso / Periódico / Revisión de Exámenes) */}
+      {attendingFemoAppt && femoCol && femoComp && (
+        <FemoFormModal
+          collaborator={femoCol}
+          company={femoComp}
+          currentUser={currentUser}
+          initialEvaluationType={attendingFemoAppt.evalType}
+          linkedOrder={femoLinkedOrder}
+          onClose={() => setAttendingFemoAppt(null)}
+          onCertificateEmitted={cert => setActiveCertificate(cert)}
+          onFemoSaved={(femo, cert) => {
+            updateAppointmentStatus(attendingFemoAppt.appt.id, 'ATENDIDO', femo.id)
+            setAttendingFemoAppt(null)
+            if (cert) {
+              setActiveCertificate(cert)
+            } else {
+              setPrintingFemo({ femo, colId: femoCol.id, compId: femoComp.id })
+            }
+          }}
+        />
+      )}
+
+      {printingFemo && (() => {
+        const col = db.collaborators.find(c => c.id === printingFemo.colId)
+        const comp = db.companies.find(c => c.id === printingFemo.compId)
+        if (!col || !comp) return null
+        return (
+          <FemoPrintModal
+            evaluation={printingFemo.femo}
+            collaborator={col}
+            company={comp}
+            onClose={() => setPrintingFemo(null)}
+          />
+        )
+      })()}
+
+      {/* DIRECT CONSULTATION MODAL (HCU-002) */}
+      {attendingConsultationAppt && attendingCol && attendingComp && (
         <ExternalConsultationModal
           collaborator={attendingCol}
           company={attendingComp}
           currentUser={currentUser}
           evaluations={db.evaluations.filter(e => e.collaboratorId === attendingCol.id)}
-          accidentsCount={(db.workAccidents ?? []).filter(a => a.collaboratorId === attendingCol.id).length}
-          vaccinesCount={(db.vaccinations ?? []).filter(v => v.collaboratorId === attendingCol.id).length}
-          consultationsCount={(db.externalConsultations ?? []).filter(c => c.collaboratorId === attendingCol.id).length}
-          initialMotivo={`${attendingAppt.motivoMolestia}${attendingAppt.sintomasDetalle ? ` — ${attendingAppt.sintomasDetalle}` : ''}`}
-          onClose={() => setAttendingAppt(null)}
+          accidentsCount={
+            (db.workAccidents ?? []).filter(a => a.collaboratorId === attendingCol.id).length
+          }
+          vaccinesCount={
+            (db.vaccinations ?? []).filter(v => v.collaboratorId === attendingCol.id).length
+          }
+          consultationsCount={
+            (db.externalConsultations ?? []).filter(c => c.collaboratorId === attendingCol.id)
+              .length
+          }
+          initialMotivo={`${attendingConsultationAppt.motivoMolestia}${attendingConsultationAppt.sintomasDetalle ? ` — ${attendingConsultationAppt.sintomasDetalle}` : ''}`}
+          onClose={() => setAttendingConsultationAppt(null)}
           onCertificateEmitted={cert => setActiveCertificate(cert)}
           onRecordCreated={record => {
-            updateAppointmentStatus(attendingAppt.id, 'ATENDIDO', record.id)
+            updateAppointmentStatus(attendingConsultationAppt.id, 'ATENDIDO', record.id)
             setPrintingRecord({
               item: { kind: 'CONSULTA', record },
               colId: attendingCol.id,

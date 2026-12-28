@@ -187,35 +187,31 @@ export function CompaniesView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold">Empresas Convenio</h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Gestión multi-empresa, responsable de la empresa, contacto RRHH/SSO y centrales de la
-            clínica.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Empresas convenio</h1>
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setBranchesModalOpen(true)}
-              className="px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
               style={{
                 background: 'var(--card)',
-                borderColor: 'var(--primary)',
-                color: 'var(--primary)',
+                borderColor: 'var(--border)',
+                color: 'var(--foreground)',
               }}
             >
-              <Settings2 className="w-4 h-4" />
-              Sedes / Centrales de la Clínica ({clinicBranches.length})
+              <Settings2 className="w-3.5 h-3.5" style={{ color: 'var(--muted-foreground)' }} />
+              Sedes ({clinicBranches.length})
             </button>
             <button
               type="button"
               onClick={openNew}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2 cursor-pointer shadow-xs"
+              className="px-4 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
               style={{ background: 'var(--primary)' }}
             >
-              <Plus className="w-4 h-4" />
-              Nueva Empresa
+              <Plus className="w-3.5 h-3.5" />
+              Nueva empresa
             </button>
           </div>
         )}

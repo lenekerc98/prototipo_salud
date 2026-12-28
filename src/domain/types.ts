@@ -456,6 +456,7 @@ export interface FemoEvaluation {
   recomendaciones: string
   eppRecomendado: string[]
   periodicidadControlMeses: number
+  proximoControlDias?: number
   consentimientoTitular: boolean
   acuerdoConfidencialidad: boolean
   medicoNombre: string
@@ -601,6 +602,26 @@ export interface PhysiotherapyPlan {
   observaciones?: string
 }
 
+export type AppointmentCategory =
+  | 'REVISION_EXAMENES'
+  | 'EVALUACION_PERIODICA'
+  | 'EVALUACION_INGRESO'
+  | 'CONTROL_SEGUIMIENTO'
+  | 'CONSULTA_MOLESTIA'
+
+export interface SchedulingConfig {
+  minLeadDays: number
+  defaultReviewCycleDays: number
+  openBookingDaysBefore: number
+  slotDurationMinutes: 20 | 30
+  workdayStart: string
+  workdayEnd: string
+  dailyEmailToDoctor: boolean
+  dailyEmailTime: string
+  inAppDoctorAlerts: boolean
+  lastDigestSentAt?: string
+}
+
 export interface MedicalAppointment {
   id: string
   folio: string
@@ -609,6 +630,8 @@ export interface MedicalAppointment {
   date: string
   time: string
   branch: string
+  category?: AppointmentCategory
+  linkedOrderId?: string
   motivoMolestia: string
   sintomasDetalle?: string
   prioridad: 'NORMAL' | 'PRIORITARIO'
@@ -711,6 +734,7 @@ export interface AppDatabase {
   vaccinations?: VaccinationRecord[]
   externalConsultations?: ExternalConsultationRecord[]
   appointments?: MedicalAppointment[]
+  schedulingConfig?: SchedulingConfig
   thFollowUpNotices?: ThFollowUpNotice[]
   auditLogs: AuditLogEntry[]
 }

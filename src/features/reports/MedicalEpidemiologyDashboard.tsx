@@ -191,10 +191,10 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
       const col = colMap.get(ev.collaboratorId)
       if (!col) continue
       const optMap: Record<typeof ev.evaluationType, { opt: Exclude<OptionCategory, 'ALL'>; lbl: string }> = {
-        INGRESO: { opt: 'INGRESO', lbl: '1. Ingreso' },
-        PERIODICO: { opt: 'PERIODICO', lbl: '2. Periódico' },
-        REINTEGRO: { opt: 'REINTEGRO', lbl: '3. Reintegro' },
-        RETIRO: { opt: 'RETIRO', lbl: '4. Retiro' },
+        INGRESO: { opt: 'INGRESO', lbl: 'Ingreso' },
+        PERIODICO: { opt: 'PERIODICO', lbl: 'Periódica' },
+        REINTEGRO: { opt: 'REINTEGRO', lbl: 'Reintegro' },
+        RETIRO: { opt: 'RETIRO', lbl: 'Retiro' },
       }
       rows.push({
         id: `ev-${ev.id}`,
@@ -220,7 +220,7 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
         collaborator: col,
         company: compMap.get(col.companyId),
         option: 'ACCIDENTES',
-        optionLabel: '5. Accidente Laboral',
+        optionLabel: 'Accidente laboral',
         date: acc.eventDate,
         folio: acc.folio,
         summary: `${acc.tipoLesion} · ${acc.diasReposo} d reposo`,
@@ -236,7 +236,7 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
         collaborator: col,
         company: compMap.get(col.companyId),
         option: 'ATENCIONES',
-        optionLabel: '6. Atención · Vacunación',
+        optionLabel: 'Vacunación',
         date: vac.date,
         folio: vac.folio,
         summary: `${vac.vacunaNombre} (${vac.dosis.replace(/_/g, ' ')})`,
@@ -252,7 +252,7 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
         collaborator: col,
         company: compMap.get(col.companyId),
         option: 'ATENCIONES',
-        optionLabel: `6. Atención · ${cons.especialidad}`,
+        optionLabel: `Consulta · ${cons.especialidad}`,
         date: cons.date,
         folio: cons.folio,
         summary: cons.motivoConsulta,
@@ -284,64 +284,64 @@ export function MedicalEpidemiologyDashboard({ currentUser, initialCompanyId }: 
     return [
       {
         id: 'INGRESO' as const,
-        title: '1. Ingreso',
+        title: 'Ingreso',
         count: totalCountFor('INGRESO'),
         people: uniqueColsFor('INGRESO'),
         pct: Math.round((uniqueColsFor('INGRESO') / totalPayroll) * 100),
         icon: UserPlus,
-        color: '#00529b',
-        bg: 'rgba(0, 82, 155, 0.09)',
+        color: '#1e3a8a',
+        bg: 'rgba(30, 58, 138, 0.08)',
       },
       {
         id: 'PERIODICO' as const,
-        title: '2. Periódico',
+        title: 'Periódica',
         count: totalCountFor('PERIODICO'),
         people: uniqueColsFor('PERIODICO'),
         pct: Math.round((uniqueColsFor('PERIODICO') / totalPayroll) * 100),
         icon: Calendar,
-        color: '#7c3aed',
-        bg: 'rgba(124, 58, 237, 0.09)',
+        color: '#1e3a8a',
+        bg: 'rgba(30, 58, 138, 0.08)',
       },
       {
         id: 'REINTEGRO' as const,
-        title: '3. Reintegro',
+        title: 'Reintegro',
         count: totalCountFor('REINTEGRO'),
         people: uniqueColsFor('REINTEGRO'),
         pct: Math.round((uniqueColsFor('REINTEGRO') / totalPayroll) * 100),
         icon: RefreshCw,
-        color: '#d97706',
-        bg: 'rgba(217, 119, 6, 0.11)',
+        color: '#1e3a8a',
+        bg: 'rgba(30, 58, 138, 0.08)',
       },
       {
         id: 'RETIRO' as const,
-        title: '4. Retiro',
+        title: 'Retiro',
         count: totalCountFor('RETIRO'),
         people: uniqueColsFor('RETIRO'),
         pct: Math.round((uniqueColsFor('RETIRO') / totalPayroll) * 100),
         icon: LogOut,
         color: '#475569',
-        bg: 'rgba(71, 85, 105, 0.12)',
+        bg: 'rgba(71, 85, 105, 0.10)',
       },
       {
         id: 'ACCIDENTES' as const,
-        title: '5. Accidentes Lab.',
+        title: 'Accidentes',
         count: totalCountFor('ACCIDENTES'),
         people: uniqueColsFor('ACCIDENTES'),
         pct: Math.round((uniqueColsFor('ACCIDENTES') / totalPayroll) * 100),
         icon: ShieldAlert,
-        color: '#dc2626',
-        bg: 'rgba(220, 38, 38, 0.09)',
+        color: '#b45309',
+        bg: 'rgba(180, 83, 9, 0.09)',
       },
       {
         id: 'ATENCIONES' as const,
-        title: '6. Atenciones Méd.',
+        title: 'Consultas y vacunas',
         count: totalCountFor('ATENCIONES'),
         people: uniqueColsFor('ATENCIONES'),
         pct: Math.round((uniqueColsFor('ATENCIONES') / totalPayroll) * 100),
-        sub: `${vacCount} Vac. · ${consCount} Cons.`,
+        sub: `${vacCount} vac. · ${consCount} cons.`,
         icon: ClipboardList,
-        color: '#0d9488',
-        bg: 'rgba(13, 148, 136, 0.10)',
+        color: '#0f766e',
+        bg: 'rgba(15, 118, 110, 0.09)',
       },
     ]
   }, [attendedRows, db.vaccinations, db.externalConsultations, scopedColIdSet, scopedCollaborators.length])
@@ -689,21 +689,9 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
-              <HeartPulse className="w-6 h-6" style={{ color: 'var(--primary)' }} />
-              Dashboard Médico · Vigilancia Epidemiológica
-            </h1>
-            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full badge-apto">
-              <Lock className="w-3 h-3" />
-              Exclusivo Médico Ocupacional (LOPDP)
-            </span>
-          </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-            Control de personal atendido por las 6 opciones, porcentajes de glucosa/azúcar,
-            colesterol, presión arterial e IMC (Bajo / Normal / Medio / Alto) y aviso confidencial a
-            Talento Humano (TH).
-          </p>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Vigilancia epidemiológica
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -768,9 +756,8 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
           ═══════════════════════════════════════════════════════════════════════ */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-extrabold flex items-center gap-2">
-            <Users className="w-4 h-4" style={{ color: 'var(--primary)' }} />
-            1. Personal Atendido según las 6 Opciones del Historial Clínico
+          <h2 className="text-sm font-semibold">
+            Cobertura por tipo de atención
           </h2>
           <span className="text-xs font-semibold" style={{ color: 'var(--muted-foreground)' }}>
             Nómina analizada: <strong className="mono">{scopedCollaborators.length}</strong>{' '}
