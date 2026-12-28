@@ -41,6 +41,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     password: 'demo123',
     role: 'admin_empresa' as UserRole,
     companyId: db.companies[0]?.id ?? '',
+    companyIds: db.companies.slice(0, 2).map(c => c.id),
     specialty: '',
     mspRegistration: '',
   })
@@ -70,6 +71,7 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
       password: 'demo123',
       role: 'admin_empresa',
       companyId: db.companies[0]?.id ?? '',
+      companyIds: db.companies.slice(0, 2).map(c => c.id),
       specialty: '',
       mspRegistration: '',
     })
@@ -84,10 +86,29 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
       password: user.password,
       role: user.role,
       companyId: user.companyIds[0] ?? db.companies[0]?.id ?? '',
+      companyIds:
+        user.companyIds.length > 0
+          ? [...user.companyIds]
+          : db.companies.slice(0, 2).map(c => c.id),
       specialty: user.specialty ?? '',
       mspRegistration: user.mspRegistration ?? '',
     })
     setModalOpen(true)
+  }
+
+  function toggleFormCompany(compId: string) {
+    setForm(prev => {
+      const exists = prev.companyIds.includes(compId)
+      if (exists && prev.companyIds.length <= 1) return prev
+      const nextIds = exists
+        ? prev.companyIds.filter(id => id !== compId)
+        : [...prev.companyIds, compId]
+      return {
+        ...prev,
+        companyIds: nextIds,
+        companyId: nextIds[0] ?? prev.companyId,
+      }
+    })
   }
 
   function handleSave(e: React.FormEvent) {
@@ -95,23 +116,44 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     if (!form.name.trim() || !form.email.trim()) return
     const selectedCompany = db.companies.find(c => c.id === form.companyId)
     const isScoped = isCompanyScopedRole(form.role)
+    const assignedCompanyIds =
+      form.role === 'medico_multiempresa'
+        ? form.companyIds.length > 0
+          ? form.companyIds
+          : form.companyId
+            ? [form.companyId]
+            : []
+        : isScoped && form.companyId
+          ? [form.companyId]
+          : form.role === 'superadmin'
+            ? []
+            : db.companies.map(c => c.id)
+
+    const assignedNames = assignedCompanyIds
+      .map(id => getCompanyDisplayName(db.companies.find(c => c.id === id)))
+      .filter(Boolean)
+
     const payload = {
       name: form.name.trim(),
       email: form.email.trim(),
       password: form.password || 'demo123',
       role: form.role,
-      companyIds:
-        isScoped && form.companyId
-          ? [form.companyId]
-          : form.role === 'superadmin'
-            ? []
-            : db.companies.map(c => c.id),
-      companyName: isScoped ? getCompanyDisplayName(selectedCompany) : undefined,
+      companyIds: assignedCompanyIds,
+      companyName:
+        form.role === 'medico_multiempresa'
+          ? assignedNames.length > 1
+            ? `${assignedNames[0]} (+${assignedNames.length - 1})`
+            : assignedNames[0]
+          : isScoped
+            ? getCompanyDisplayName(selectedCompany)
+            : undefined,
       specialty: isMedicalRole(form.role)
         ? form.specialty ||
-          (form.role === 'medico_empresa'
-            ? 'Médico Ocupacional Delegado de Empresa'
-            : 'Medicina Ocupacional')
+          (form.role === 'medico_multiempresa'
+            ? 'Médico Ocupacional Delegado Multi-Empresa'
+            : form.role === 'medico_empresa'
+              ? 'Médico Ocupacional Delegado de Empresa'
+              : 'Medicina Ocupacional')
         : undefined,
       mspRegistration: isMedicalRole(form.role)
         ? form.mspRegistration || 'MSP-2026-9901'
@@ -375,15 +417,26 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                     <td className="py-3 px-3">
                       {u.role === 'superadmin'
                         ? 'Global · Todas las empresas'
-                        : isCompanyScopedRole(u.role)
-                          ? `Exclusivo · ${
+                        : u.role === 'medico_multiempresa'
+                          ? `Multi-empresa (${u.companyIds.length}) · ${
+                              u.companyIds
+                                .map(id =>
+                                  getCompanyDisplayName(db.companies.find(c => c.id === id)),
+                                )
+                                .filter(Boolean)
+                                .join(', ') ||
                               u.companyName ||
-                              getCompanyDisplayName(
-                                db.companies.find(c => c.id === u.companyIds[0]),
-                              ) ||
-                              'Empresa asignada'
+                              'Empresas asignadas'
                             }`
-                          : `${u.companyIds.length || db.companies.length} empresas asignadas`}
+                          : isCompanyScopedRole(u.role)
+                            ? `Exclusivo · ${
+                                u.companyName ||
+                                getCompanyDisplayName(
+                                  db.companies.find(c => c.id === u.companyIds[0]),
+                                ) ||
+                                'Empresa asignada'
+                              }`
+                            : `${u.companyIds.length || db.companies.length} empresas asignadas`}
                     </td>
                     <td className="py-3 px-3 mono text-[11px]">{u.password}</td>
                     <td className="py-3 px-3">
@@ -662,7 +715,17 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                 <label className="block font-bold mb-1">Rol asignado</label>
                 <select
                   value={form.role}
-                  onChange={e => setForm({ ...form, role: e.target.value })}
+                  onChange={e => {
+                    const nextRole = e.target.value as UserRole
+                    setForm(prev => ({
+                      ...prev,
+                      role: nextRole,
+                      companyIds:
+                        nextRole === 'medico_multiempresa' && prev.companyIds.length < 2
+                          ? db.companies.slice(0, 2).map(c => c.id)
+                          : prev.companyIds,
+                    }))
+                  }}
                   className="w-full px-3 py-2 rounded-xl border text-sm"
                   style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
                 >
@@ -673,11 +736,11 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                   ))}
                 </select>
               </div>
-              {isCompanyScopedRole(form.role) && (
+              {(form.role === 'admin_empresa' || form.role === 'medico_empresa') && (
                 <div>
                   <label className="block font-bold mb-1">
                     {form.role === 'medico_empresa'
-                      ? 'Empresa asignada al Médico Delegado (acceso exclusivo)'
+                      ? 'Empresa asignada al Médico Delegado (1 empresa exclusiva)'
                       : 'Empresa asignada (acceso exclusivo)'}
                   </label>
                   <select
@@ -692,6 +755,52 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+              {form.role === 'medico_multiempresa' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block font-bold">
+                      Empresas asignadas ({form.companyIds.length} seleccionadas) *
+                    </label>
+                    <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
+                      Solo verá estas empresas
+                    </span>
+                  </div>
+                  <div
+                    className="space-y-1 p-2.5 rounded-xl border max-h-40 overflow-y-auto"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                  >
+                    {db.companies.map(c => {
+                      const checked = form.companyIds.includes(c.id)
+                      return (
+                        <label
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer"
+                          style={{
+                            background: checked ? 'var(--primary-soft)' : 'var(--card)',
+                            borderColor: checked ? 'var(--primary)' : 'var(--border)',
+                          }}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleFormCompany(c.id)}
+                              className="accent-[#00529b]"
+                            />
+                            <span className="font-bold truncate">{getCompanyDisplayName(c)}</span>
+                          </span>
+                          <span
+                            className="mono text-[10px] shrink-0"
+                            style={{ color: 'var(--muted-foreground)' }}
+                          >
+                            RUC {c.ruc}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
                 </div>
               )}
               {isMedicalRole(form.role) && (

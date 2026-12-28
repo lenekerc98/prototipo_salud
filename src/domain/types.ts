@@ -2,6 +2,7 @@ export type BuiltinUserRole =
   | 'superadmin'
   | 'medico'
   | 'medico_empresa'
+  | 'medico_multiempresa'
   | 'laboratorio'
   | 'admin_empresa'
   | 'auditor'

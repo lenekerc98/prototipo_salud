@@ -16,6 +16,7 @@ import {
 import {
   APTITUDE_META,
   EVALUATION_TYPE_META,
+  getCompanyDisplayName,
   getRoleMeta,
   isCompanyScopedRole,
   isMedicalRole,
@@ -119,11 +120,13 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
             Bienvenido, {currentUser.name}
           </h1>
           <p className="text-xs sm:text-sm text-sky-100 mt-1 max-w-2xl">
-            {currentUser.role === 'medico_empresa'
-              ? `Médico Ocupacional Delegado · Vigilancia epidemiológica, historia clínica (FEMO), citas y certificados MSP exclusivos de ${currentUser.companyName || 'su empresa asignada'}.`
-              : isCompanyScoped
-                ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
-                : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
+            {currentUser.role === 'medico_multiempresa'
+              ? `Médico Ocupacional Multi-Empresa · Vigilancia epidemiológica, fichas FEMO, citas y certificados MSP de sus ${companies.length} empresas asignadas (${companies.map(c => getCompanyDisplayName(c)).join(', ')}).`
+              : currentUser.role === 'medico_empresa'
+                ? `Médico Ocupacional Delegado · Vigilancia epidemiológica, historia clínica (FEMO), citas y certificados MSP exclusivos de ${currentUser.companyName || 'su empresa asignada'}.`
+                : isCompanyScoped
+                  ? `Gestiona la nómina de ${currentUser.companyName}, asigna exámenes ocupacionales y descarga los Certificados de Aptitud MSP de Centro Médico CERO.`
+                  : 'Centro Médico CERO (ENLA S.A.) · Control integral de empresas convenio, nóminas, laboratorio, fichas MSP 2025/2026, terapia física y certificados firmados.'}
           </p>
         </div>
 
@@ -196,12 +199,19 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           {
-            label: isCompanyScoped ? 'Colaboradores en Nómina' : 'Empresas / Colaboradores',
-            value: isCompanyScoped
-              ? String(collaborators.length)
-              : `${companies.length} / ${collaborators.length}`,
+            label:
+              currentUser.role === 'medico_multiempresa'
+                ? 'Mis Empresas / Nómina'
+                : isCompanyScoped
+                  ? 'Colaboradores en Nómina'
+                  : 'Empresas / Colaboradores',
+            value:
+              currentUser.role === 'medico_multiempresa' || !isCompanyScoped
+                ? `${companies.length} / ${collaborators.length}`
+                : String(collaborators.length),
             sub: `${collaborators.filter(c => c.estadoLaboral === 'EN_INGRESO').length} en proceso de ingreso`,
-            icon: isCompanyScoped ? Users : Building2,
+            icon:
+              currentUser.role === 'medico_multiempresa' || !isCompanyScoped ? Building2 : Users,
             color: 'var(--primary)',
           },
           {

@@ -6,6 +6,7 @@ export const SESSION_STORAGE_KEY = 'salud123.session.v1'
 export const BOOT_ID_KEY = 'salud123.dev_boot_id'
 export const AUTO_RESET_PREF_KEY = 'salud123.auto_reset_on_boot'
 const MEDICO_EMPRESA_MIGRATION_KEY = 'salud123.seed_medico_empresa.v1'
+const MEDICO_MULTIEMPRESA_MIGRATION_KEY = 'salud123.seed_medico_multiempresa.v1'
 
 export function getAutoResetOnBoot(storage: Storage = localStorage): boolean {
   const raw = storage.getItem(AUTO_RESET_PREF_KEY)
@@ -78,6 +79,45 @@ export function loadDatabase(storage: Storage = localStorage): AppDatabase {
           }
           storage.setItem(MEDICO_EMPRESA_MIGRATION_KEY, 'true')
         }
+        if (!storage.getItem(MEDICO_MULTIEMPRESA_MIGRATION_KEY)) {
+          const hasMultiDoctor = parsed.users.some(
+            u => u.role === 'medico_multiempresa' || u.id === 'usr-medico-multi-1',
+          )
+          if (!hasMultiDoctor && parsed.companies.length > 0) {
+            const seedMulti = createSeedDatabase().users.find(
+              u => u.id === 'usr-medico-multi-1',
+            )
+            if (seedMulti) {
+              const matchedComps = seedMulti.companyIds
+                .map(id => parsed.companies.find(c => c.id === id))
+                .filter((c): c is NonNullable<typeof c> => Boolean(c))
+              const targetComps =
+                matchedComps.length > 0 ? matchedComps : parsed.companies.slice(0, 2)
+              const firstLabel =
+                targetComps[0].nombreComercial?.trim() || targetComps[0].razonSocial
+              const migratedMulti = {
+                ...seedMulti,
+                companyIds: targetComps.map(c => c.id),
+                companyName:
+                  targetComps.length > 1
+                    ? `${firstLabel} (+${targetComps.length - 1})`
+                    : firstLabel,
+              }
+              const insertAfterIdx = parsed.users.findIndex(
+                u => u.role === 'medico_empresa' || u.role === 'medico',
+              )
+              const nextUsers = [...parsed.users]
+              if (insertAfterIdx >= 0) {
+                nextUsers.splice(insertAfterIdx + 1, 0, migratedMulti)
+              } else {
+                nextUsers.push(migratedMulti)
+              }
+              parsed.users = nextUsers
+              saveDatabase(parsed, storage)
+            }
+          }
+          storage.setItem(MEDICO_MULTIEMPRESA_MIGRATION_KEY, 'true')
+        }
         return parsed
       }
     }
@@ -88,6 +128,7 @@ export function loadDatabase(storage: Storage = localStorage): AppDatabase {
   saveDatabase(seed, storage)
   try {
     storage.setItem(MEDICO_EMPRESA_MIGRATION_KEY, 'true')
+    storage.setItem(MEDICO_MULTIEMPRESA_MIGRATION_KEY, 'true')
   } catch {
     // Ignore storage errors
   }

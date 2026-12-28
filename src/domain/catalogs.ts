@@ -108,10 +108,29 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     id: 'medico_empresa',
     label: 'Médico Delegado de Empresa',
     shortLabel: 'Médico Empresa',
-    desc: 'Médico ocupacional exclusivo de su empresa: vigilancia, fichas FEMO, citas y certificados MSP',
+    desc: 'Médico ocupacional exclusivo de 1 empresa: vigilancia, fichas FEMO, citas y certificados MSP',
     color: '#0d9488',
     bg: 'rgba(13, 148, 136, 0.10)',
     border: 'rgba(13, 148, 136, 0.30)',
+    modules: [
+      'dashboard',
+      'epidemiology',
+      'payroll',
+      'appointments',
+      'lab',
+      'clinical',
+      'certificates',
+    ],
+    isSystem: true,
+  },
+  {
+    id: 'medico_multiempresa',
+    label: 'Médico Delegado Multi-Empresa',
+    shortLabel: 'Médico Multi-Emp.',
+    desc: 'Médico ocupacional a cargo de varias empresas específicas (grupo/cartera), sin acceso al resto de la clínica',
+    color: '#00529b',
+    bg: 'rgba(0, 82, 155, 0.10)',
+    border: 'rgba(0, 82, 155, 0.30)',
     modules: [
       'dashboard',
       'epidemiology',
@@ -183,11 +202,19 @@ export const ROLE_META: Record<
 )
 
 export function isCompanyScopedRole(role: UserRole): boolean {
-  return role === 'admin_empresa' || role === 'medico_empresa'
+  return (
+    role === 'admin_empresa' ||
+    role === 'medico_empresa' ||
+    role === 'medico_multiempresa'
+  )
 }
 
 export function isMedicalRole(role: UserRole): boolean {
-  return role === 'medico' || role === 'medico_empresa'
+  return (
+    role === 'medico' ||
+    role === 'medico_empresa' ||
+    role === 'medico_multiempresa'
+  )
 }
 
 export function getAllowedCompaniesForUser<T extends { id: string }>(

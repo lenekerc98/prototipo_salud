@@ -5,6 +5,7 @@ import {
   getCompanyDisplayName,
   getPeriodOptionsForPackage,
   getRoleMeta,
+  isMedicalRole,
   resolveOrderPeriodKey,
   resolvePackagePeriodicity,
   VERIS_BRANCHES,
@@ -340,7 +341,7 @@ export function AppProvider({
         ensuredModules = [...ensuredModules, 'appointments']
       }
       if (
-        (def.id === 'superadmin' || def.id === 'medico' || def.id === 'medico_empresa') &&
+        (def.id === 'superadmin' || isMedicalRole(def.id)) &&
         !ensuredModules.includes('epidemiology')
       ) {
         ensuredModules = [...ensuredModules, 'epidemiology']

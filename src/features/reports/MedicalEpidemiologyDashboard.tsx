@@ -618,7 +618,7 @@ Por normativa de reserva médica, el detalle clínico será explicado directamen
 
 Atentamente,
 ${currentUser.name}
-${currentUser.role === 'medico_empresa' ? 'Médico Ocupacional Delegado de Empresa' : 'Médico Ocupacional'} · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-88914'}`
+${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Multi-Empresa' : currentUser.role === 'medico_empresa' ? 'Médico Ocupacional Delegado de Empresa' : 'Médico Ocupacional'} · Reg. MSP: ${currentUser.mspRegistration ?? 'MSP-1024-88914'}`
     setThCustomMessage(draft)
     setThModalTarget(target)
   }

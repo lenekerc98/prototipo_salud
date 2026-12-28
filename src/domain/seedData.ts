@@ -55,6 +55,18 @@ export function createSeedDatabase(): AppDatabase {
         active: true,
       },
       {
+        id: 'usr-medico-multi-1',
+        name: 'Dra. Valeria Andrade Solís',
+        email: 'dra.andrade@grupocero-delegado.ec',
+        password: 'medico123',
+        role: 'medico_multiempresa',
+        companyIds: ['emp-logistica', 'emp-costa'],
+        companyName: 'Logística Andina Cía. Ltda. (+1)',
+        specialty: 'Médico Ocupacional Delegado Multi-Empresa',
+        mspRegistration: 'MSP-1024-91305',
+        active: true,
+      },
+      {
         id: 'usr-lab-1',
         name: 'Lcda. Gabriela Paredes',
         email: 'lab@salud123.ec',

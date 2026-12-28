@@ -181,7 +181,9 @@ export function CertificatesListView({
                 color: 'var(--foreground)',
               }}
             >
-              <option value="ALL">Todas las empresas</option>
+              <option value="ALL">
+                {isScoped ? `Mis empresas (${allowedCompanies.length})` : 'Todas las empresas'}
+              </option>
               {allowedCompanies.map(c => (
                 <option key={c.id} value={c.id}>
                   {getCompanyDisplayName(c)}
