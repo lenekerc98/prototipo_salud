@@ -302,7 +302,7 @@ export function AuditComplianceView() {
             <option value="AUTH">Autenticación</option>
             <option value="NOMINA">Nómina</option>
             <option value="AGENDAMIENTO">Agendamiento / Citas</option>
-            <option value="EXAMENES_EMPRESA">Exámenes Empresa</option>
+            <option value="EXAMENES_EMPRESA">Baterías y Órdenes Médicas</option>
             <option value="LABORATORIO">Laboratorio</option>
             <option value="FEMO_MSP">Fichas FEMO MSP</option>
             <option value="HISTORIA_CLINICA">Historial / Escaneos</option>

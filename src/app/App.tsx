@@ -176,7 +176,7 @@ export default function App() {
         icon: Calendar,
         badge: pendingAppointmentsCount || undefined,
       },
-      { id: 'exams', group: 'GESTION', label: 'Exámenes por empresa', icon: ClipboardList },
+      { id: 'exams', group: 'GESTION', label: 'Baterías y órdenes médicas', icon: ClipboardList },
       {
         id: 'lab',
         group: 'GESTION',

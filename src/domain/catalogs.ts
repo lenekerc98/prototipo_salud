@@ -55,7 +55,7 @@ export const APP_MODULES_CATALOG: { id: AppModuleId; label: string; desc: string
   { id: 'companies', label: 'Empresas Convenio', desc: 'Gestión de empresas cliente' },
   { id: 'payroll', label: 'Nómina', desc: 'Registro y datos de empleados activos y retirados' },
   { id: 'appointments', label: 'Agendamiento / Citas', desc: 'Citas médicas cuando un empleado presenta molestias o síntomas' },
-  { id: 'exams', label: 'Exámenes por Empresa', desc: 'Planes/baterías y órdenes de exámenes' },
+  { id: 'exams', label: 'Baterías y Órdenes Médicas', desc: 'Baterías ocupacionales y órdenes de exámenes' },
   { id: 'lab', label: 'Laboratorio / Resultados', desc: 'Signos vitales, OCR y resultados clínicos' },
   { id: 'clinical', label: 'Historial Clínico', desc: 'Historiales médicos por empleado, fichas FEMO, accidentes y atenciones' },
   { id: 'certificates', label: 'Certificados Médicos', desc: 'Certificados de Aptitud, Descanso Médico y Atención' },

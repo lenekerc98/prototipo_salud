@@ -457,7 +457,7 @@ export function CompanyExamsView({
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-              Exámenes por empresa
+              Baterías y órdenes médicas
             </h1>
             {activeCompany && (
               <span

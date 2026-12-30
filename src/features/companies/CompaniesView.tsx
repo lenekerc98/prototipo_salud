@@ -363,7 +363,7 @@ export function CompaniesView({
                             style={{ background: 'var(--primary)' }}
                           >
                             <FlaskConical className="w-3.5 h-3.5" />
-                            Exámenes
+                            Baterías y órdenes
                           </button>
                           {canManage && (
                             <>
@@ -587,7 +587,7 @@ export function CompaniesView({
                   style={{ background: 'var(--primary)' }}
                 >
                   <FlaskConical className="w-3.5 h-3.5" />
-                  Exámenes por Empresa
+                  Baterías y Órdenes Médicas
                 </button>
               </div>
             </div>
