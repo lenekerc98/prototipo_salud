@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, Edit3, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Edit3, Link2, Plus, Shield, Trash2, UserCog, X } from 'lucide-react'
 import {
   APP_MODULES_CATALOG,
   getCompanyDisplayName,
@@ -8,6 +8,7 @@ import {
   isMedicalRole,
 } from '@/domain/catalogs'
 import type { AppModuleId, RoleDefinition, UserAccount, UserRole } from '@/domain/types'
+import { buildAccessInviteUrl } from '@/shared/lib/accessLink'
 import { useApp } from '@/app/providers/AppContext'
 
 const ROLE_COLOR_PRESETS = [
@@ -31,6 +32,10 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
     updateRole,
     deleteRole,
   } = useApp()
+
+  // Share Access Link Modal state
+  const [sharingUser, setSharingUser] = useState<UserAccount | null>(null)
+  const [copiedMode, setCopiedMode] = useState<'DIRECT' | 'LOGIN' | 'MESSAGE' | null>(null)
 
   // User Modal state
   const [modalOpen, setModalOpen] = useState(false)
@@ -337,14 +342,14 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
 
       {/* Users Table */}
       <div
-        className="rounded-2xl border overflow-hidden"
+        className="rounded-xl border overflow-hidden"
         style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr
-                className="border-b text-[10px] uppercase tracking-wider font-bold"
+                className="border-b text-[11px] font-medium"
                 style={{
                   background: 'var(--muted)',
                   borderColor: 'var(--border)',
@@ -354,7 +359,6 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                 <th className="py-3 px-4">Usuario</th>
                 <th className="py-3 px-3">Rol</th>
                 <th className="py-3 px-3">Alcance / Empresa</th>
-                <th className="py-3 px-3">Clave Demo</th>
                 <th className="py-3 px-3">Estado</th>
                 <th className="py-3 px-4 text-right">Acciones</th>
               </tr>
@@ -366,37 +370,24 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                 return (
                   <tr
                     key={u.id}
-                    className="border-b last:border-b-0"
+                    className="border-b last:border-b-0 transition-colors hover:bg-[var(--muted)]/50"
                     style={{ borderColor: 'var(--border)' }}
                   >
-                    <td className="py-3 px-4">
-                      <p className="font-bold text-sm">{u.name}</p>
+                    <td className="py-3.5 px-4">
+                      <p className="font-medium text-sm">{u.name}</p>
                       <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                         {u.email}
+                        {u.mspRegistration ? ` · ${u.mspRegistration}` : ''}
                       </p>
-                      {u.mspRegistration && (
-                        <p className="mono text-[10px]" style={{ color: 'var(--accent)' }}>
-                          {u.mspRegistration}
-                        </p>
-                      )}
                     </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className="mono text-[10px] px-2.5 py-1 rounded-full font-bold border"
-                        style={{
-                          background: meta.bg,
-                          color: meta.color,
-                          borderColor: meta.border,
-                        }}
-                      >
-                        {meta.shortLabel}
-                      </span>
+                    <td className="py-3.5 px-3 font-medium">
+                      {meta.shortLabel}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3.5 px-3" style={{ color: 'var(--muted-foreground)' }}>
                       {u.role === 'superadmin'
                         ? 'Global · Todas las empresas'
                         : u.role === 'medico_multiempresa'
-                          ? `Multi-empresa (${u.companyIds.length}) · ${
+                          ? `${u.companyIds.length} empresas · ${
                               u.companyIds
                                 .map(id =>
                                   getCompanyDisplayName(db.companies.find(c => c.id === id)),
@@ -407,35 +398,48 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                               'Empresas asignadas'
                             }`
                           : isCompanyScopedRole(u.role)
-                            ? `Exclusivo · ${
-                                u.companyName ||
-                                getCompanyDisplayName(
-                                  db.companies.find(c => c.id === u.companyIds[0]),
-                                ) ||
-                                'Empresa asignada'
-                              }`
-                            : `${u.companyIds.length || db.companies.length} empresas asignadas`}
+                            ? u.companyName ||
+                              getCompanyDisplayName(
+                                db.companies.find(c => c.id === u.companyIds[0]),
+                              ) ||
+                              'Empresa asignada'
+                            : `${u.companyIds.length || db.companies.length} empresas`}
                     </td>
-                    <td className="py-3 px-3 mono text-[11px]">{u.password}</td>
-                    <td className="py-3 px-3">
+                    <td className="py-3.5 px-3">
                       <button
                         type="button"
                         disabled={isSelf}
                         onClick={() => updateUser({ ...u, active: !u.active })}
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer disabled:opacity-60 ${
-                          u.active ? 'badge-apto' : 'badge-neutro'
-                        }`}
+                        className="inline-flex items-center gap-1.5 text-xs cursor-pointer disabled:opacity-60"
                       >
-                        {u.active ? 'ACTIVO' : 'INACTIVO'}
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            u.active ? 'bg-emerald-500' : 'bg-slate-400'
+                          }`}
+                        />
+                        <span>{u.active ? 'Activo' : 'Inactivo'}</span>
                       </button>
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          onClick={() => {
+                            setSharingUser(u)
+                            setCopiedMode(null)
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
+                          style={{ borderColor: 'var(--border)' }}
+                          title="Generar enlace directo o credenciales para enviar este perfil"
+                        >
+                          <Link2 className="w-3.5 h-3.5" style={{ color: 'var(--primary)' }} />
+                          <span>Compartir acceso</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditUser(u)}
-                          className="p-1.5 rounded-lg border hover:border-[#00529b] cursor-pointer"
-                          style={{ borderColor: 'var(--border)', color: 'var(--primary)' }}
+                          className="p-1.5 rounded-lg border cursor-pointer hover:bg-[var(--muted)]"
+                          style={{ borderColor: 'var(--border)' }}
                           title="Editar usuario y rol asignado"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -448,7 +452,8 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
                                 deleteUser(u.id)
                               }
                             }}
-                            className="p-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            className="p-1.5 rounded-lg border text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            style={{ borderColor: 'var(--border)' }}
                             title="Eliminar usuario"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -827,6 +832,151 @@ export function UsersRolesView({ currentUser }: { currentUser: UserAccount }) {
           </div>
         </div>
       )}
+
+      {/* Modal Share Profile Access Link */}
+      {sharingUser && (() => {
+        const directUrl = buildAccessInviteUrl(sharingUser, db.companies, { autoLogin: true })
+        const loginUrl = buildAccessInviteUrl(sharingUser, db.companies, { autoLogin: false })
+        const roleLabel = getRoleMeta(sharingUser.role, rolesCatalog).label
+        const scopeText =
+          sharingUser.companyName ||
+          sharingUser.companyIds
+            .map(id => getCompanyDisplayName(db.companies.find(c => c.id === id)))
+            .filter(Boolean)
+            .join(', ') ||
+          'Centro Médico CERO'
+        const whatsappMessage = [
+          `Acceso a plataforma Centro Médico CERO (${scopeText}):`,
+          `• Perfil: ${sharingUser.name} (${roleLabel})`,
+          `• Usuario: ${sharingUser.email}`,
+          `• Clave: ${sharingUser.password}`,
+          `• Enlace: ${loginUrl}`,
+        ].join('\n')
+
+        function copyText(text: string, mode: 'DIRECT' | 'LOGIN' | 'MESSAGE') {
+          if (navigator.clipboard) {
+            void navigator.clipboard.writeText(text)
+          }
+          setCopiedMode(mode)
+        }
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60">
+            <div
+              className="w-full max-w-lg rounded-xl border shadow-xl overflow-hidden"
+              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            >
+              <div
+                className="px-5 py-4 border-b flex items-center justify-between"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <div>
+                  <h2 className="text-base font-semibold">Compartir acceso de perfil</h2>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                    {sharingUser.name} · {roleLabel} ({scopeText})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSharingUser(null)}
+                  className="p-1 rounded-lg cursor-pointer"
+                  style={{ color: 'var(--muted-foreground)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                {/* Option 1: Login link + credentials */}
+                <div
+                  className="rounded-lg border p-4 space-y-2.5"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <div>
+                    <p className="font-semibold text-sm">
+                      1. Acceso con pantalla de inicio de sesión
+                    </p>
+                    <p className="mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                      Abre el login limpio con el correo precargado y su empresa sincronizada, ocultando los perfiles de prueba.
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-md border px-3 py-2 mono text-[11px] flex flex-wrap items-center justify-between gap-2"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  >
+                    <span>Usuario: {sharingUser.email}</span>
+                    <span>Clave: {sharingUser.password}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyText(whatsappMessage, 'MESSAGE')}
+                      className="px-3.5 py-2 rounded-lg font-medium text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{ background: 'var(--primary)' }}
+                    >
+                      {copiedMode === 'MESSAGE' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedMode === 'MESSAGE'
+                          ? 'Mensaje copiado'
+                          : 'Copiar enlace + usuario y clave'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyText(loginUrl, 'LOGIN')}
+                      className="px-3 py-2 rounded-lg border font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
+                      style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                    >
+                      {copiedMode === 'LOGIN' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedMode === 'LOGIN' ? 'Enlace copiado' : 'Solo enlace de login'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Option 2: 1-Click Direct Entry */}
+                <div
+                  className="rounded-lg border p-4 space-y-2.5"
+                  style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
+                >
+                  <div>
+                    <p className="font-semibold text-sm">
+                      2. Enlace de ingreso directo (sin pedir clave)
+                    </p>
+                    <p className="mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                      Al abrirlo entra directamente al panel de este perfil con su empresa asignada.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(directUrl, 'DIRECT')}
+                    className="px-3.5 py-2 rounded-lg border font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
+                    style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                  >
+                    {copiedMode === 'DIRECT' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Link2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {copiedMode === 'DIRECT'
+                        ? 'Enlace directo copiado'
+                        : 'Copiar enlace de ingreso directo'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

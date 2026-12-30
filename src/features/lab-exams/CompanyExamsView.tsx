@@ -496,8 +496,8 @@ export function CompanyExamsView({
             id: 'packages',
             label: `Planes / Baterías de ${getCompanyDisplayName(activeCompany) || 'Empresa'} (${packages.length})`,
           },
-          { id: 'orders', label: `Órdenes Asignadas (${orders.length})` },
-          { id: 'catalog', label: `Catálogo Clínico Salud123 (${db.examCatalog.length})` },
+          { id: 'orders', label: `Órdenes asignadas (${orders.length})` },
+          { id: 'catalog', label: `Catálogo de exámenes (${db.examCatalog.length})` },
         ].map(t => (
           <button
             key={t.id}
@@ -554,31 +554,19 @@ export function CompanyExamsView({
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                        >
-                          <Layers className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="font-display font-bold text-base">{pkg.name}</h3>
-                          {pkg.description && (
-                            <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                              {pkg.description}
-                            </p>
-                          )}
-                        </div>
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-base">{pkg.name}</h3>
+                        {pkg.description && (
+                          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                            {pkg.description}
+                          </p>
+                        )}
                       </div>
                       <span
-                        className="mono text-[11px] font-bold px-2.5 py-1 rounded-lg border shrink-0"
-                        style={{
-                          background: 'var(--primary-soft)',
-                          borderColor: 'rgba(0, 82, 155, 0.25)',
-                          color: 'var(--primary)',
-                        }}
+                        className="mono text-xs shrink-0"
+                        style={{ color: 'var(--muted-foreground)' }}
                       >
-                        {exams.length} ex.
+                        {exams.length} exámenes
                       </span>
                     </div>
 

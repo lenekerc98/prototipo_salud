@@ -898,42 +898,25 @@ export function PayrollView({
                   <FileSpreadsheet className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold">
+                  <p className="text-sm font-semibold">
                     {uploadFileName
-                      ? `Archivo cargado: ${uploadFileName}`
+                      ? `Archivo seleccionado: ${uploadFileName}`
                       : 'Selecciona el archivo Excel (.xlsx) o CSV de nómina'}
                   </p>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
-                    Columnas recomendadas: Cédula, Nombres, Apellidos, FechaNacimiento, Sexo, Área,
-                    Cargo, Teléfono, Email, EstadoLaboral
+                  <p className="text-xs mt-1" style={{ color: 'var(--muted-foreground)' }}>
+                    Columnas aceptadas: Cédula, Nombres, Apellidos, FechaNacimiento, Sexo, Área,
+                    Cargo, Teléfono, Email, EstadoLaboral (I = Ingreso, A = Activo, R = Reintegro, RT = Retiro).
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2 text-[10px]">
-                    <span className="font-bold" style={{ color: 'var(--muted-foreground)' }}>
-                      Parámetro EstadoLaboral por iniciales:
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full font-bold badge-pendiente">
-                      I = En Ingreso
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full font-bold badge-apto">
-                      A = Activo
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full font-bold badge-observacion">
-                      R (o RV) = Reintegro (Vacaciones)
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full font-bold badge-neutro">
-                      RT (o S) = Retiro / Salida
-                    </span>
-                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
                     style={{ background: 'var(--primary)' }}
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    Seleccionar Archivo (.xlsx / .csv)
+                    Seleccionar archivo (.xlsx / .csv)
                   </button>
                   <button
                     type="button"
@@ -942,24 +925,11 @@ export function PayrollView({
                         getCompanyDisplayName(activeCompany).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
                       )
                     }
-                    className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-[var(--muted)]"
                     style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Descargar Plantilla CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLoadDemoBatch}
-                    className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      background: 'var(--accent-soft)',
-                      borderColor: 'var(--accent)',
-                      color: 'var(--accent)',
-                    }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Simular carga masiva (Demo)
+                    Descargar plantilla CSV
                   </button>
                 </div>
               </div>

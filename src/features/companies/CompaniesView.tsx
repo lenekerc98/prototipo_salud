@@ -420,31 +420,23 @@ export function CompaniesView({
               style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                  >
-                    <Building2 className="w-5 h-5" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-semibold text-base truncate">
+                      {company.razonSocial}
+                    </h3>
+                    <span className="mono text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                      CIIU {company.ciiu}
+                    </span>
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-display font-bold text-base truncate">
-                        {company.razonSocial}
-                      </h3>
-                      <span className="mono text-[10px] font-bold px-2 py-0.5 rounded badge-apto">
-                        {company.ciiu}
-                      </span>
-                    </div>
-                    {company.nombreComercial?.trim() && (
-                      <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                        Nombre comercial: {company.nombreComercial}
-                      </p>
-                    )}
-                    <p className="mono text-[11px] font-semibold mt-0.5" style={{ color: 'var(--primary)' }}>
-                      RUC: {company.ruc}
+                  {company.nombreComercial?.trim() && (
+                    <p className="text-xs truncate" style={{ color: 'var(--muted-foreground)' }}>
+                      {company.nombreComercial}
                     </p>
-                  </div>
+                  )}
+                  <p className="mono text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                    RUC {company.ruc}
+                  </p>
                 </div>
 
                 {canManage && (
@@ -482,85 +474,52 @@ export function CompaniesView({
                 {company.actividadEconomica}
               </p>
 
-              {/* Responsable de la Empresa Card */}
+              {/* Contacto y Responsable */}
               <div
-                className="rounded-xl border p-3 text-xs space-y-1"
-                style={{ background: 'var(--muted)', borderColor: 'var(--border)' }}
+                className="rounded-lg border px-3.5 py-2.5 text-xs space-y-1"
+                style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1"
-                    style={{ color: 'var(--primary)' }}
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    Responsable de la Empresa
-                  </span>
-                  {company.responsableCargo && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-pendiente">
-                      {company.responsableCargo}
-                    </span>
-                  )}
-                </div>
-                <p className="font-bold text-xs">
-                  {company.responsableNombre || company.contactoNombre || 'Sin responsable registrado'}
-                  {company.responsableCedula ? (
-                    <span className="mono font-normal text-[11px] ml-1.5" style={{ color: 'var(--muted-foreground)' }}>
-                      (CI {company.responsableCedula})
+                <p className="font-medium">
+                  {company.responsableNombre || company.contactoNombre || 'Contacto principal'}
+                  {company.responsableCargo ? (
+                    <span className="font-normal" style={{ color: 'var(--muted-foreground)' }}>
+                      {' '}· {company.responsableCargo}
                     </span>
                   ) : null}
                 </p>
-                <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                  Tel: {company.responsableTelefono || company.telefono || '—'} · Email:{' '}
+                <p style={{ color: 'var(--muted-foreground)' }}>
+                  {company.ciudad} · {company.telefono || '—'} ·{' '}
                   {company.responsableEmail || company.contactoEmail || '—'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                <div className="flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                  <span className="truncate">
-                    {company.ciudad} · {company.sucursalVeris}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                  <span className="truncate">
-                    RRHH/SSO: {company.contactoNombre} ({company.telefono})
-                  </span>
-                </div>
-              </div>
-
               {/* Metrics Strip */}
               <div
-                className="grid grid-cols-4 gap-2 rounded-xl p-3 text-center border"
+                className="grid grid-cols-4 gap-2 rounded-lg p-2.5 text-center border"
                 style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
               >
                 <div>
-                  <p className="mono text-base font-bold" style={{ color: 'var(--primary)' }}>
-                    {cols.length}
-                  </p>
-                  <p className="text-[10px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
+                  <p className="mono text-sm font-semibold">{cols.length}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                     Nómina
                   </p>
                 </div>
                 <div>
-                  <p className="mono text-base font-bold" style={{ color: 'var(--accent)' }}>
-                    {pkgs.length}
-                  </p>
-                  <p className="text-[10px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
+                  <p className="mono text-sm font-semibold">{pkgs.length}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                     Baterías
                   </p>
                 </div>
                 <div>
-                  <p className="mono text-base font-bold text-amber-600">{pendingOrders.length}</p>
-                  <p className="text-[10px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
+                  <p className="mono text-sm font-semibold">{pendingOrders.length}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                     En curso
                   </p>
                 </div>
                 <div>
-                  <p className="mono text-base font-bold text-emerald-600">{certs.length}</p>
-                  <p className="text-[10px] font-medium" style={{ color: 'var(--muted-foreground)' }}>
-                    Certific.
+                  <p className="mono text-sm font-semibold">{certs.length}</p>
+                  <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                    Certificados
                   </p>
                 </div>
               </div>

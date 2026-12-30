@@ -29,7 +29,7 @@ export function CertificatesListView({
   )
   const [kindFilter, setKindFilter] = useState<'ALL' | CertificateKind>('ALL')
   const [aptitudeFilter, setAptitudeFilter] = useState('ALL')
-  const [viewMode, setViewMode] = useState<'GRID' | 'LIST'>('GRID')
+  const [viewMode, setViewMode] = useState<'GRID' | 'LIST'>('LIST')
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
   useEffect(() => {

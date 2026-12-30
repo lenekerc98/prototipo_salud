@@ -774,36 +774,22 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
                 key={card.id}
                 type="button"
                 onClick={() => setSelectedOption(active ? 'ALL' : card.id)}
-                className="rounded-2xl border p-3.5 text-left space-y-2 cursor-pointer transition-all hover:shadow-sm"
+                className="rounded-xl border p-3.5 text-left space-y-1.5 cursor-pointer transition-colors"
                 style={{
-                  background: active ? card.bg : 'var(--card)',
-                  borderColor: active ? card.color : 'var(--border)',
-                  borderWidth: active ? '2px' : '1px',
+                  background: active ? 'var(--primary-soft)' : 'var(--card)',
+                  borderColor: active ? 'var(--primary)' : 'var(--border)',
                 }}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ background: card.bg, color: card.color }}
-                  >
-                    <card.icon className="w-4 h-4" />
-                  </div>
-                  <span
-                    className="mono text-[10px] font-extrabold px-2 py-0.5 rounded-full"
-                    style={{ background: card.bg, color: card.color }}
-                  >
+                <div className="flex items-center justify-between gap-1 text-xs">
+                  <span className="font-medium truncate">{card.title}</span>
+                  <span className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                     {card.pct}%
                   </span>
                 </div>
-                <div>
-                  <p className="font-bold text-xs truncate">{card.title}</p>
-                  <p className="mono text-xl font-extrabold mt-0.5" style={{ color: card.color }}>
-                    {card.count}
-                  </p>
-                  <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                    {card.sub ?? `${card.people} persona(s)`}
-                  </p>
-                </div>
+                <p className="mono text-xl font-semibold">{card.count}</p>
+                <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                  {card.sub ?? `${card.people} persona(s)`}
+                </p>
               </button>
             )
           })}
@@ -811,7 +797,7 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
 
         {/* Attended Collaborators Table */}
         <div
-          className="rounded-2xl border overflow-hidden"
+          className="rounded-xl border overflow-hidden"
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
         >
           <div
@@ -819,10 +805,10 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
             style={{ borderColor: 'var(--border)' }}
           >
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-extrabold">
-                Quiénes fueron atendidos (
+              <span className="text-xs font-semibold">
+                Personal atendido (
                 {selectedOption === 'ALL'
-                  ? 'Todas las 6 opciones'
+                  ? 'Todos'
                   : optionCards.find(c => c.id === selectedOption)?.title}
                 : {filteredAttendedRows.length})
               </span>
@@ -830,9 +816,10 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
                 <button
                   type="button"
                   onClick={() => setSelectedOption('ALL')}
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-pendiente cursor-pointer"
+                  className="text-xs font-medium cursor-pointer hover:underline"
+                  style={{ color: 'var(--primary)' }}
                 >
-                  Ver las 6 opciones ×
+                  Mostrar todos
                 </button>
               )}
             </div>
@@ -924,9 +911,8 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
           ═══════════════════════════════════════════════════════════════════════ */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-extrabold flex items-center gap-2">
-            <Activity className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            2. Semáforo Epidemiológico (% Bajo · Normal · Medio · Alto)
+          <h2 className="text-sm font-semibold">
+            Indicadores clínicos y metabólicos
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold">
             <span className="inline-flex items-center gap-1">
@@ -1056,14 +1042,11 @@ ${currentUser.role === 'medico_multiempresa' ? 'Médico Ocupacional Delegado Mul
           style={{ borderColor: 'var(--border)' }}
         >
           <div>
-            <h2 className="font-display text-base font-extrabold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600" />
-              3. Seguimiento Nominal de Valores Alterados y Aviso a Talento Humano (TH) (
-              {filteredFindings.length})
+            <h2 className="text-sm font-semibold">
+              Seguimiento de valores fuera de rango ({filteredFindings.length})
             </h2>
-            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-              Solo el médico ve el valor clínico; el aviso a TH solicita citar al colaborador sin
-              revelar diagnósticos (LOPDP).
+            <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+              El aviso a Talento Humano solicita citar al colaborador manteniendo la reserva del diagnóstico.
             </p>
           </div>
 

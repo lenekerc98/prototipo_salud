@@ -501,29 +501,6 @@ export default function App() {
             )
           })}
         </nav>
-
-        {/* Clean Sidebar Footer */}
-        <div className="p-3 border-t" style={{ borderColor: 'var(--border)' }}>
-          {firstDemoCol && (
-            <button
-              type="button"
-              onClick={() => loginCollaborator(firstDemoCol.id)}
-              className="w-full px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--muted)]"
-              style={{
-                background: 'var(--background)',
-                borderColor: 'var(--border)',
-                color: 'var(--foreground)',
-              }}
-              title="Vista del portal del colaborador"
-            >
-              <span className="flex items-center gap-2 text-left">
-                <User className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
-                <span>Portal del colaborador</span>
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted-foreground)' }} />
-            </button>
-          )}
-        </div>
       </aside>
 
       {/* ═══ MAIN CONTENT AREA ═══ */}
@@ -839,44 +816,46 @@ export default function App() {
                       </p>
                     </div>
 
-                    <div>
-                      <label
-                        className="block text-[11px] font-medium mb-1"
-                        style={{ color: 'var(--muted-foreground)' }}
-                      >
-                        Cambiar perfil activo
-                      </label>
-                      <select
-                        value={currentUser.id}
-                        onChange={e => handleQuickSwitchUser(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-xl border text-xs font-semibold"
-                        style={{
-                          background: 'var(--background)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--foreground)',
-                        }}
-                      >
-                        {db.users
-                          .filter(u => u.active)
-                          .map(u => (
-                            <option key={u.id} value={u.id}>
-                              {getRoleMeta(u.role, rolesCatalog).shortLabel}:{' '}
-                              {u.companyName ?? u.name.split(' ')[0]}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
+                    {currentUser.role === 'superadmin' && (
+                      <div>
+                        <label
+                          className="block text-[11px] font-medium mb-1"
+                          style={{ color: 'var(--muted-foreground)' }}
+                        >
+                          Cambiar perfil activo
+                        </label>
+                        <select
+                          value={currentUser.id}
+                          onChange={e => handleQuickSwitchUser(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg border text-xs font-medium"
+                          style={{
+                            background: 'var(--background)',
+                            borderColor: 'var(--border)',
+                            color: 'var(--foreground)',
+                          }}
+                        >
+                          {db.users
+                            .filter(u => u.active)
+                            .map(u => (
+                              <option key={u.id} value={u.id}>
+                                {getRoleMeta(u.role, rolesCatalog).shortLabel}:{' '}
+                                {u.companyName ?? u.name.split(' ')[0]}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between gap-2 pt-1">
-                      <DataResetControl />
+                      {currentUser.role === 'superadmin' ? <DataResetControl /> : <span />}
                       <button
                         type="button"
                         onClick={logout}
-                        className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-red-500/10 text-red-600"
+                        className="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer hover:bg-red-500/10 text-red-600"
                         style={{ borderColor: 'rgba(220, 38, 38, 0.30)' }}
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        Salir
+                        Cerrar sesión
                       </button>
                     </div>
                   </div>

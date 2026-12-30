@@ -133,46 +133,46 @@ export function AuditComplianceView() {
 
       {/* Compliance KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Expedientes con Firma Completa
+        <div className="rounded-xl border p-4 space-y-1" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="font-medium" style={{ color: 'var(--muted-foreground)' }}>
+            Documentos con firma completa
           </p>
-          <p className="mono text-2xl font-extrabold text-emerald-600 mt-1">
+          <p className="mono text-2xl font-semibold">
             {scannedDocsStats.scanned}/{scannedDocsStats.totalDocs}
           </p>
           <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-            Médico (.p12) + Atendido escaneado
+            Firma médica y respaldo
           </p>
         </div>
-        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Ausentismo / Días de Reposo
+        <div className="rounded-xl border p-4 space-y-1" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="font-medium" style={{ color: 'var(--muted-foreground)' }}>
+            Días de reposo acumulados
           </p>
-          <p className="mono text-2xl font-extrabold text-amber-600 mt-1">{totalRestDays} días</p>
+          <p className="mono text-2xl font-semibold">{totalRestDays}</p>
           <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-            Accidentes + Descanso Médico HCU-002
+            Accidentes y descansos médicos
           </p>
         </div>
-        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Accidentes Laborales
+        <div className="rounded-xl border p-4 space-y-1" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="font-medium" style={{ color: 'var(--muted-foreground)' }}>
+            Accidentes laborales
           </p>
-          <p className="mono text-2xl font-extrabold text-red-600 mt-1">
+          <p className="mono text-2xl font-semibold">
             {db.workAccidents?.length ?? 0}
           </p>
           <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-            {(db.workAccidents ?? []).filter(a => !a.reportadoIess).length} pendiente(s) reporte IESS
+            {(db.workAccidents ?? []).filter(a => !a.reportadoIess).length} pendiente(s) de reporte
           </p>
         </div>
-        <div className="rounded-2xl border p-4" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
-          <p className="text-[10px] font-bold uppercase" style={{ color: 'var(--muted-foreground)' }}>
-            Atenciones / Vacunas / Citas
+        <div className="rounded-xl border p-4 space-y-1" style={{ background: 'var(--card)', borderColor: 'var(--border)' }}>
+          <p className="font-medium" style={{ color: 'var(--muted-foreground)' }}>
+            Consultas y vacunaciones
           </p>
-          <p className="mono text-2xl font-extrabold" style={{ color: 'var(--primary)' }}>
+          <p className="mono text-2xl font-semibold">
             {(db.externalConsultations?.length ?? 0) + (db.vaccinations?.length ?? 0)}
           </p>
           <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-            {db.appointments?.length ?? 0} cita(s) agendadas por molestia
+            {db.appointments?.length ?? 0} citas registradas
           </p>
         </div>
       </div>

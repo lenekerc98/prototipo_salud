@@ -45,6 +45,12 @@ import {
   SESSION_STORAGE_KEY,
   setAutoResetOnBoot,
 } from '@/app/resetLocalOperations'
+import {
+  consumeAccessInviteFromWindow,
+  isClientInviteMode,
+  setClientInviteMode,
+  setPrefilledLoginEmail,
+} from '@/shared/lib/accessLink'
 import type { ParsedPayrollRow } from '@/features/employees/services/payrollParser'
 
 export interface ActiveSession {
@@ -63,6 +69,7 @@ export interface ToastMessage {
 interface AppContextValue {
   db: AppDatabase
   session: ActiveSession | null
+  clientInviteMode: boolean
   theme: 'light' | 'dark'
   autoResetOnBoot: boolean
   bootWasReset: boolean
@@ -231,6 +238,81 @@ function makeCode(prefix: string, seq: number): string {
   return `${prefix}-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`
 }
 
+function loadInitialBootState(): {
+  initialDb: AppDatabase
+  initialSession: ActiveSession | null
+  inviteMode: boolean
+} {
+  const loaded = loadDatabase()
+  const invite = consumeAccessInviteFromWindow()
+
+  if (invite) {
+    const nextCompanies = [...loaded.companies]
+    for (const incomingComp of invite.companies ?? []) {
+      const idx = nextCompanies.findIndex(c => c.id === incomingComp.id)
+      if (idx >= 0) {
+        nextCompanies[idx] = { ...nextCompanies[idx], ...incomingComp }
+      } else {
+        nextCompanies.push(incomingComp)
+      }
+    }
+
+    const incomingUser: UserAccount = { ...invite.user, active: true }
+    const nextUsers = [...loaded.users]
+    const uIdx = nextUsers.findIndex(
+      u => u.id === incomingUser.id || u.email.toLowerCase() === incomingUser.email.toLowerCase(),
+    )
+    if (uIdx >= 0) {
+      nextUsers[uIdx] = incomingUser
+    } else {
+      nextUsers.unshift(incomingUser)
+    }
+
+    const updatedDb: AppDatabase = {
+      ...loaded,
+      companies: nextCompanies,
+      users: nextUsers,
+    }
+    saveDatabase(updatedDb)
+
+    const guestMode = incomingUser.role !== 'superadmin'
+    setClientInviteMode(guestMode)
+
+    if (invite.autoLogin) {
+      setPrefilledLoginEmail('')
+      const nextSess: ActiveSession = { mode: 'staff', user: incomingUser }
+      try {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSess))
+      } catch {
+        // ignore
+      }
+      return { initialDb: updatedDb, initialSession: nextSess, inviteMode: guestMode }
+    }
+
+    setPrefilledLoginEmail(incomingUser.email)
+    try {
+      localStorage.removeItem(SESSION_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+    return { initialDb: updatedDb, initialSession: null, inviteMode: guestMode }
+  }
+
+  let savedSession: ActiveSession | null = null
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY)
+    savedSession = raw ? (JSON.parse(raw) as ActiveSession) : null
+  } catch {
+    savedSession = null
+  }
+
+  return {
+    initialDb: loaded,
+    initialSession: savedSession,
+    inviteMode: isClientInviteMode(),
+  }
+}
+
 export function AppProvider({
   children,
   bootWasReset,
@@ -238,15 +320,10 @@ export function AppProvider({
   children: React.ReactNode
   bootWasReset: boolean
 }) {
-  const [db, setDb] = useState<AppDatabase>(() => loadDatabase())
-  const [session, setSession] = useState<ActiveSession | null>(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY)
-      return raw ? (JSON.parse(raw) as ActiveSession) : null
-    } catch {
-      return null
-    }
-  })
+  const [bootState] = useState(() => loadInitialBootState())
+  const [db, setDb] = useState<AppDatabase>(bootState.initialDb)
+  const [session, setSession] = useState<ActiveSession | null>(bootState.initialSession)
+  const [clientInviteMode, setClientInviteModeState] = useState<boolean>(bootState.inviteMode)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('salud123.theme')
     return saved === 'dark' ? 'dark' : 'light'
@@ -413,6 +490,11 @@ export function AppProvider({
   }
 
   function loginStaff(user: UserAccount) {
+    if (user.role === 'superadmin') {
+      setClientInviteMode(false)
+      setClientInviteModeState(false)
+    }
+    setPrefilledLoginEmail('')
     setSession({ mode: 'staff', user })
     const rMeta = getRoleMeta(user.role, rolesCatalog)
     setDb(prev => ({
@@ -2255,6 +2337,7 @@ export function AppProvider({
     () => ({
       db,
       session,
+      clientInviteMode,
       theme,
       autoResetOnBoot,
       bootWasReset,
@@ -2322,6 +2405,7 @@ export function AppProvider({
     [
       db,
       session,
+      clientInviteMode,
       theme,
       autoResetOnBoot,
       bootWasReset,

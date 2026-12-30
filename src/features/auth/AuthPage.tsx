@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { ChevronDown, ExternalLink, Moon, Sun } from 'lucide-react'
 import { BrandLogo, FontSizeControl } from '@/shared/components/BrandMark'
 import { CERO_CLINIC_INFO, getCompanyDisplayName, getRoleMeta } from '@/domain/catalogs'
+import { getPrefilledLoginEmail } from '@/shared/lib/accessLink'
 import { useApp } from '@/app/providers/AppContext'
 
 export function AuthPage() {
-  const { db, rolesCatalog, theme, toggleTheme, loginStaff, loginCollaborator } = useApp()
+  const { db, rolesCatalog, clientInviteMode, theme, toggleTheme, loginStaff, loginCollaborator } =
+    useApp()
   const [tab, setTab] = useState<'staff' | 'collaborator'>('staff')
   const [showQuickAccess, setShowQuickAccess] = useState(false)
 
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(() => getPrefilledLoginEmail())
   const [password, setPassword] = useState('')
   const [staffError, setStaffError] = useState('')
 
@@ -170,54 +172,56 @@ export function AuthPage() {
                 </button>
               </form>
 
-              <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowQuickAccess(v => !v)}
-                  className="w-full flex items-center justify-between text-xs font-medium py-1 cursor-pointer"
-                  style={{ color: 'var(--muted-foreground)' }}
-                >
-                  <span>Perfiles configurados en este entorno</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform ${showQuickAccess ? 'rotate-180' : ''}`}
-                  />
-                </button>
+              {!clientInviteMode && (
+                <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAccess(v => !v)}
+                    className="w-full flex items-center justify-between text-xs font-medium py-1 cursor-pointer"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    <span>Acceso rápido por perfil</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${showQuickAccess ? 'rotate-180' : ''}`}
+                    />
+                  </button>
 
-                {showQuickAccess && (
-                  <div className="mt-2.5 space-y-1.5 max-h-60 overflow-y-auto">
-                    {db.users
-                      .filter(u => u.active)
-                      .map(u => {
-                        const meta = getRoleMeta(u.role, rolesCatalog)
-                        return (
-                          <button
-                            key={u.id}
-                            type="button"
-                            onClick={() => loginStaff(u)}
-                            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors hover:bg-[var(--muted)] cursor-pointer"
-                            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-medium truncate">{u.name}</p>
-                              <p
-                                className="text-[11px] truncate"
-                                style={{ color: 'var(--muted-foreground)' }}
-                              >
-                                {u.companyName ? `${meta.shortLabel} · ${u.companyName}` : meta.label}
-                              </p>
-                            </div>
-                            <span
-                              className="text-[11px] font-medium shrink-0"
-                              style={{ color: 'var(--primary)' }}
+                  {showQuickAccess && (
+                    <div className="mt-2.5 space-y-1.5 max-h-60 overflow-y-auto">
+                      {db.users
+                        .filter(u => u.active)
+                        .map(u => {
+                          const meta = getRoleMeta(u.role, rolesCatalog)
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => loginStaff(u)}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors hover:bg-[var(--muted)] cursor-pointer"
+                              style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
                             >
-                              Entrar
-                            </span>
-                          </button>
-                        )
-                      })}
-                  </div>
-                )}
-              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium truncate">{u.name}</p>
+                                <p
+                                  className="text-[11px] truncate"
+                                  style={{ color: 'var(--muted-foreground)' }}
+                                >
+                                  {u.companyName ? `${meta.shortLabel} · ${u.companyName}` : meta.label}
+                                </p>
+                              </div>
+                              <span
+                                className="text-[11px] font-medium shrink-0"
+                                style={{ color: 'var(--primary)' }}
+                              >
+                                Entrar
+                              </span>
+                            </button>
+                          )
+                        })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div
@@ -255,54 +259,56 @@ export function AuthPage() {
                 </button>
               </form>
 
-              <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowQuickAccess(v => !v)}
-                  className="w-full flex items-center justify-between text-xs font-medium py-1 cursor-pointer"
-                  style={{ color: 'var(--muted-foreground)' }}
-                >
-                  <span>Colaboradores registrados</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform ${showQuickAccess ? 'rotate-180' : ''}`}
-                  />
-                </button>
+              {!clientInviteMode && (
+                <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAccess(v => !v)}
+                    className="w-full flex items-center justify-between text-xs font-medium py-1 cursor-pointer"
+                    style={{ color: 'var(--muted-foreground)' }}
+                  >
+                    <span>Colaboradores registrados</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${showQuickAccess ? 'rotate-180' : ''}`}
+                    />
+                  </button>
 
-                {showQuickAccess && (
-                  <div className="mt-2.5 space-y-1.5">
-                    {db.collaborators.slice(0, 3).map(c => {
-                      const comp = db.companies.find(x => x.id === c.companyId)
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => loginCollaborator(c.id)}
-                          className="w-full flex items-center justify-between px-3 py-2 rounded-lg border text-left hover:bg-[var(--muted)] cursor-pointer"
-                          style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium truncate">
-                              {c.nombres} {c.apellidos}
-                            </p>
-                            <p
-                              className="text-[11px] truncate"
-                              style={{ color: 'var(--muted-foreground)' }}
-                            >
-                              CI {c.cedula} · {getCompanyDisplayName(comp)}
-                            </p>
-                          </div>
-                          <span
-                            className="text-[11px] font-medium shrink-0"
-                            style={{ color: 'var(--primary)' }}
+                  {showQuickAccess && (
+                    <div className="mt-2.5 space-y-1.5">
+                      {db.collaborators.slice(0, 3).map(c => {
+                        const comp = db.companies.find(x => x.id === c.companyId)
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => loginCollaborator(c.id)}
+                            className="w-full flex items-center justify-between px-3 py-2 rounded-lg border text-left hover:bg-[var(--muted)] cursor-pointer"
+                            style={{ background: 'var(--background)', borderColor: 'var(--border)' }}
                           >
-                            Abrir
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium truncate">
+                                {c.nombres} {c.apellidos}
+                              </p>
+                              <p
+                                className="text-[11px] truncate"
+                                style={{ color: 'var(--muted-foreground)' }}
+                              >
+                                CI {c.cedula} · {getCompanyDisplayName(comp)}
+                              </p>
+                            </div>
+                            <span
+                              className="text-[11px] font-medium shrink-0"
+                              style={{ color: 'var(--primary)' }}
+                            >
+                              Abrir
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

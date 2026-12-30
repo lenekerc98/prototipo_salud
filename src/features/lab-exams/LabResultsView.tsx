@@ -532,133 +532,125 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
         </div>
       </div>
 
-      {/* Orders List */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {filteredOrders.map(order => {
-          const col = db.collaborators.find(c => c.id === order.collaboratorId)
-          const comp = db.companies.find(c => c.id === order.companyId)
-          const done = order.items.filter(i => i.status === 'COMPLETADO').length
-          const evaluatedItems = order.items.map(it => {
-            const lvl = it.alertLevel ?? evaluateExamResult(it.examCode, it.resultValue).alertLevel
-            return { ...it, resolvedLevel: lvl }
-          })
-          const altoCount = evaluatedItems.filter(i => i.resolvedLevel === 'ALTO').length
-          const medioCount = evaluatedItems.filter(i => i.resolvedLevel === 'MEDIO').length
-          const bajoCount = evaluatedItems.filter(i => i.resolvedLevel === 'BAJO').length
+      {/* Orders Table (Clean Clinical List) */}
+      {filteredOrders.length > 0 && (
+        <div
+          className="rounded-xl border overflow-hidden"
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr
+                  className="border-b text-[11px] font-medium"
+                  style={{
+                    background: 'var(--muted)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--muted-foreground)',
+                  }}
+                >
+                  <th className="py-3 px-4">Orden / Fecha</th>
+                  <th className="py-3 px-3">Paciente</th>
+                  <th className="py-3 px-3">Batería</th>
+                  <th className="py-3 px-3">Avance</th>
+                  <th className="py-3 px-3">Estado</th>
+                  <th className="py-3 px-4 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredOrders.map(order => {
+                  const col = db.collaborators.find(c => c.id === order.collaboratorId)
+                  const comp = db.companies.find(c => c.id === order.companyId)
+                  const done = order.items.filter(i => i.status === 'COMPLETADO').length
+                  const evaluatedItems = order.items.map(it => {
+                    const lvl =
+                      it.alertLevel ?? evaluateExamResult(it.examCode, it.resultValue).alertLevel
+                    return { ...it, resolvedLevel: lvl }
+                  })
+                  const alteredCount = evaluatedItems.filter(
+                    i =>
+                      i.resolvedLevel === 'ALTO' ||
+                      i.resolvedLevel === 'MEDIO' ||
+                      i.resolvedLevel === 'BAJO',
+                  ).length
 
-          return (
-            <div
-              key={order.id}
-              className="rounded-2xl border p-4 sm:p-5 space-y-3"
-              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="mono text-xs font-bold" style={{ color: 'var(--primary)' }}>
-                      {order.folio}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        EVALUATION_TYPE_META[order.evaluationType].badgeClass
-                      }`}
+                  return (
+                    <tr
+                      key={order.id}
+                      className="border-b last:border-b-0 transition-colors hover:bg-[var(--muted)]/50"
+                      style={{ borderColor: 'var(--border)' }}
                     >
-                      {EVALUATION_TYPE_META[order.evaluationType].short}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        order.status === 'EVALUADO_CON_CERTIFICADO'
-                          ? 'badge-apto'
-                          : order.status === 'LISTO_PARA_MEDICO'
-                            ? 'badge-proceso'
-                            : 'badge-pendiente'
-                      }`}
-                    >
-                      {order.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base mt-1">
-                    {col ? `${col.nombres} ${col.apellidos}` : order.collaboratorId}
-                  </h3>
-                  <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                    {getCompanyDisplayName(comp)} · CI <span className="mono">{col?.cedula}</span> ·{' '}
-                    {col?.puestoTrabajo}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="mono text-sm font-extrabold" style={{ color: 'var(--accent)' }}>
-                    {done}/{order.items.length}
-                  </p>
-                  <p className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                    exámenes
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {evaluatedItems.map(it => (
-                  <span
-                    key={it.examId}
-                    className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${
-                      ALERT_LEVEL_META[it.resolvedLevel].badgeClass
-                    }`}
-                  >
-                    {it.examCode}: {it.examName.split(' ')[0]}
-                    {it.resolvedLevel !== 'PENDIENTE' && it.resolvedLevel !== 'NORMAL'
-                      ? ` (${it.resolvedLevel})`
-                      : ''}
-                  </span>
-                ))}
-              </div>
-
-              {(altoCount > 0 || medioCount > 0 || bajoCount > 0) && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                  {altoCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full badge-alto">{altoCount} ALTO</span>
-                  )}
-                  {medioCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full badge-medio">{medioCount} MEDIO</span>
-                  )}
-                  {bajoCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full badge-bajo">{bajoCount} BAJO</span>
-                  )}
-                  {(order.scannedPhotos?.length ?? 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full badge-pendiente flex items-center gap-1">
-                      <Camera className="w-3 h-3" />
-                      OCR Foto
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                <span className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                  Fecha: {order.scheduledDate} · {order.packageName}
-                </span>
-                {canEditLab && (
-                  <button
-                    type="button"
-                    onClick={() => openOrderEditor(order)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      background:
-                        order.status === 'EN_LABORATORIO' || order.status === 'PROGRAMADO'
-                          ? 'var(--primary)'
-                          : 'var(--accent)',
-                    }}
-                  >
-                    <FlaskConical className="w-3.5 h-3.5" />
-                    {order.status === 'EN_LABORATORIO' || order.status === 'PROGRAMADO'
-                      ? 'Cargar / Escanear Resultados'
-                      : 'Ver / Editar Resultados'}
-                  </button>
-                )}
-              </div>
-            </div>
-          )
-        })}
-      </div>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <p className="mono font-medium">{order.folio}</p>
+                        <p className="mono text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {order.scheduledDate}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <p className="font-medium text-sm">
+                          {col ? `${col.nombres} ${col.apellidos}` : order.collaboratorId}
+                        </p>
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          CI {col?.cedula} · {getCompanyDisplayName(comp)}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <p className="font-medium">{order.packageName}</p>
+                        <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                          {EVALUATION_TYPE_META[order.evaluationType].short}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="mono font-medium">
+                          {done}/{order.items.length}
+                        </span>
+                        {alteredCount > 0 && (
+                          <span className="block text-[11px] text-amber-600">
+                            {alteredCount} fuera de rango
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              order.status === 'EVALUADO_CON_CERTIFICADO' ||
+                              order.status === 'LISTO_PARA_MEDICO'
+                                ? 'bg-emerald-500'
+                                : 'bg-blue-600'
+                            }`}
+                          />
+                          <span>
+                            {order.status === 'EVALUADO_CON_CERTIFICADO'
+                              ? 'Evaluado'
+                              : order.status === 'LISTO_PARA_MEDICO'
+                                ? 'Listo para médico'
+                                : 'Pendiente'}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        {canEditLab && (
+                          <button
+                            type="button"
+                            onClick={() => openOrderEditor(order)}
+                            className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
+                            style={{ background: 'var(--primary)' }}
+                          >
+                            {order.status === 'EN_LABORATORIO' || order.status === 'PROGRAMADO'
+                              ? 'Registrar resultados'
+                              : 'Abrir'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {filteredOrders.length === 0 && (
         <div
@@ -796,13 +788,13 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
                 </div>
               )}
 
-              {/* AUTOMATIC PHOTO OCR SCANNER PANEL */}
+              {/* ATTACH / IMPORT LAB REPORT PANEL */}
               {entryMode === 'AUTO_OCR' && (
                 <div
-                  className="rounded-2xl border-2 border-dashed p-4 space-y-3"
+                  className="rounded-xl border p-4 space-y-3"
                   style={{
-                    background: 'var(--primary-soft)',
-                    borderColor: 'var(--primary)',
+                    background: 'var(--background)',
+                    borderColor: 'var(--border)',
                   }}
                 >
                   <input
@@ -817,56 +809,30 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
                     className="hidden"
                   />
 
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white"
-                        style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
-                      >
-                        <ScanLine className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-extrabold" style={{ color: 'var(--primary)' }}>
-                          Lectura Automática desde Foto del Resultado (OCR Real en Navegador)
-                        </p>
-                        <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted-foreground)' }}>
-                          Sube una foto o captura del informe de laboratorio (o tómala desde el
-                          celular). El sistema detecta automáticamente qué exámenes contiene,
-                          rellena los campos y calcula las alertas <strong>Bajo / Normal / Medio / Alto</strong>. Si no subes foto, puedes llenar todo manualmente abajo.
-                        </p>
-                      </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold">
+                        Importar informe de laboratorio (imagen o PDF)
+                      </p>
+                      <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)' }}>
+                        Adjunta el resultado para lectura óptica o completa los valores directamente en la tabla inferior.
+                      </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={scanning}
-                        onClick={() => fullScanInputRef.current?.click()}
-                        className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
-                        style={{ background: 'var(--primary)' }}
-                      >
-                        {scanning ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        Subir foto o PDF
-                      </button>
-                      <button
-                        type="button"
-                        disabled={scanning}
-                        onClick={() => void handleRunDemoPhotoScan()}
-                        className="px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        style={{
-                          background: 'var(--card)',
-                          borderColor: 'var(--accent)',
-                          color: 'var(--accent)',
-                        }}
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Probar con Foto Demo (OCR Real)
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={scanning}
+                      onClick={() => fullScanInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 self-start sm:self-auto"
+                      style={{ background: 'var(--primary)' }}
+                    >
+                      {scanning ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      Adjuntar archivo
+                    </button>
                   </div>
 
                   {/* Progress Bar */}
@@ -982,31 +948,9 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
                     Enfermería · Signos Vitales y Antropometría (se precargan en FEMO)
                   </h3>
                   <div className="flex items-center gap-2">
-                    <span
-                      className={`mono text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                        draftVitals.imc >= 30
-                          ? 'badge-alto'
-                          : draftVitals.imc >= 25
-                            ? 'badge-medio'
-                            : draftVitals.imc > 0 && draftVitals.imc < 18.5
-                              ? 'badge-bajo'
-                              : 'badge-apto'
-                      }`}
-                    >
+                    <span className="mono text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
                       IMC: {draftVitals.imc} kg/m²
                     </span>
-                    <button
-                      type="button"
-                      onClick={fillNormalDemoResults}
-                      className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
-                      style={{
-                        background: 'var(--card)',
-                        borderColor: 'var(--border)',
-                        color: 'var(--muted-foreground)',
-                      }}
-                    >
-                      Rellenar normales (Manual rápido)
-                    </button>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1346,12 +1290,10 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
                 <button
                   type="button"
                   onClick={() => handleSaveLab(true)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  style={{ background: 'linear-gradient(135deg, #00529b 0%, #00a3a6 100%)' }}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
+                  style={{ background: 'var(--primary)' }}
                 >
-                  <Stethoscope className="w-3.5 h-3.5" />
-                  <Send className="w-3 h-3" />
-                  Finalizar y Derivar a Médico
+                  Finalizar y enviar a médico
                 </button>
               </div>
             </div>
