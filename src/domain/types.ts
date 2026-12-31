@@ -152,7 +152,38 @@ export interface Collaborator {
   tipoSangre: string
   estadoLaboral: 'ACTIVO' | 'EN_INGRESO' | 'REINTEGRO' | 'RETIRADO'
   alergias: string
+  intolerancias?: string
   consentScan?: ScannedSignedDocument
+  createdAt: string
+}
+
+export interface VitalSignsHistoryEntry {
+  id: string
+  companyId: string
+  collaboratorId: string
+  appointmentId?: string
+  orderId?: string
+  recordedAt: string // YYYY-MM-DD HH:mm
+  date: string // YYYY-MM-DD
+  vitals: VitalSigns
+  responsibleName: string
+  responsibleRole?: string
+  notes?: string
+}
+
+export interface MedicalProcedureRecord {
+  id: string
+  folio: string
+  companyId: string
+  collaboratorId: string
+  appointmentId?: string
+  date: string
+  procedureName: string
+  cie10Code: string
+  cie10Description: string
+  description: string
+  medicoNombre: string
+  medicoMsp: string
   createdAt: string
 }
 
@@ -675,6 +706,11 @@ export interface ExternalConsultationRecord {
   prescriptionFolio?: string
   medications?: PrescriptionMedication[]
   signosAlarma?: string
+  ciudad?: string
+  proximaCita?: string
+  alergiasFarmacologicas?: string
+  recomendacionesNoFarmacologicas?: string
+  examenesComplementariosCheck?: boolean
   requestedExamIds?: string[]
   requestedExamOrderId?: string
   labOrderRequest?: ConsultationLabOrderRequest
@@ -735,6 +771,8 @@ export interface AppDatabase {
   externalConsultations?: ExternalConsultationRecord[]
   appointments?: MedicalAppointment[]
   schedulingConfig?: SchedulingConfig
+  vitalSignsHistory?: VitalSignsHistoryEntry[]
+  medicalProcedures?: MedicalProcedureRecord[]
   thFollowUpNotices?: ThFollowUpNotice[]
   auditLogs: AuditLogEntry[]
 }

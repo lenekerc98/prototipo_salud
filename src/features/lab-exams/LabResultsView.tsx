@@ -118,7 +118,7 @@ function enrichItemWithEvaluation(item: ExamOrderItem): ExamOrderItem {
 }
 
 export function LabResultsView({ currentUser, initialCompanyId }: Props) {
-  const { db, updateExamOrderLab, notify } = useApp()
+  const { db, updateExamOrderLab, addVitalSignsEntry, notify } = useApp()
   const isScoped = isCompanyScopedRole(currentUser.role)
   const allowedCompanies = useMemo(
     () => getAllowedCompaniesForUser(currentUser, db.companies),
@@ -156,6 +156,54 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
   const [showRawOcrId, setShowRawOcrId] = useState<string | null>(null)
   const [previewPhoto, setPreviewPhoto] = useState<ScannedLabPhoto | null>(null)
   const fullScanInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Quick Nursing Vital Signs Modal
+  const [vitalsModalOpen, setVitalsModalOpen] = useState(false)
+  const [vitalsColId, setVitalsColId] = useState('')
+  const [quickVitals, setQuickVitals] = useState<VitalSigns>({ ...DEFAULT_VITALS })
+
+  const allowedCollaborators = useMemo(
+    () =>
+      db.collaborators
+        .filter(c => allowedCompanyIdSet.has(c.companyId) && c.estadoLaboral !== 'RETIRADO')
+        .sort((a, b) => `${a.apellidos} ${a.nombres}`.localeCompare(`${b.apellidos} ${b.nombres}`)),
+    [db.collaborators, allowedCompanyIdSet],
+  )
+
+  function openQuickVitalsModal() {
+    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayAppt = (db.appointments ?? []).find(
+      a => a.date === todayIso && a.status !== 'CANCELADA' && allowedCompanyIdSet.has(a.companyId),
+    )
+    setVitalsColId(todayAppt?.collaboratorId ?? allowedCollaborators[0]?.id ?? '')
+    setQuickVitals({ ...DEFAULT_VITALS })
+    setVitalsModalOpen(true)
+  }
+
+  function updateQuickVitalField<K extends keyof VitalSigns>(field: K, value: VitalSigns[K]) {
+    setQuickVitals(prev => {
+      const next = { ...prev, [field]: value }
+      if (field === 'pesoKg' || field === 'tallaCm') {
+        next.imc = calculateImc(next.pesoKg, next.tallaCm)
+      }
+      return next
+    })
+  }
+
+  function handleSaveQuickVitals() {
+    const col = db.collaborators.find(c => c.id === vitalsColId)
+    if (!col) {
+      notify('warn', 'Selecciona un paciente')
+      return
+    }
+    addVitalSignsEntry({
+      companyId: col.companyId,
+      collaboratorId: col.id,
+      vitals: quickVitals,
+      responsibleName: currentUser.name,
+    })
+    setVitalsModalOpen(false)
+  }
 
   const canEditLab =
     currentUser.role === 'superadmin' ||
@@ -451,7 +499,7 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
             className="px-3 py-1.5 rounded-lg border font-medium"
             style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
@@ -464,6 +512,17 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
           >
             {readyCount} listos para médico
           </span>
+          {canEditLab && (
+            <button
+              type="button"
+              onClick={openQuickVitalsModal}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer"
+              style={{ background: 'var(--primary)' }}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Signos vitales
+            </button>
+          )}
         </div>
       </div>
 
@@ -1296,6 +1355,181 @@ export function LabResultsView({ currentUser, initialCompanyId }: Props) {
                   Finalizar y enviar a médico
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal rápido de toma de Signos Vitales (Enfermería) */}
+      {vitalsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden"
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          >
+            <div
+              className="px-5 py-4 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div>
+                <h2 className="text-base font-semibold">Registro de Signos Vitales</h2>
+                <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
+                  Responsable: {currentUser.name} · Visible de inmediato en la consulta médica
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVitalsModalOpen(false)}
+                className="p-1.5 rounded-lg cursor-pointer hover:bg-[var(--muted)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium mb-1">Paciente</label>
+                <select
+                  value={vitalsColId}
+                  onChange={e => setVitalsColId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border text-sm"
+                  style={{
+                    background: 'var(--background)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--foreground)',
+                  }}
+                >
+                  {allowedCollaborators.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.apellidos} {c.nombres} · CI {c.cedula}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    TA (mmHg)
+                  </label>
+                  <input
+                    type="text"
+                    value={quickVitals.presionArterial}
+                    onChange={e => updateQuickVitalField('presionArterial', e.target.value)}
+                    placeholder="120/80"
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    FC (lpm)
+                  </label>
+                  <input
+                    type="number"
+                    value={quickVitals.frecuenciaCardiaca}
+                    onChange={e => updateQuickVitalField('frecuenciaCardiaca', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    FR (rpm)
+                  </label>
+                  <input
+                    type="number"
+                    value={quickVitals.frecuenciaRespiratoria}
+                    onChange={e => updateQuickVitalField('frecuenciaRespiratoria', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    SpO2 (%)
+                  </label>
+                  <input
+                    type="number"
+                    value={quickVitals.saturacionO2}
+                    onChange={e => updateQuickVitalField('saturacionO2', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    Temp. (°C)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={quickVitals.temperatura}
+                    onChange={e => updateQuickVitalField('temperatura', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    Peso (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={quickVitals.pesoKg}
+                    onChange={e => updateQuickVitalField('pesoKg', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    Talla (cm)
+                  </label>
+                  <input
+                    type="number"
+                    value={quickVitals.tallaCm}
+                    onChange={e => updateQuickVitalField('tallaCm', Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ background: 'var(--background)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>
+                    IMC (auto)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={quickVitals.imc}
+                    className="w-full px-3 py-2 rounded-lg border text-sm font-semibold"
+                    style={{ background: 'var(--muted)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="px-5 py-3.5 border-t flex items-center justify-end gap-2"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setVitalsModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveQuickVitals}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+                style={{ background: 'var(--primary)' }}
+              >
+                Guardar signos vitales
+              </button>
             </div>
           </div>
         </div>

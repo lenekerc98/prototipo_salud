@@ -16,9 +16,13 @@ import { useApp } from '@/app/providers/AppContext'
 interface Props {
   currentUser: UserAccount
   onNavigate: (view: string) => void
+  onOpenPatientConsultation?: (payload: {
+    collaboratorId: string
+    appointmentId?: string
+  }) => void
 }
 
-export function DashboardView({ currentUser, onNavigate }: Props) {
+export function DashboardView({ currentUser, onNavigate, onOpenPatientConsultation }: Props) {
   const { db, rolesCatalog } = useApp()
   const [selectedCert, setSelectedCert] = useState<AptitudeCertificate | null>(null)
 
@@ -274,7 +278,16 @@ export function DashboardView({ currentUser, onNavigate }: Props) {
                       </span>
                       <button
                         type="button"
-                        onClick={() => onNavigate('appointments')}
+                        onClick={() => {
+                          if (isDoctor && onOpenPatientConsultation) {
+                            onOpenPatientConsultation({
+                              collaboratorId: appt.collaboratorId,
+                              appointmentId: appt.id,
+                            })
+                          } else {
+                            onNavigate('appointments')
+                          }
+                        }}
                         className="px-3 py-1.5 rounded-lg border font-medium cursor-pointer hover:bg-[var(--muted)]"
                         style={{ borderColor: 'var(--border)' }}
                       >

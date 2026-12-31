@@ -26,6 +26,7 @@ import type {
   ExternalConsultationRecord,
   FemoEvaluation,
   MedicalAppointment,
+  MedicalProcedureRecord,
   RoleDefinition,
   ScannedLabPhoto,
   ScannedSignedDocument,
@@ -34,6 +35,7 @@ import type {
   UserAccount,
   VaccinationRecord,
   VitalSigns,
+  VitalSignsHistoryEntry,
   WorkAccidentRecord,
 } from '@/domain/types'
 import {
@@ -171,6 +173,17 @@ interface AppContextValue {
   deleteWorkAccident: (recordId: string) => void
   deleteVaccination: (recordId: string) => void
   deleteExternalConsultation: (recordId: string) => void
+  // Nursing Vital Signs History & Medical Procedures
+  addVitalSignsEntry: (
+    input: Omit<VitalSignsHistoryEntry, 'id' | 'recordedAt' | 'date' | 'responsibleName' | 'responsibleRole'> & {
+      date?: string
+      responsibleName?: string
+    },
+  ) => VitalSignsHistoryEntry
+  addMedicalProcedure: (
+    input: Omit<MedicalProcedureRecord, 'id' | 'folio' | 'createdAt' | 'medicoNombre' | 'medicoMsp'>,
+  ) => MedicalProcedureRecord
+  deleteMedicalProcedure: (recordId: string) => void
   // Appointments & Scheduling Parameters
   schedulingConfig: SchedulingConfig
   updateSchedulingConfig: (patch: Partial<SchedulingConfig>) => void
@@ -1078,28 +1091,55 @@ export function AppProvider({
     const nextStatus: ExamOrder['status'] =
       markReadyForDoctor || allCompleted ? 'LISTO_PARA_MEDICO' : 'EN_LABORATORIO'
 
-    setDb(prev => ({
-      ...prev,
-      examOrders: prev.examOrders.map(o =>
-        o.id === orderId
-          ? {
-            ...o,
-            items,
-            vitals,
-            scannedPhotos: scannedPhotos ?? o.scannedPhotos,
-            status: nextStatus,
-          }
-          : o,
-      ),
-      auditLogs: appendAudit(prev, {
-        companyId: order?.companyId,
-        module: 'LABORATORIO',
-        action: nextStatus === 'LISTO_PARA_MEDICO' ? 'RESULTADOS_ENVIADOS_MEDICO' : 'RESULTADOS_GUARDADOS',
-        detail: `Actualizados resultados de exámenes para orden ${order?.folio ?? orderId} (${items.filter(i => i.status === 'COMPLETADO').length
-          }/${items.length} completados).`,
-        severity: nextStatus === 'LISTO_PARA_MEDICO' ? 'SUCCESS' : 'INFO',
-      }),
-    }))
+    const actor = actorMeta()
+    setDb(prev => {
+      const nextVitalHistory = [...(prev.vitalSignsHistory ?? [])]
+      if (vitals && order) {
+        const entry: VitalSignsHistoryEntry = {
+          id: `vs-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          companyId: order.companyId,
+          collaboratorId: order.collaboratorId,
+          orderId: order.id,
+          recordedAt: nowStamp(),
+          date: todayIso(),
+          vitals,
+          responsibleName: actor.userName,
+          responsibleRole: actor.userRole,
+          notes: `Registrado con orden ${order.folio}`,
+        }
+        const existingIdx = nextVitalHistory.findIndex(
+          v => v.orderId === order.id && v.date === entry.date,
+        )
+        if (existingIdx >= 0) {
+          nextVitalHistory[existingIdx] = entry
+        } else {
+          nextVitalHistory.unshift(entry)
+        }
+      }
+      return {
+        ...prev,
+        examOrders: prev.examOrders.map(o =>
+          o.id === orderId
+            ? {
+              ...o,
+              items,
+              vitals,
+              scannedPhotos: scannedPhotos ?? o.scannedPhotos,
+              status: nextStatus,
+            }
+            : o,
+        ),
+        vitalSignsHistory: nextVitalHistory,
+        auditLogs: appendAudit(prev, {
+          companyId: order?.companyId,
+          module: 'LABORATORIO',
+          action: nextStatus === 'LISTO_PARA_MEDICO' ? 'RESULTADOS_ENVIADOS_MEDICO' : 'RESULTADOS_GUARDADOS',
+          detail: `Actualizados resultados de exámenes para orden ${order?.folio ?? orderId} (${items.filter(i => i.status === 'COMPLETADO').length
+            }/${items.length} completados).`,
+          severity: nextStatus === 'LISTO_PARA_MEDICO' ? 'SUCCESS' : 'INFO',
+        }),
+      }
+    })
 
     notify(
       'success',
@@ -2305,6 +2345,81 @@ export function AppProvider({
     }
   }
 
+  function addVitalSignsEntry(
+    input: Omit<
+      VitalSignsHistoryEntry,
+      'id' | 'recordedAt' | 'date' | 'responsibleName' | 'responsibleRole'
+    > & { date?: string; responsibleName?: string },
+  ): VitalSignsHistoryEntry {
+    const actor = actorMeta()
+    const entry: VitalSignsHistoryEntry = {
+      id: `vs-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      companyId: input.companyId,
+      collaboratorId: input.collaboratorId,
+      appointmentId: input.appointmentId,
+      orderId: input.orderId,
+      recordedAt: nowStamp(),
+      date: input.date || todayIso(),
+      vitals: input.vitals,
+      responsibleName: input.responsibleName || actor.userName,
+      responsibleRole: actor.userRole,
+      notes: input.notes,
+    }
+    setDb(prev => ({
+      ...prev,
+      vitalSignsHistory: [entry, ...(prev.vitalSignsHistory ?? [])],
+      examOrders: input.orderId
+        ? prev.examOrders.map(o => (o.id === input.orderId ? { ...o, vitals: input.vitals } : o))
+        : prev.examOrders,
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'ENFERMERIA',
+        action: 'SIGNOS_VITALES_REGISTRADOS',
+        detail: `Signos vitales registrados (TA ${input.vitals.presionArterial}, FC ${input.vitals.frecuenciaCardiaca}, IMC ${input.vitals.imc}) por ${entry.responsibleName}.`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Signos vitales registrados', `TA ${input.vitals.presionArterial} · FC ${input.vitals.frecuenciaCardiaca} lpm`)
+    return entry
+  }
+
+  function addMedicalProcedure(
+    input: Omit<MedicalProcedureRecord, 'id' | 'folio' | 'createdAt' | 'medicoNombre' | 'medicoMsp'>,
+  ): MedicalProcedureRecord {
+    const actor = actorMeta()
+    const currentUser = session?.mode === 'staff' ? session.user : undefined
+    const seq = (db.medicalProcedures ?? []).length + 1
+    const record: MedicalProcedureRecord = {
+      ...input,
+      id: `proc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      folio: makeCode('PROC', seq),
+      medicoNombre: currentUser?.name ?? actor.userName,
+      medicoMsp: currentUser?.mspRegistration ?? 'MSP-00000',
+      createdAt: nowStamp(),
+    }
+    setDb(prev => ({
+      ...prev,
+      medicalProcedures: [record, ...(prev.medicalProcedures ?? [])],
+      auditLogs: appendAudit(prev, {
+        companyId: input.companyId,
+        module: 'HISTORIA_CLINICA',
+        action: 'PROCEDIMIENTO_MEDICO_REGISTRADO',
+        detail: `${record.folio} · ${record.procedureName} (${record.cie10Code}).`,
+        severity: 'SUCCESS',
+      }),
+    }))
+    notify('success', 'Procedimiento guardado', `${record.procedureName}`)
+    return record
+  }
+
+  function deleteMedicalProcedure(recordId: string) {
+    setDb(prev => ({
+      ...prev,
+      medicalProcedures: (prev.medicalProcedures ?? []).filter(p => p.id !== recordId),
+    }))
+    notify('info', 'Procedimiento eliminado')
+  }
+
   function deleteRole(roleId: string) {
     const target = rolesCatalog.find(r => r.id === roleId)
     if (target?.isSystem) {
@@ -2384,6 +2499,9 @@ export function AppProvider({
       deleteWorkAccident,
       deleteVaccination,
       deleteExternalConsultation,
+      addVitalSignsEntry,
+      addMedicalProcedure,
+      deleteMedicalProcedure,
       schedulingConfig,
       updateSchedulingConfig,
       addAppointment,

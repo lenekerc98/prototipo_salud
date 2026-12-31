@@ -45,6 +45,8 @@ import { MedicalEpidemiologyDashboard } from '@/features/reports/MedicalEpidemio
 import { CollaboratorPortal } from '@/features/employee-portal/CollaboratorPortal'
 import { CompaniesView } from '@/features/companies/CompaniesView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
+import { DoctorDailyQueueView } from '@/features/consultation/DoctorDailyQueueView'
+import { PatientConsultationWorkspace } from '@/features/consultation/PatientConsultationWorkspace'
 import { CompanyExamsView } from '@/features/lab-exams/CompanyExamsView'
 import { LabResultsView } from '@/features/lab-exams/LabResultsView'
 import { PayrollView } from '@/features/employees/PayrollView'
@@ -102,6 +104,10 @@ export default function App() {
   const [payrollSection, setPayrollSection] = useState<'ACTIVOS' | 'RETIRADOS'>('ACTIVOS')
   const [payrollMenuOpen, setPayrollMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [activePatientConsultation, setActivePatientConsultation] = useState<{
+    collaboratorId: string
+    appointmentId?: string
+  } | null>(null)
 
   // Ctrl+K shortcut for global quick search
   useEffect(() => {
@@ -265,6 +271,20 @@ export default function App() {
     )
   }
 
+  if (activePatientConsultation) {
+    return (
+      <>
+        <PatientConsultationWorkspace
+          collaboratorId={activePatientConsultation.collaboratorId}
+          appointmentId={activePatientConsultation.appointmentId}
+          currentUser={currentUser}
+          onExit={() => setActivePatientConsultation(null)}
+        />
+        <ToastStack />
+      </>
+    )
+  }
+
   const effectiveView: NavView = navItems.some(n => n.id === activeView)
     ? activeView
     : navItems[0]?.id ?? 'dashboard'
@@ -282,6 +302,7 @@ export default function App() {
     const nextUser = db.users.find(u => u.id === userId)
     if (!nextUser) return
     loginStaff(nextUser)
+    setActivePatientConsultation(null)
     setFocusedCompanyId(undefined)
     setActiveView('dashboard')
     setProfileMenuOpen(false)
@@ -867,12 +888,21 @@ export default function App() {
 
         {/* Active View */}
         <main className="flex-1 p-5 sm:p-7 max-w-7xl w-full mx-auto">
-          {effectiveView === 'dashboard' && (
-            <DashboardView
-              currentUser={currentUser}
-              onNavigate={view => setActiveView(view as NavView)}
-            />
-          )}
+          {effectiveView === 'dashboard' &&
+            (isMedicalRole(currentUser.role) ? (
+              <DoctorDailyQueueView
+                currentUser={currentUser}
+                initialCompanyId={activeCompanyId}
+                onOpenPatientConsultation={payload => setActivePatientConsultation(payload)}
+                onNavigate={view => setActiveView(view as NavView)}
+              />
+            ) : (
+              <DashboardView
+                currentUser={currentUser}
+                onNavigate={view => setActiveView(view as NavView)}
+                onOpenPatientConsultation={payload => setActivePatientConsultation(payload)}
+              />
+            ))}
 
           {effectiveView === 'epidemiology' && (
             <MedicalEpidemiologyDashboard
